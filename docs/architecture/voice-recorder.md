@@ -1,6 +1,16 @@
 # VoiceRecorder and audio attachments
 
-Status: proposed. See [architecture overview](README.md) for current code and database restrictions.
+Status: first slice implemented on `feature/voice-recorder`. See [architecture overview](README.md) for current code and database restrictions.
+
+## Implemented so far
+
+- Record Audio in the attachment menu and Edit menu opens `VoiceRecorderPanel` beside the note, modeled on the Notes panel: live level waveform, clock, record/pause, ±15 s and play for clips, transcript toggle, Done, and a ••• menu (Rename, Save Attachment, Copy Transcript, Delete / Remove from Note).
+- `VoiceRecorderCoordinator` owns state and the originating note ID. Done/Close inserts through `EditorBridge.insertAudioAttachment(_:)` (JSON payload, TipTap transaction, undoable) when that note is in the editor, otherwise appends the figure to the stored note through `LibraryStore.appendHTML(_:toNoteWithID:)`.
+- `AudioRecordingService` uses `AVAudioRecorder` (AAC/M4A, metering). It records to a hidden staging file in `AudioLocator.copyRoot`, refuses to start below 50 MB free, and `RecordingStorage.finalize` renames the staging file to a UUID name.
+- `noteAudio` keeps its attributes and saved HTML. Its node view is now a card (name, date, duration, Play); clicking it posts `audioSelected` to open the clip in the panel.
+- `TranscriptionService` uses `SFSpeechRecognizer` with `requiresOnDeviceRecognition`. It runs only when the user asks, and it fails with an explanation when no on-device model exists. Transcripts are stored by `TranscriptStorage` as sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`.
+
+Not yet: live transcript while recording, launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Import Audio, Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
 
 ## User experience
 

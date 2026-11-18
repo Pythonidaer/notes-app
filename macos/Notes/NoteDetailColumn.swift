@@ -26,6 +26,7 @@ struct NoteDetailColumn: View {
                         createdAtSource: createdAtSource
                     )
                 },
+                onAppendToNote: { html, noteID in store.appendHTML(html, toNoteWithID: noteID) },
                 onEmptyClick: { store.startNoteInEmptyFolder() }
             )
         }

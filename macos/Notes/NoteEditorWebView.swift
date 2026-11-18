@@ -55,6 +55,47 @@ final class EditorBridge: ObservableObject {
         _ = try? await webView.evaluateJavaScript("window.notesEditor.insertHTML(\(literal))")
     }
 
+    /// Embeds `audio` at the insertion point as one undoable edit. Returns false when the editor did not take it.
+    func insertAudioAttachment(_ audio: RecordedAudio) async -> Bool {
+        guard let webView,
+              let data = try? JSONEncoder().encode(audio),
+              let payload = String(data: data, encoding: .utf8),
+              let literal = jsonLiteral(payload)
+        else { return false }
+        return await boolResult("window.notesEditor.insertAudio(\(literal))", in: webView)
+    }
+
+    /// Changes the name shown on every figure for `storagePath` in the open note.
+    func renameAudioAttachment(storagePath: String, to name: String) async {
+        guard let webView, let path = jsonLiteral(storagePath), let label = jsonLiteral(name) else { return }
+        _ = await boolResult("window.notesEditor.renameAudio(\(path), \(label))", in: webView)
+    }
+
+    /// Removes the figure for `storagePath` from the open note. The audio file is not deleted.
+    func removeAudioAttachment(storagePath: String) async {
+        guard let webView, let path = jsonLiteral(storagePath) else { return }
+        _ = await boolResult("window.notesEditor.removeAudio(\(path))", in: webView)
+    }
+
+    /// Adds one paragraph per entry of `paragraphs` right after the figure for `storagePath`.
+    ///
+    /// Returns false when that figure is not in the open note.
+    func insertTranscript(_ paragraphs: [String], afterAudioWithStoragePath storagePath: String) async -> Bool {
+        guard let webView,
+              let path = jsonLiteral(storagePath),
+              let data = try? JSONEncoder().encode(paragraphs),
+              let list = String(data: data, encoding: .utf8)
+        else { return false }
+        return await boolResult("window.notesEditor.insertTranscript(\(path), \(list))", in: webView)
+    }
+
+    private func boolResult(_ script: String, in webView: WKWebView) async -> Bool {
+        guard (try? await waitUntilReady(webView)) != nil,
+              let value = try? await webView.evaluateJavaScript(script)
+        else { return false }
+        return (value as? Bool) == true || (value as? NSNumber)?.boolValue == true
+    }
+
     /// Highlights `query` in the open note and returns how many matches there are.
     func updateFind(query: String) async -> FindMatchSummary {
         findQuery = query
@@ -166,6 +207,8 @@ struct NoteEditorWebView: NSViewRepresentable {
     var colorScheme: String
     var onReady: () -> Void
     var onNoteChange: (String, String) -> Void
+    /// The user clicked an audio card in the note.
+    var onAudioSelected: (EmbeddedAudioClip) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -184,6 +227,7 @@ struct NoteEditorWebView: NSViewRepresentable {
         configuration.suppressesIncrementalRendering = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.add(context.coordinator, name: "noteChanged")
+        configuration.userContentController.add(context.coordinator, name: "audioSelected")
         configuration.setURLSchemeHandler(context.coordinator.audio, forURLScheme: "notes-audio")
         let editorDirectory = Bundle.main.resourceURL?.appendingPathComponent("Editor", isDirectory: true)
         if let editorDirectory {
@@ -212,6 +256,7 @@ struct NoteEditorWebView: NSViewRepresentable {
         confineScrollingToVertical(webView)
         context.coordinator.onReady = onReady
         context.coordinator.onNoteChange = onNoteChange
+        context.coordinator.onAudioSelected = onAudioSelected
         context.coordinator.dateHeading = dateHeading
         if context.coordinator.noteID != noteID {
             context.coordinator.noteID = noteID
@@ -247,6 +292,7 @@ struct NoteEditorWebView: NSViewRepresentable {
         var dateHeading: String
         var onReady: () -> Void
         var onNoteChange: (String, String) -> Void
+        var onAudioSelected: (EmbeddedAudioClip) -> Void = { _ in }
         var pageReady = false
         var appliedHTML: String?
         var sync = NoteEditorSync()
@@ -295,6 +341,15 @@ struct NoteEditorWebView: NSViewRepresentable {
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
+            if message.name == "audioSelected" {
+                guard let body = message.body as? String,
+                      let data = body.data(using: .utf8),
+                      let clip = try? JSONDecoder().decode(EmbeddedAudioClip.self, from: data),
+                      !clip.storagePath.isEmpty
+                else { return }
+                onAudioSelected(clip)
+                return
+            }
             guard appliedHTML != nil,
                   message.name == "noteChanged",
                   let body = message.body as? String,

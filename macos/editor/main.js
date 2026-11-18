@@ -4,6 +4,13 @@ import { Fragment } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { createTable } from "@tiptap/extension-table";
 
+import {
+  insertAudioTransaction,
+  insertTranscriptTransaction,
+  removeAudioTransaction,
+  renameAudioTransaction,
+} from "./audioCommands.js";
+import { newAudioAttributes } from "./audioCard.js";
 import { extensions, highlightColors, noteDateKey, noteFindKey } from "./extensions.js";
 import { backspaceAtLineStart, needsTitleLine } from "./lineStart.js";
 import "./editor.css";
@@ -451,6 +458,12 @@ function replaceEveryFind(replacement) {
   return findSummary();
 }
 
+function dispatchIfAny(tr) {
+  if (!tr) return false;
+  editor.view.dispatch(tr);
+  return true;
+}
+
 function clearFindHighlights() {
   editor.view.dispatch(editor.state.tr.setMeta(noteFindKey, { clear: true }).setMeta("addToHistory", false));
 }
@@ -484,6 +497,23 @@ window.notesEditor = {
   },
   insertHTML(html) {
     editor.chain().focus().insertContent(String(html || "")).run();
+  },
+  insertAudio(payload) {
+    const attrs = newAudioAttributes(payload);
+    if (!attrs) return false;
+    editor.commands.focus();
+    return dispatchIfAny(insertAudioTransaction(editor.state, attrs));
+  },
+  renameAudio(storagePath, fileName) {
+    const name = String(fileName ?? "").trim();
+    if (!name) return false;
+    return dispatchIfAny(renameAudioTransaction(editor.state, String(storagePath ?? ""), name));
+  },
+  removeAudio(storagePath) {
+    return dispatchIfAny(removeAudioTransaction(editor.state, String(storagePath ?? "")));
+  },
+  insertTranscript(storagePath, paragraphs) {
+    return dispatchIfAny(insertTranscriptTransaction(editor.state, String(storagePath ?? ""), paragraphs));
   },
   format(command) {
     runCommand(String(command || ""));

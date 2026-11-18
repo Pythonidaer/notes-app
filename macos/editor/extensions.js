@@ -10,6 +10,8 @@ import { Color, TextStyle } from "@tiptap/extension-text-style";
 import { TableKit } from "@tiptap/extension-table";
 import { StarterKit } from "@tiptap/starter-kit";
 
+import { audioDate, audioDuration, audioLabel } from "./audioCard.js";
+
 const blockChild = new Set([
   "P",
   "DIV",
@@ -325,8 +327,7 @@ const noteAudio = Node.create({
     ];
   },
   renderHTML({ node, HTMLAttributes }) {
-    const label =
-      (node.attrs.fileName && String(node.attrs.fileName).trim()) || "Audio clip";
+    const label = audioLabel(node.attrs);
     return [
       "figure",
       mergeAttributes(HTMLAttributes, { class: "nn-audio-embed" }),
@@ -335,27 +336,89 @@ const noteAudio = Node.create({
   },
   addNodeView() {
     return ({ node }) => {
+      let current = node;
       const figure = document.createElement("figure");
-      figure.className = "nn-audio-embed";
+      figure.className = "nn-audio-embed nn-audio-card";
       figure.setAttribute("contenteditable", "false");
       const path = node.attrs.storagePath || "";
       if (path) figure.setAttribute("data-nn-storage-path", path);
+
+      const info = document.createElement("div");
+      info.className = "nn-audio-info";
+      const name = document.createElement("div");
+      name.className = "nn-audio-name";
+      const date = document.createElement("div");
+      date.className = "nn-audio-date";
+      const meta = document.createElement("div");
+      meta.className = "nn-audio-meta";
+      meta.textContent = "Audio";
+      info.append(name, date, meta);
+
+      const play = document.createElement("button");
+      play.type = "button";
+      play.className = "nn-audio-play";
+
       const audio = document.createElement("audio");
-      audio.controls = true;
       audio.preload = "metadata";
       if (path) audio.src = audioSource(path);
-      figure.appendChild(audio);
+
+      function showPlayState() {
+        play.textContent = audio.paused ? "▶\u2009Play" : "❚❚\u2009Pause";
+        play.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+      }
+
+      function showAttrs(attrs) {
+        name.textContent = audioLabel(attrs);
+        date.textContent = audioDate(attrs.uploadedAt);
+        date.hidden = !date.textContent;
+      }
+
+      audio.addEventListener("loadedmetadata", () => {
+        meta.textContent = `Audio · ${audioDuration(audio.duration)}`;
+      });
+      audio.addEventListener("play", showPlayState);
+      audio.addEventListener("pause", showPlayState);
+      audio.addEventListener("ended", showPlayState);
+      play.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (audio.paused) audio.play().catch(() => {});
+        else audio.pause();
+      });
+      figure.addEventListener("click", (event) => {
+        if (event.target instanceof Element && event.target.closest(".nn-audio-play")) return;
+        const handler = window.webkit?.messageHandlers?.audioSelected;
+        if (!handler || !current.attrs.storagePath) return;
+        handler.postMessage(
+          JSON.stringify({
+            storagePath: current.attrs.storagePath,
+            fileName: audioLabel(current.attrs),
+            uploadedAt: current.attrs.uploadedAt || "",
+          })
+        );
+      });
+
+      showAttrs(node.attrs);
+      showPlayState();
+      figure.append(info, play, audio);
       return {
         dom: figure,
         update(updated) {
-          return updated.type.name === "noteAudio";
+          if (updated.type.name !== "noteAudio") return false;
+          if (updated.attrs.storagePath !== current.attrs.storagePath) return false;
+          current = updated;
+          showAttrs(updated.attrs);
+          return true;
         },
         ignoreMutation() {
           return true;
         },
         stopEvent(event) {
           const target = event.target;
-          return target instanceof Element && Boolean(target.closest("audio"));
+          return target instanceof Element && Boolean(target.closest("audio, .nn-audio-play"));
+        },
+        destroy() {
+          audio.pause();
         },
       };
     };

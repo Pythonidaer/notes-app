@@ -138,6 +138,20 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Adds `html` to the end of the stored note `id`. An editor showing that note loads the change.
+    func appendHTML(_ html: String, toNoteWithID id: String) {
+        guard let stored = note(id: id) else {
+            status = "The recording was saved, but its note is gone."
+            return
+        }
+        saveNote(
+            id: id,
+            title: stored.title,
+            bodyHTML: stored.bodyHTML + html,
+            createdAtSource: stored.createdAtSource
+        )
+    }
+
     func saveNote(id: String, title: String, bodyHTML: String, createdAtSource: String) {
         perform { database in
             let saved = try database.saveNote(

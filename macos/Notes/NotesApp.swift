@@ -16,6 +16,11 @@ struct NotesApp: App {
         .defaultSize(width: 1180, height: 760)
         .commands {
             CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Record Audio…") {
+                    NotificationCenter.default.post(name: .recordAudio, object: NSApp.keyWindow)
+                }
+                Divider()
                 Button("Find") {
                     NotificationCenter.default.post(name: .showNoteFind, object: NSApp.keyWindow)
                 }

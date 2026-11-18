@@ -29,6 +29,8 @@ struct NoteCanvas: View {
     /// Moves the caret to the title when the editor first appears. Used for a new note.
     var focusWhenReady: Bool
     var onSave: (_ id: String, _ title: String, _ bodyHTML: String, _ createdAtSource: String) -> Void
+    /// Adds HTML to the end of a stored note. A recording uses it when its note is no longer in this editor.
+    var onAppendToNote: (_ html: String, _ noteID: String) -> Void = { _, _ in }
     var onEmptyClick: () -> Void = {}
 
     /// Stays true after the first paint so a note click does not swap in the reading page.
@@ -43,8 +45,50 @@ struct NoteCanvas: View {
     /// Height of the find panel, so the note starts under it instead of running through it.
     @State private var findPanelHeight: CGFloat = 0
     @State private var hostWindow: NSWindow?
+    @StateObject private var recorder = VoiceRecorderCoordinator()
 
     var body: some View {
+        HStack(spacing: 0) {
+            notePage
+            if recorder.isPresented {
+                VoiceRecorderPanel(recorder: recorder, colorSchemeName: colorSchemeName)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            recorder.destination = VoiceRecorderDestination(editor: editor, appendToStoredNote: onAppendToNote)
+            recorder.noteDidChange(to: note?.id)
+        }
+        .onChange(of: note?.id) { _, id in
+            recorder.noteDidChange(to: id)
+            if id == nil {
+                editorReady = false
+                closeFindBar()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .recordAudio)) { notification in
+            guard let hostWindow, (notification.object as? NSWindow) === hostWindow else { return }
+            startRecording()
+        }
+        .onChange(of: findQuery) { _, _ in
+            guard findBarShown else { return }
+            Task { await refreshFind() }
+        }
+        .onChange(of: findBarShown) { _, shown in
+            if !shown { findPanelHeight = 0 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .showNoteFind)) { notification in
+            guard let hostWindow else { return }
+            guard (notification.object as? NSWindow) === hostWindow else { return }
+            showFindBar()
+        }
+        .background(alignment: .topLeading) {
+            HostWindowReader(onChange: { hostWindow = $0 }, onFind: showFindBar)
+                .frame(width: 0, height: 0)
+        }
+    }
+
+    private var notePage: some View {
         noteContent
             .padding(.top, findInset)
             .overlay(alignment: .top) {
@@ -54,28 +98,12 @@ struct NoteCanvas: View {
             }
             .onPreferenceChange(FindPanelHeightKey.self) { findPanelHeight = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onChange(of: note?.id) { _, id in
-                if id == nil {
-                    editorReady = false
-                    closeFindBar()
-                }
-            }
-            .onChange(of: findQuery) { _, _ in
-                guard findBarShown else { return }
-                Task { await refreshFind() }
-            }
-            .onChange(of: findBarShown) { _, shown in
-                if !shown { findPanelHeight = 0 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .showNoteFind)) { notification in
-                guard let hostWindow else { return }
-                guard (notification.object as? NSWindow) === hostWindow else { return }
-                showFindBar()
-            }
-            .background(alignment: .topLeading) {
-                HostWindowReader(onChange: { hostWindow = $0 }, onFind: showFindBar)
-                    .frame(width: 0, height: 0)
-            }
+    }
+
+    private func startRecording() {
+        guard let note else { return }
+        recorder.noteDidChange(to: note.id)
+        recorder.presentNewRecording(forNoteID: note.id)
     }
 
     private var noteContent: some View {
@@ -111,6 +139,10 @@ struct NoteCanvas: View {
                             ) { id, title, bodyHTML, createdAtSource in
                                 onSave(id, title, bodyHTML, createdAtSource)
                             }
+                        },
+                        onAudioSelected: { clip in
+                            guard let id = self.note?.id else { return }
+                            recorder.presentClip(clip, inNoteID: id)
                         }
                     )
                     .opacity(editorReady ? 1 : 0)
@@ -340,8 +372,10 @@ struct NoteFormatControls: View {
         colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
     }
 
-    /// Recording stays out of this app. The row matches the Notes attachment menu and does not start a recording.
-    private func recordAudio() {}
+    /// Opens the recorder beside the note in the window that owns this toolbar.
+    private func recordAudio() {
+        NotificationCenter.default.post(name: .recordAudio, object: NSApp.keyWindow)
+    }
 
     private func choosePhotoOrVideo() {
         presentAttachmentPanel(types: [.image, .movie])

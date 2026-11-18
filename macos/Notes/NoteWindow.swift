@@ -169,7 +169,8 @@ private struct NoteWindowView: View {
                     bodyHTML: bodyHTML,
                     createdAtSource: createdAtSource
                 )
-            }
+            },
+            onAppendToNote: { html, noteID in store.appendHTML(html, toNoteWithID: noteID) }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
