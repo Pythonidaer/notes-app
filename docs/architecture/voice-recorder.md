@@ -4,13 +4,13 @@ Status: first slice implemented on `feature/voice-recorder`. See [architecture o
 
 ## Implemented so far
 
-- Record Audio in the attachment menu and Edit menu opens `VoiceRecorderPanel` beside the note, modeled on the Notes panel: live level waveform, clock, record/pause, ±15 s and play for clips, transcript toggle, Done, and a ••• menu (Rename, Save Attachment, Copy Transcript, Delete / Remove from Note).
+- Record Audio (waveform icon) in the attachment menu and Edit menu slides `VoiceRecorderPanel` in beside the note, modeled on the Notes panel. Red circle records; while recording a wide pill with red bars pauses; while paused a red RESUME pill resumes, Play and ±15 s are enabled, and the Done checkmark turns the accent color. The waveform scrolls past a fixed playhead and can be dragged to scrub. The ••• menu has Rename, Save Attachment, Copy Transcript, and Delete / Remove from Note. Done and Close slide the panel out.
 - `VoiceRecorderCoordinator` owns state and the originating note ID. Done/Close inserts through `EditorBridge.insertAudioAttachment(_:)` (JSON payload, TipTap transaction, undoable) when that note is in the editor, otherwise appends the figure to the stored note through `LibraryStore.appendHTML(_:toNoteWithID:)`.
-- `AudioRecordingService` uses `AVAudioRecorder` (AAC/M4A, metering). It records to a hidden staging file in `AudioLocator.copyRoot`, refuses to start below 50 MB free, and `RecordingStorage.finalize` renames the staging file to a UUID name.
-- `noteAudio` keeps its attributes and saved HTML. Its node view is now a card (name, date, duration, Play); clicking it posts `audioSelected` to open the clip in the panel.
-- `TranscriptionService` uses `SFSpeechRecognizer` with `requiresOnDeviceRecognition`. It runs only when the user asks, and it fails with an explanation when no on-device model exists. Transcripts are stored by `TranscriptStorage` as sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`.
+- `AudioRecordingService` uses `AVAudioEngine`, because live transcription needs the buffers. Each stretch between Record and Pause is a closed AAC/M4A segment, so a paused recording plays through an `AVMutableComposition`. Done merges segments with `AudioSegments.merge` (AppleM4A export; one segment is renamed as is). Capture refuses to start below 50 MB free, pauses when the input device changes, and stops on a write failure.
+- `noteAudio` keeps its attributes and saved HTML. Its node view is a card (name, date, duration, Play); clicking it posts `audioSelected` to open the clip in the panel.
+- Transcription is on-device only (`requiresOnDeviceRecognition`), and fails with an explanation when no on-device model exists. `LiveTranscriber` transcribes while recording, as Notes does, and the transcript is saved with the recording. A clip without a transcript starts transcribing when its transcript is shown. Transcripts are sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`. This replaces "off by default" above, to match Notes.
 
-Not yet: live transcript while recording, launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Import Audio, Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
+Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Import Audio, Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
 
 ## User experience
 

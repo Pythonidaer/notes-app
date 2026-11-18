@@ -26,7 +26,7 @@ struct VoiceRecorderPanel: View {
             if let message = statusMessage {
                 statusView(message)
             }
-            Text(AudioTimeFormat.clock(recorder.elapsed))
+            Text(AudioTimeFormat.clock(recorder.displayTime))
                 .font(.system(size: 26, weight: .semibold).monospacedDigit())
                 .padding(.top, 14)
                 .accessibilityLabel("Elapsed time")
@@ -60,7 +60,7 @@ struct VoiceRecorderPanel: View {
                     .lineLimit(1)
                 HStack(spacing: 8) {
                     Text(Self.recordedText(recorder.recordedAt))
-                    Text(AudioTimeFormat.short(recorder.isNewRecording ? recorder.elapsed : recorder.duration))
+                    Text(AudioTimeFormat.short(recorder.isNewRecording ? recorder.recordedDuration : recorder.duration))
                         .monospacedDigit()
                 }
                 .font(.system(size: 12))
@@ -88,13 +88,13 @@ struct VoiceRecorderPanel: View {
             } label: {
                 Label("Save Attachment…", systemImage: "folder")
             }
-            .disabled(!recorder.canPlay)
+            .disabled(recorder.isNewRecording)
             Button {
                 recorder.copyTranscript()
             } label: {
                 Label("Copy Transcript", systemImage: "doc.on.doc")
             }
-            .disabled(recorder.transcript == nil)
+            .disabled(recorder.transcriptSegments.isEmpty)
             Divider()
             Button(role: .destructive) {
                 Task { await recorder.delete() }
@@ -138,30 +138,35 @@ struct VoiceRecorderPanel: View {
             .help("Forward 15 Seconds")
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(recorder.canPlay ? Color.primary : Color.secondary.opacity(0.6))
         .disabled(!recorder.canPlay)
     }
 
     private var bottomControls: some View {
-        HStack {
+        HStack(spacing: 12) {
             CircleIconButton(
                 symbol: "quote.bubble",
                 help: recorder.showsTranscript ? "Hide Transcript" : "Show Transcript",
                 size: 40,
                 selected: recorder.showsTranscript
             ) {
-                recorder.showsTranscript.toggle()
+                recorder.toggleTranscript()
             }
-            Spacer()
-            RecordButton(phase: recorder.phase, enabled: recorder.canToggleRecording) {
+            RecordControl(phase: recorder.phase, enabled: recorder.canToggleRecording) {
                 recorder.toggleRecording()
             }
-            Spacer()
-            CircleIconButton(symbol: "checkmark", help: "Done", size: 40) {
+            .frame(maxWidth: .infinity)
+            CircleIconButton(
+                symbol: "checkmark",
+                help: "Done",
+                size: 40,
+                fill: recorder.isReadyToAdd ? Color.accentColor : nil
+            ) {
                 Task { await recorder.finish() }
             }
             .disabled(recorder.phase == .finalizing || recorder.phase == .requestingPermission)
         }
+        .animation(.easeInOut(duration: 0.2), value: recorder.phase)
     }
 
     private var statusMessage: String? {
@@ -204,119 +209,89 @@ struct VoiceRecorderPanel: View {
     }
 }
 
-/// Live input levels while recording; the whole clip with a playhead while playing.
+/// Recorded audio scrolling past a fixed playhead, as in Notes. Dragging scrubs when the audio can be played.
 private struct AudioWaveformView: View {
     @ObservedObject var recorder: VoiceRecorderCoordinator
+    @State private var dragStartTime: TimeInterval?
 
-    /// Live samples arrive 30 times a second, three points apart.
-    private let liveStep: CGFloat = 3
-    private let liveRate: CGFloat = 30
+    private let pointsPerSecond: CGFloat = 120
+    private let barWidth: CGFloat = 1.5
     private let tickAreaHeight: CGFloat = 26
+    private let recordedColor = Color(red: 1, green: 0.27, blue: 0.23)
 
     var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            Canvas { context, canvasSize in
-                draw(in: &context, size: canvasSize)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0).onChanged { value in
-                    guard !recorder.isNewRecording, recorder.duration > 0, size.width > 0 else { return }
-                    let fraction = min(max(0, value.location.x / size.width), 1)
-                    recorder.seek(to: Double(fraction) * recorder.duration)
-                }
-            )
+        Canvas { context, size in
+            draw(in: &context, size: size)
         }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 2)
+                .onChanged { value in
+                    guard recorder.canPlay else { return }
+                    let start = dragStartTime ?? recorder.displayTime
+                    dragStartTime = start
+                    recorder.seek(to: start - Double(value.translation.width / pointsPerSecond))
+                }
+                .onEnded { _ in dragStartTime = nil }
+        )
         .accessibilityElement()
         .accessibilityLabel("Waveform")
     }
 
     private func draw(in context: inout GraphicsContext, size: CGSize) {
         let waveHeight = max(0, size.height - tickAreaHeight)
-        let midY = waveHeight / 2
-        let playheadX: CGFloat
-        if recorder.isNewRecording {
-            playheadX = size.width / 2
-            drawLiveLevels(in: &context, playheadX: playheadX, midY: midY, height: waveHeight)
-            drawTicks(in: &context, size: size, playheadX: playheadX, waveHeight: waveHeight)
-        } else {
-            let progress = recorder.duration > 0 ? recorder.elapsed / recorder.duration : 0
-            playheadX = size.width * CGFloat(progress)
-            drawClipLevels(in: &context, width: size.width, playheadX: playheadX, midY: midY, height: waveHeight)
+        let playheadX = size.width / 2
+        let now = recorder.displayTime
+        let firstVisible = now - Double(playheadX / pointsPerSecond)
+        let lastVisible = now + Double((size.width - playheadX) / pointsPerSecond)
+        let levels = recorder.levels
+        let maxBar = min(waveHeight, 360) * 0.85
+        for index in AudioLevel.visibleRange(of: levels, from: firstVisible, to: lastVisible) {
+            let sample = levels[index]
+            let x = playheadX + CGFloat(sample.time - now) * pointsPerSecond - barWidth
+            let height = max(1.5, CGFloat(sample.level) * maxBar)
+            let rect = CGRect(x: x, y: waveHeight / 2 - height / 2, width: barWidth, height: height)
+            let played = sample.time <= now + 0.001
+            context.fill(
+                Path(roundedRect: rect, cornerRadius: barWidth / 2),
+                with: .color(played ? recordedColor : Color.secondary.opacity(0.5))
+            )
         }
+        drawTicks(in: &context, width: size.width, playheadX: playheadX, waveHeight: waveHeight, now: now)
         drawPlayhead(in: &context, x: playheadX, height: waveHeight)
     }
 
-    private func drawLiveLevels(in context: inout GraphicsContext, playheadX: CGFloat, midY: CGFloat, height: CGFloat) {
-        var x = playheadX - liveStep
-        for level in recorder.levels.reversed() {
-            guard x > -liveStep else { break }
-            bar(in: &context, x: x, level: level, midY: midY, height: height, color: .primary.opacity(0.75))
-            x -= liveStep
-        }
-    }
-
-    private func drawClipLevels(
-        in context: inout GraphicsContext,
-        width: CGFloat,
-        playheadX: CGFloat,
-        midY: CGFloat,
-        height: CGFloat
-    ) {
-        let levels = recorder.levels
-        guard !levels.isEmpty else { return }
-        let step = width / CGFloat(levels.count)
-        for (index, level) in levels.enumerated() {
-            let x = CGFloat(index) * step
-            let color: Color = x < playheadX ? .primary.opacity(0.8) : .secondary.opacity(0.45)
-            bar(in: &context, x: x, level: level, midY: midY, height: height, color: color)
-        }
-    }
-
-    private func bar(
-        in context: inout GraphicsContext,
-        x: CGFloat,
-        level: Float,
-        midY: CGFloat,
-        height: CGFloat,
-        color: Color
-    ) {
-        let barHeight = max(2, CGFloat(level) * height * 0.8)
-        let rect = CGRect(x: x, y: midY - barHeight / 2, width: 2, height: barHeight)
-        context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(color))
-    }
-
-    /// Second marks that scroll with the recording, labeled every second like the Notes timeline.
-    private func drawTicks(in context: inout GraphicsContext, size: CGSize, playheadX: CGFloat, waveHeight: CGFloat) {
-        let pointsPerSecond = liveStep * liveRate
-        let elapsed = CGFloat(recorder.elapsed)
-        let first = Int(((elapsed * pointsPerSecond - playheadX) / pointsPerSecond).rounded(.down))
-        let last = Int(((elapsed * pointsPerSecond + size.width - playheadX) / pointsPerSecond).rounded(.up))
+    /// Quarter-second marks with a label every second, scrolling with the audio.
+    private func drawTicks(in context: inout GraphicsContext, width: CGFloat, playheadX: CGFloat, waveHeight: CGFloat, now: TimeInterval) {
         context.stroke(
             Path { path in
                 path.move(to: CGPoint(x: 0, y: waveHeight))
-                path.addLine(to: CGPoint(x: size.width, y: waveHeight))
+                path.addLine(to: CGPoint(x: width, y: waveHeight))
             },
             with: .color(.secondary.opacity(0.3)),
             lineWidth: 0.5
         )
-        for second in max(0, first)...max(0, last) {
-            let x = playheadX + (CGFloat(second) - elapsed) * pointsPerSecond
-            guard x >= -20, x <= size.width + 20 else { continue }
+        let first = Int(((now - Double(playheadX / pointsPerSecond)) * 4).rounded(.down))
+        let last = Int(((now + Double((width - playheadX) / pointsPerSecond)) * 4).rounded(.up))
+        guard last >= max(0, first) else { return }
+        for quarter in max(0, first)...last {
+            let time = Double(quarter) / 4
+            let x = playheadX + CGFloat(time - now) * pointsPerSecond
+            let whole = quarter % 4 == 0
             context.stroke(
                 Path { path in
                     path.move(to: CGPoint(x: x, y: waveHeight))
-                    path.addLine(to: CGPoint(x: x, y: waveHeight - 6))
+                    path.addLine(to: CGPoint(x: x, y: waveHeight - (whole ? 8 : 4)))
                 },
-                with: .color(.secondary.opacity(0.5)),
+                with: .color(.secondary.opacity(whole ? 0.6 : 0.35)),
                 lineWidth: 0.5
             )
+            guard whole else { continue }
             context.draw(
-                Text(AudioTimeFormat.short(TimeInterval(second)))
+                Text(AudioTimeFormat.short(time))
                     .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(.secondary),
-                at: CGPoint(x: x, y: waveHeight + 12)
+                at: CGPoint(x: x, y: waveHeight + 13)
             )
         }
     }
@@ -326,27 +301,27 @@ private struct AudioWaveformView: View {
         context.stroke(
             Path { path in
                 path.move(to: CGPoint(x: x, y: 4))
-                path.addLine(to: CGPoint(x: x, y: height - 4))
+                path.addLine(to: CGPoint(x: x, y: height))
             },
             with: .color(accent),
             lineWidth: 1.5
         )
-        for y in [CGFloat(4), height - 4] {
+        for y in [CGFloat(4), height] {
             context.fill(Path(ellipseIn: CGRect(x: x - 3.5, y: y - 3.5, width: 7, height: 7)), with: .color(accent))
         }
     }
 }
 
-/// Timestamped transcript, with actions to start transcription or copy it into the note.
+/// The live transcript while recording, or a clip's saved transcript.
 private struct TranscriptPane: View {
     @ObservedObject var recorder: VoiceRecorderCoordinator
 
     var body: some View {
         Group {
-            if recorder.isNewRecording {
-                placeholder("Finish the recording, then open it from the note to transcribe it.")
-            } else if let transcript = recorder.transcript {
-                transcriptList(transcript)
+            if !recorder.transcriptSegments.isEmpty {
+                transcriptList
+            } else if recorder.isNewRecording {
+                placeholder(recorder.liveTranscriptMessage ?? newRecordingHint)
             } else {
                 switch recorder.transcription {
                 case .idle:
@@ -373,82 +348,127 @@ private struct TranscriptPane: View {
         .padding(.horizontal, 16)
     }
 
+    private var newRecordingHint: String {
+        switch recorder.phase {
+        case .recording: "Listening…"
+        case .paused: "No speech yet."
+        default: "Speech is transcribed on this Mac as you record."
+        }
+    }
+
     private func placeholder(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func transcriptList(_ transcript: AudioTranscript) -> some View {
+    private var transcriptList: some View {
         VStack(spacing: 8) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(transcript.segments) { segment in
-                        Button {
-                            recorder.seek(to: segment.start)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(AudioTimeFormat.short(segment.start))
-                                    .font(.system(size: 11).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Text(segment.text)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(isCurrent(segment) ? Color.accentColor : .primary)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(recorder.transcriptSegments) { segment in
+                            Button {
+                                recorder.seek(to: segment.start)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(AudioTimeFormat.short(segment.start))
+                                        .font(.system(size: 11).monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    Text(segment.text)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(isCurrent(segment) ? Color.accentColor : .primary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .id(segment.id)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
+                .onChange(of: recorder.liveSegments.count) { _, _ in
+                    guard recorder.phase == .recording, let last = recorder.liveSegments.last else { return }
+                    proxy.scrollTo(last.id, anchor: .bottom)
+                }
             }
-            Button("Add Transcript to Note") {
-                Task { await recorder.addTranscriptToNote() }
+            if !recorder.isNewRecording {
+                Button("Add Transcript to Note") {
+                    Task { await recorder.addTranscriptToNote() }
+                }
+                .controlSize(.small)
             }
-            .controlSize(.small)
         }
     }
 
     private func isCurrent(_ segment: TranscriptSegment) -> Bool {
         recorder.isPlaying
-            && recorder.elapsed >= segment.start
-            && recorder.elapsed < segment.start + max(segment.duration, 0.5)
+            && recorder.playbackTime >= segment.start
+            && recorder.playbackTime < segment.start + max(segment.duration, 0.5)
     }
 }
 
-/// Red circle to record; a red rounded square while recording, which pauses.
-private struct RecordButton: View {
+/// Record (red circle), Pause (wide pill with red bars), and Resume (red pill), as in Notes.
+private struct RecordControl: View {
     var phase: VoiceRecorderPhase
     var enabled: Bool
     var action: () -> Void
 
+    private let red = Color(red: 1, green: 0.27, blue: 0.23)
+
     var body: some View {
         Button(action: action) {
-            ZStack {
-                Circle()
-                    .strokeBorder(Color.primary.opacity(0.25), lineWidth: 2)
-                    .frame(width: 48, height: 48)
-                if phase == .recording {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.red)
-                        .frame(width: 18, height: 18)
-                } else {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 38, height: 38)
-                }
-            }
-            .opacity(enabled ? 1 : 0.4)
+            content
+                .contentShape(Rectangle())
+                .opacity(enabled ? 1 : 0.4)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
         .help(label)
         .accessibilityLabel(label)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch phase {
+        case .recording:
+            pill(fill: Color.primary.opacity(0.1)) {
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 2).fill(red).frame(width: 6, height: 20)
+                    RoundedRectangle(cornerRadius: 2).fill(red).frame(width: 6, height: 20)
+                }
+            }
+        case .paused:
+            pill(fill: red.opacity(0.22)) {
+                Text("RESUME")
+                    .font(.system(size: 14, weight: .bold))
+                    .tracking(0.4)
+                    .foregroundStyle(red)
+            }
+        default:
+            ZStack {
+                Circle()
+                    .strokeBorder(Color.primary.opacity(0.25), lineWidth: 2)
+                    .frame(width: 48, height: 48)
+                Circle()
+                    .fill(red)
+                    .frame(width: 38, height: 38)
+            }
+            .frame(height: 48)
+        }
+    }
+
+    private func pill<Label: View>(fill: Color, @ViewBuilder label: () -> Label) -> some View {
+        Capsule()
+            .fill(fill)
+            .frame(height: 48)
+            .frame(maxWidth: .infinity)
+            .overlay { label() }
     }
 
     private var label: String {
@@ -465,17 +485,25 @@ private struct CircleIconButton: View {
     var help: String
     var size: CGFloat = 22
     var selected = false
+    /// A solid fill with a white symbol, such as Done when there is audio to add.
+    var fill: Color?
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size > 30 ? 16 : 10, weight: .semibold))
+                .foregroundStyle(fill == nil ? Color.primary : Color.white)
                 .frame(width: size, height: size)
-                .background(Circle().fill(selected ? Color.accentColor.opacity(0.3) : Color.primary.opacity(0.12)))
+                .background(Circle().fill(background))
         }
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(help)
+    }
+
+    private var background: Color {
+        if let fill { return fill }
+        return selected ? Color.accentColor.opacity(0.3) : Color.primary.opacity(0.12)
     }
 }

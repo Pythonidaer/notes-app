@@ -52,9 +52,11 @@ struct NoteCanvas: View {
             notePage
             if recorder.isPresented {
                 VoiceRecorderPanel(recorder: recorder, colorSchemeName: colorSchemeName)
+                    .transition(.move(edge: .trailing))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .onAppear {
             recorder.destination = VoiceRecorderDestination(editor: editor, appendToStoredNote: onAppendToNote)
             recorder.noteDidChange(to: note?.id)
@@ -341,7 +343,7 @@ struct NoteFormatControls: View {
                 Label("Choose Photo or Video", systemImage: "photo.on.rectangle")
             }
             Button(action: recordAudio) {
-                Label("Record Audio", systemImage: "mic")
+                Label("Record Audio", systemImage: "waveform")
             }
             Button(action: attachFile) {
                 Label("Attach File", systemImage: "doc")

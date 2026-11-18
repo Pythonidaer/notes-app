@@ -17,8 +17,10 @@ struct NotesApp: App {
         .commands {
             CommandGroup(after: .pasteboard) {
                 Divider()
-                Button("Record Audio…") {
+                Button {
                     NotificationCenter.default.post(name: .recordAudio, object: NSApp.keyWindow)
+                } label: {
+                    Label("Record Audio…", systemImage: "waveform")
                 }
                 Divider()
                 Button("Find") {

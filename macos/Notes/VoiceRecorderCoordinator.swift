@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import SwiftUI
 
 /// An audio figure the user opened from a note.
 struct EmbeddedAudioClip: Decodable, Equatable {
@@ -29,20 +30,29 @@ enum TranscriptionStatus: Equatable {
 /// The recorder panel's workflow: capture, finishing into the note it started from, playback, and transcripts.
 ///
 /// A recording always lands in the note that was open when it started, even if another note is open when it finishes.
+/// While recording, speech is transcribed on this Mac and saved with the audio when it finishes.
 @MainActor
 final class VoiceRecorderCoordinator: ObservableObject {
     @Published private(set) var isPresented = false
     @Published private(set) var phase: VoiceRecorderPhase = .idle
     @Published private(set) var displayName = RecordedAudio.defaultName
     @Published private(set) var recordedAt = Date()
-    /// Recorded length while capturing; the playhead while playing a clip.
-    @Published private(set) var elapsed: TimeInterval = 0
+    /// Audio captured so far in a new recording. Paused time is not counted.
+    @Published private(set) var recordedDuration: TimeInterval = 0
+    /// The playhead while playing back.
+    @Published private(set) var playbackTime: TimeInterval = 0
+    /// Length of what can be played: the clip, or the recording so far.
     @Published private(set) var duration: TimeInterval = 0
-    @Published private(set) var levels: [Float] = []
+    @Published private(set) var levels: [LevelSample] = []
     @Published private(set) var isPlaying = false
+    /// The saved transcript of an embedded clip.
     @Published private(set) var transcript: AudioTranscript?
+    /// The transcript forming while a new recording is captured.
+    @Published private(set) var liveSegments: [TranscriptSegment] = []
+    /// Why there is no live transcript, such as a language without an on-device model.
+    @Published private(set) var liveTranscriptMessage: String?
     @Published private(set) var transcription: TranscriptionStatus = .idle
-    @Published var showsTranscript = false
+    @Published private(set) var showsTranscript = false
     @Published var errorMessage: String?
 
     /// The clip being viewed, or nil while making a new recording.
@@ -53,18 +63,18 @@ final class VoiceRecorderCoordinator: ObservableObject {
     var destination: VoiceRecorderDestination?
 
     private let recording = AudioRecordingService()
-    private var stagingURL: URL?
+    private var liveTranscriber: LiveTranscriber?
     private var clipURL: URL?
-    private var player: AVAudioPlayer?
+    private var player: AVPlayer?
     private var ticker: Timer?
     private var transcriptionTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
-    private let liveLevelLimit = 600
-    private let clipLevelCount = 160
+    private var clipDetailsLoaded = false
+    private let panelAnimation = Animation.easeInOut(duration: 0.25)
 
     init() {
-        recording.onUnexpectedStop = { [weak self] failure in
-            self?.captureStopped(failure)
+        recording.onInputLost = { [weak self] in
+            self?.inputLost()
         }
     }
 
@@ -72,57 +82,74 @@ final class VoiceRecorderCoordinator: ObservableObject {
         clip == nil
     }
 
-    /// Record can start, pause, or resume. A finished or interrupted capture cannot be extended.
+    /// Where the clock and playhead are: recorded length while capturing, otherwise the playback position.
+    var displayTime: TimeInterval {
+        isNewRecording && player == nil ? recordedDuration : playbackTime
+    }
+
+    /// Record can start, pause, or resume. A capture stopped by an error cannot be extended.
     var canToggleRecording: Bool {
         guard isNewRecording else { return false }
         switch phase {
         case .idle, .recording, .paused:
             return true
         case .failed:
-            return stagingURL == nil
+            return recording.segments.isEmpty
         case .requestingPermission, .finalizing:
             return false
         }
     }
 
+    /// A paused recording or a clip can be played. A recording in progress cannot.
     var canPlay: Bool {
-        clipURL != nil && duration > 0
+        if isNewRecording {
+            return phase == .paused && recordedDuration > 0
+        }
+        return clipURL != nil && duration > 0
+    }
+
+    /// Done would add audio to the note, so the checkmark is highlighted.
+    var isReadyToAdd: Bool {
+        isNewRecording && phase == .paused
+    }
+
+    var transcriptSegments: [TranscriptSegment] {
+        isNewRecording ? liveSegments : transcript?.segments ?? []
+    }
+
+    /// A new recording with audio that has not been added to the note yet.
+    private var hasUnfinishedRecording: Bool {
+        isPresented && isNewRecording
+            && (phase.hasCapture || phase == .requestingPermission || phase == .finalizing || !recording.segments.isEmpty)
     }
 
     // MARK: Opening
 
     /// Opens an empty recorder for `noteID`. A recording already in progress stays as it is.
     func presentNewRecording(forNoteID noteID: String) {
-        if isPresented, isNewRecording, phase.hasCapture || phase == .requestingPermission {
-            return
-        }
+        guard !hasUnfinishedRecording else { return }
         reset()
         originNoteID = noteID
         recordedAt = Date()
-        isPresented = true
+        withAnimation(panelAnimation) { isPresented = true }
     }
 
-    /// Shows an embedded clip for playback and transcription. Ignored while capturing, so a recording is never dropped.
+    /// Shows an embedded clip for playback and transcription. Ignored while a recording is unfinished.
     func presentClip(_ clip: EmbeddedAudioClip, inNoteID noteID: String) {
-        if isPresented, isNewRecording, phase.hasCapture || phase == .requestingPermission || phase == .finalizing {
-            return
-        }
+        guard !hasUnfinishedRecording else { return }
         reset()
         self.clip = clip
         originNoteID = noteID
         displayName = clip.fileName.isEmpty ? RecordedAudio.defaultName : clip.fileName
         recordedAt = dateFromTimestamp(clip.uploadedAt) ?? Date()
-        isPresented = true
+        withAnimation(panelAnimation) { isPresented = true }
         do {
             let url = try AudioLocator.fileURL(
                 storagePath: clip.storagePath,
                 roots: [AudioLocator.copyRoot, AudioLocator.audioRoot]
             )
             clipURL = url
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.prepareToPlay()
-            self.player = player
-            duration = player.duration
+            player = AVPlayer(url: url)
             loadClipDetails(url: url, storagePath: clip.storagePath)
         } catch {
             errorMessage = "This audio file can't be found."
@@ -138,23 +165,16 @@ final class VoiceRecorderCoordinator: ObservableObject {
 
     // MARK: Recording
 
+    /// Record when idle, Pause while recording, Resume while paused.
     func toggleRecording() {
         guard canToggleRecording else { return }
         switch phase {
         case .idle, .failed:
             Task { await startRecording() }
         case .recording:
-            recording.pause()
-            elapsed = recording.currentTime
-            phase = .paused
-            stopTicker()
+            pauseRecording()
         case .paused:
-            if recording.resume() {
-                phase = .recording
-                startTicker()
-            } else {
-                captureStopped(.interrupted)
-            }
+            resumeRecording()
         case .requestingPermission, .finalizing:
             break
         }
@@ -172,12 +192,41 @@ final class VoiceRecorderCoordinator: ObservableObject {
             phase = .failed(.inputUnavailable)
             return
         }
+        await startLiveTranscript()
+        guard isPresented, phase == .requestingPermission else {
+            stopLiveTranscript()
+            return
+        }
         do {
-            let url = try RecordingStorage.makeStagingURL(in: AudioLocator.copyRoot)
-            try recording.start(writingTo: url)
-            stagingURL = url
+            try recording.startSegment(in: AudioLocator.copyRoot)
             recordedAt = Date()
             levels = []
+            phase = .recording
+            startTicker()
+        } catch let error as AudioRecordingService.RecordingStartError {
+            stopLiveTranscript()
+            phase = .failed(error.failure)
+        } catch {
+            stopLiveTranscript()
+            phase = .failed(.unreadable(error.localizedDescription))
+        }
+    }
+
+    private func pauseRecording() {
+        recording.stopSegment()
+        recordedDuration = recording.recordedTime
+        duration = recordedDuration
+        playbackTime = recordedDuration
+        phase = .paused
+        stopTicker()
+    }
+
+    private func resumeRecording() {
+        stopPlayback()
+        player = nil
+        errorMessage = nil
+        do {
+            try recording.startSegment(in: AudioLocator.copyRoot)
             phase = .recording
             startTicker()
         } catch let error as AudioRecordingService.RecordingStartError {
@@ -187,39 +236,45 @@ final class VoiceRecorderCoordinator: ObservableObject {
         }
     }
 
-    private func captureStopped(_ failure: VoiceRecorderFailure) {
-        recording.stop()
-        stopTicker()
-        phase = .failed(failure)
+    private func inputLost() {
+        guard phase == .recording else { return }
+        pauseRecording()
+        errorMessage = "The microphone changed. Choose Resume to keep recording."
     }
 
-    /// Done and Close. A new recording is finalized and added to the note it started in; a clip just closes.
+    /// Done and Close. A new recording is finished and added to the note it started in; a clip just closes.
     func finish() async {
         stopPlayback()
-        guard isNewRecording, let stagingURL else {
+        guard isNewRecording, !recording.segments.isEmpty else {
+            stopLiveTranscript()
             close()
             return
         }
         guard phase != .finalizing else { return }
-        recording.stop()
+        recording.stopSegment()
         stopTicker()
         phase = .finalizing
+        player = nil
+        let localeIdentifier = liveTranscriber?.locale.identifier ?? Locale.current.identifier
+        let words = await liveTranscriber?.finish() ?? []
+        liveTranscriber = nil
+        let segments = recording.takeSegments()
         do {
+            let merged = try await AudioSegments.merge(segments, in: AudioLocator.copyRoot)
             let audio = try RecordingStorage.finalize(
-                stagingURL: stagingURL,
+                stagingURL: merged,
                 in: AudioLocator.copyRoot,
                 named: displayName,
                 recordedAt: recordedAt
             )
-            self.stagingURL = nil
+            saveLiveTranscript(words, localeIdentifier: localeIdentifier, for: audio)
             await insert(audio)
             close()
         } catch VoiceRecorderError.emptyRecording {
-            try? FileManager.default.removeItem(at: stagingURL)
-            self.stagingURL = nil
+            segments.forEach { try? FileManager.default.removeItem(at: $0) }
             close()
         } catch {
-            phase = .failed(.unreadable("The recording couldn't be saved. \(error.localizedDescription)"))
+            phase = .failed(.unreadable("The recording couldn't be finished. Its audio is kept in the note-audio folder. \(error.localizedDescription)"))
         }
     }
 
@@ -232,7 +287,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
         destination.appendToStoredNote(audio.figureHTML, originNoteID)
     }
 
-    /// Delete for a new recording discards the file. For a clip it removes the figure from the note and keeps the file.
+    /// Delete for a new recording discards its audio. For a clip it removes the figure from the note and keeps the file.
     func delete() async {
         stopPlayback()
         if let clip {
@@ -242,12 +297,11 @@ final class VoiceRecorderCoordinator: ObservableObject {
             close()
             return
         }
-        recording.stop()
+        stopLiveTranscript()
         stopTicker()
-        if let stagingURL {
-            try? FileManager.default.removeItem(at: stagingURL)
-        }
-        stagingURL = nil
+        player = nil
+        recording.discard()
+        phase = .idle
         close()
     }
 
@@ -269,58 +323,91 @@ final class VoiceRecorderCoordinator: ObservableObject {
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         do {
             if FileManager.default.fileExists(atPath: destination.path) {
-                _ = try FileManager.default.replaceItemAt(destination, withItemAt: copyToTemporary(clipURL))
-            } else {
-                try FileManager.default.copyItem(at: clipURL, to: destination)
+                try FileManager.default.removeItem(at: destination)
             }
+            try FileManager.default.copyItem(at: clipURL, to: destination)
         } catch {
             errorMessage = "The audio couldn't be saved. \(error.localizedDescription)"
         }
     }
 
-    private func copyToTemporary(_ url: URL) throws -> URL {
-        let temporary = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: false)
-            .appendingPathExtension(url.pathExtension)
-        try FileManager.default.copyItem(at: url, to: temporary)
-        return temporary
-    }
-
     // MARK: Playback
 
     func togglePlayback() {
-        guard let player else { return }
-        if player.isPlaying {
-            player.pause()
+        Task { await togglePlaybackNow() }
+    }
+
+    private func togglePlaybackNow() async {
+        if isPlaying {
+            player?.pause()
             isPlaying = false
             stopTicker()
-        } else {
-            if player.currentTime >= player.duration - 0.05 {
-                player.currentTime = 0
-            }
-            isPlaying = player.play()
-            if isPlaying { startTicker() }
+            return
         }
+        guard canPlay, let player = await preparedPlayer() else { return }
+        if playbackTime >= duration - 0.05 {
+            await move(player, to: 0)
+        }
+        player.play()
+        isPlaying = true
+        startTicker()
     }
 
     func skip(by seconds: TimeInterval) {
-        seek(to: (player?.currentTime ?? 0) + seconds)
+        seek(to: displayTime + seconds)
     }
 
     func seek(to seconds: TimeInterval) {
-        guard let player else { return }
-        player.currentTime = min(max(0, seconds), player.duration)
-        elapsed = player.currentTime
+        guard canPlay else { return }
+        let target = min(max(0, seconds), duration)
+        playbackTime = target
+        Task {
+            guard let player = await preparedPlayer() else { return }
+            await move(player, to: target)
+        }
+    }
+
+    /// The player for the clip, or for a paused recording's segments played back to back.
+    private func preparedPlayer() async -> AVPlayer? {
+        if let player { return player }
+        guard isNewRecording, phase == .paused else { return nil }
+        do {
+            let composition = try await AudioSegments.composition(of: recording.segments)
+            guard phase == .paused, player == nil else { return player }
+            let player = AVPlayer(playerItem: AVPlayerItem(asset: composition))
+            self.player = player
+            return player
+        } catch {
+            errorMessage = "The recording can't be played yet."
+            return nil
+        }
+    }
+
+    private func move(_ player: AVPlayer, to seconds: TimeInterval) async {
+        playbackTime = seconds
+        await player.seek(
+            to: CMTime(seconds: seconds, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
     }
 
     private func stopPlayback() {
-        player?.stop()
+        player?.pause()
         isPlaying = false
     }
 
     // MARK: Transcript
 
-    /// Transcribes the open clip on this Mac. Only runs when the user asks.
+    /// Shows or hides the transcript. A clip without one starts transcribing when it is shown.
+    func toggleTranscript() {
+        showsTranscript.toggle()
+        if showsTranscript, clipDetailsLoaded, transcript == nil, transcription == .idle {
+            transcribe()
+        }
+    }
+
+    /// Transcribes the open clip on this Mac.
     func transcribe() {
         guard let clip, let clipURL, transcription != .running else { return }
         transcription = .running
@@ -360,18 +447,61 @@ final class VoiceRecorderCoordinator: ObservableObject {
     }
 
     func copyTranscript() {
-        guard let transcript else { return }
+        let text = transcriptSegments.map(\.text).joined(separator: " ")
+        guard !text.isEmpty else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(transcript.text, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func startLiveTranscript() async {
+        stopLiveTranscript()
+        liveSegments = []
+        liveTranscriptMessage = nil
+        do {
+            let recognizer = try await TranscriptionService.onDeviceRecognizer()
+            let transcriber = LiveTranscriber(recognizer: recognizer)
+            transcriber.onUpdate = { [weak self] words in
+                self?.liveSegments = AudioTranscript.segments(from: words)
+            }
+            liveTranscriber = transcriber
+            recording.onBuffer = { buffer in transcriber.append(buffer) }
+        } catch {
+            liveTranscriptMessage = error.localizedDescription
+        }
+    }
+
+    private func stopLiveTranscript() {
+        liveTranscriber?.cancel()
+        liveTranscriber = nil
+        recording.onBuffer = nil
+    }
+
+    private func saveLiveTranscript(_ words: [TranscriptWord], localeIdentifier: String, for audio: RecordedAudio) {
+        let segments = AudioTranscript.segments(from: words)
+        guard !segments.isEmpty else { return }
+        let root = AudioLocator.copyRoot
+        let url = root.appendingPathComponent(audio.storagePath, isDirectory: false)
+        let storagePath = audio.storagePath
+        Task.detached(priority: .utility) {
+            guard let data = try? Data(contentsOf: url) else { return }
+            let transcript = AudioTranscript(
+                storagePath: storagePath,
+                sourceHash: AudioTranscript.sourceHash(of: data),
+                localeIdentifier: localeIdentifier,
+                engine: TranscriptionService.engineName,
+                createdAt: Date(),
+                segments: segments
+            )
+            try? TranscriptStorage.save(transcript, in: root)
+        }
     }
 
     // MARK: State
 
     private func loadClipDetails(url: URL, storagePath: String) {
-        let binCount = clipLevelCount
         let root = AudioLocator.copyRoot
         let details = Task.detached(priority: .userInitiated) {
-            let levels = (try? AudioWaveform.levels(fileAt: url, binCount: binCount)) ?? []
+            let levels = (try? AudioSegments.levels(fileAt: url, samplesPerSecond: 25)) ?? []
             let hash = (try? Data(contentsOf: url)).map(AudioTranscript.sourceHash(of:))
             let saved = hash.flatMap {
                 TranscriptStorage.transcript(forStoragePath: storagePath, sourceHash: $0, in: root)
@@ -379,16 +509,26 @@ final class VoiceRecorderCoordinator: ObservableObject {
             return (levels, saved)
         }
         loadTask = Task { [weak self] in
+            let seconds = (try? await AVURLAsset(url: url).load(.duration).seconds) ?? 0
             let (levels, saved) = await details.value
             guard let self, !Task.isCancelled, clip?.storagePath == storagePath else { return }
+            duration = seconds.isFinite ? seconds : 0
             self.levels = levels
             transcript = saved
+            clipDetailsLoaded = true
+            if showsTranscript, saved == nil, transcription == .idle {
+                transcribe()
+            }
         }
     }
 
+    /// Slides the panel away. What it showed stays until the next recording or clip opens, so it does not change mid-slide.
     private func close() {
-        reset()
-        isPresented = false
+        stopPlayback()
+        stopTicker()
+        transcriptionTask?.cancel()
+        loadTask?.cancel()
+        withAnimation(panelAnimation) { isPresented = false }
     }
 
     private func reset() {
@@ -396,22 +536,23 @@ final class VoiceRecorderCoordinator: ObservableObject {
         stopTicker()
         transcriptionTask?.cancel()
         transcriptionTask = nil
-        if phase.hasCapture {
-            recording.stop()
-        }
-        stagingURL = nil
         loadTask?.cancel()
         loadTask = nil
+        stopLiveTranscript()
         player = nil
         clip = nil
         clipURL = nil
+        clipDetailsLoaded = false
         originNoteID = nil
         phase = .idle
         displayName = RecordedAudio.defaultName
-        elapsed = 0
+        recordedDuration = 0
+        playbackTime = 0
         duration = 0
         levels = []
         transcript = nil
+        liveSegments = []
+        liveTranscriptMessage = nil
         transcription = .idle
         showsTranscript = false
         errorMessage = nil
@@ -435,19 +576,25 @@ final class VoiceRecorderCoordinator: ObservableObject {
 
     private func tick() {
         if phase == .recording {
-            elapsed = recording.currentTime
-            levels.append(recording.level())
-            if levels.count > liveLevelLimit {
-                levels.removeFirst(levels.count - liveLevelLimit)
+            if let failure = recording.takeWriteFailure() {
+                recording.stopSegment()
+                stopTicker()
+                phase = .failed(failure)
+                return
             }
+            recordedDuration = recording.recordedTime
+            levels.append(contentsOf: recording.takeLevels())
             return
         }
         guard let player else {
             stopTicker()
             return
         }
-        elapsed = player.currentTime
-        if !player.isPlaying {
+        let seconds = player.currentTime().seconds
+        if seconds.isFinite {
+            playbackTime = min(max(0, seconds), duration)
+        }
+        if player.rate == 0 {
             isPlaying = false
             stopTicker()
         }

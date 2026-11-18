@@ -48,6 +48,8 @@
 		A10000000000000000000062 /* TranscriptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionService.swift; sourceTree = "<group>"; };
 		A10000000000000000000063 /* VoiceRecorderCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorderCoordinator.swift; sourceTree = "<group>"; };
 		A10000000000000000000064 /* VoiceRecorderPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorderPanel.swift; sourceTree = "<group>"; };
+		A10000000000000000000066 /* LiveTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranscriber.swift; sourceTree = "<group>"; };
+		A10000000000000000000067 /* AudioSegmentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSegmentsTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000065 /* VoiceRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecordingTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000031 /* Fixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixture.swift; sourceTree = "<group>"; };
 		A10000000000000000000032 /* LibraryDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabaseTests.swift; sourceTree = "<group>"; };
@@ -126,6 +128,9 @@
 		B10000000000000000000069 /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000062; };
 		B10000000000000000000070 /* VoiceRecorderCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000063; };
 		B10000000000000000000071 /* VoiceRecorderPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000064; };
+		B10000000000000000000073 /* LiveTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000066; };
+		B10000000000000000000074 /* AudioSegmentsTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000067; };
+		B10000000000000000000075 /* AudioRecordingService.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000061; };
 		B10000000000000000000072 /* VoiceRecordingTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000065; };
 		B10000000000000000000041 /* Editor in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041; };
 
@@ -156,6 +161,7 @@
 				A10000000000000000000064 /* VoiceRecorderPanel.swift */,
 				A10000000000000000000061 /* AudioRecordingService.swift */,
 				A10000000000000000000062 /* TranscriptionService.swift */,
+				A10000000000000000000066 /* LiveTranscriber.swift */,
 				A10000000000000000000041 /* Editor */,
 			);
 			path = Notes;
@@ -191,6 +197,7 @@
 				A10000000000000000000033 /* NoteCalendarTests.swift */,
 				A10000000000000000000034 /* AudioLocatorTests.swift */,
 				A10000000000000000000065 /* VoiceRecordingTests.swift */,
+				A10000000000000000000067 /* AudioSegmentsTests.swift */,
 				A10000000000000000000035 /* EditorRoundTripTests.swift */,
 				A10000000000000000000038 /* NoteFindTests.swift */,
 				A10000000000000000000047 /* NoteAutosaveTests.swift */,
@@ -325,6 +332,7 @@
 				B10000000000000000000069 /* TranscriptionService.swift in Sources */,
 				B10000000000000000000070 /* VoiceRecorderCoordinator.swift in Sources */,
 				B10000000000000000000071 /* VoiceRecorderPanel.swift in Sources */,
+				B10000000000000000000073 /* LiveTranscriber.swift in Sources */,
 				B10000000000000000000015 /* ReadingHTML.swift in Sources */,
 				B10000000000000000000030 /* NoteTypography.swift in Sources */,
 				B10000000000000000000046 /* NoteAutosave.swift in Sources */,
@@ -387,6 +395,8 @@
 				B10000000000000000000033 /* NoteCalendarTests.swift in Tests */,
 				B10000000000000000000034 /* AudioLocatorTests.swift in Tests */,
 				B10000000000000000000072 /* VoiceRecordingTests.swift in Tests */,
+				B10000000000000000000074 /* AudioSegmentsTests.swift in Tests */,
+				B10000000000000000000075 /* AudioRecordingService.swift in Tests */,
 				B10000000000000000000035 /* EditorRoundTripTests.swift in Tests */,
 				B10000000000000000000044 /* NoteFindTests.swift in Tests */,
 				B10000000000000000000039 /* EditorPlaybackTests.swift in Tests */,

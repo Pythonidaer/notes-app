@@ -38,13 +38,7 @@ enum TranscriptionService {
         storagePath: String,
         locale: Locale = .current
     ) async throws -> AudioTranscript {
-        guard await requestAuthorization() else { throw Failure.notAuthorized }
-        guard let recognizer = SFSpeechRecognizer(locale: locale) else {
-            throw Failure.unsupportedLanguage(locale)
-        }
-        guard recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
-            throw Failure.onDeviceUnavailable(recognizer.locale)
-        }
+        let recognizer = try await onDeviceRecognizer(locale: locale)
         let sourceHash = AudioTranscript.sourceHash(of: try Data(contentsOf: url))
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.requiresOnDeviceRecognition = true
@@ -63,6 +57,24 @@ enum TranscriptionService {
             createdAt: Date(),
             segments: segments
         )
+    }
+
+    /// A recognizer that runs on this Mac, after asking for Speech Recognition permission if needed.
+    static func onDeviceRecognizer(locale: Locale = .current) async throws -> SFSpeechRecognizer {
+        guard await requestAuthorization() else { throw Failure.notAuthorized }
+        guard let recognizer = SFSpeechRecognizer(locale: locale) else {
+            throw Failure.unsupportedLanguage(locale)
+        }
+        guard recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
+            throw Failure.onDeviceUnavailable(recognizer.locale)
+        }
+        return recognizer
+    }
+
+    /// Recognition of silence reports this error rather than an empty result.
+    static func isNoSpeech(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.domain == "kAFAssistantErrorDomain" && error.code == 1110
     }
 
     private static func requestAuthorization() async -> Bool {
@@ -104,12 +116,6 @@ enum TranscriptionService {
         } onCancel: {
             running.cancel()
         }
-    }
-
-    /// Recognition of silence reports this error rather than an empty result.
-    private static func isNoSpeech(_ error: Error) -> Bool {
-        let error = error as NSError
-        return error.domain == "kAFAssistantErrorDomain" && error.code == 1110
     }
 }
 

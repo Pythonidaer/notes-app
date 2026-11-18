@@ -82,6 +82,25 @@ final class VoiceRecordingTests: XCTestCase {
         XCTAssertEqual(AudioTimeFormat.short(3_723), "1:02:03")
     }
 
+    func testLevelsKeepRoomNoiseLowAndClampLoudSpeech() {
+        XCTAssertEqual(AudioLevel.normalized(rms: 0), 0)
+        XCTAssertEqual(AudioLevel.normalized(rms: 0.0005), 0)
+        XCTAssertEqual(AudioLevel.normalized(rms: 1), 1)
+        XCTAssertEqual(AudioLevel.normalized(rms: 4), 1)
+        let quiet = AudioLevel.normalized(rms: 0.003)
+        let speech = AudioLevel.normalized(rms: 0.1)
+        XCTAssertLessThan(quiet, 0.1)
+        XCTAssertGreaterThan(speech, quiet)
+    }
+
+    func testVisibleRangeFindsSamplesInsideTheWindow() {
+        let samples = (0..<10).map { LevelSample(time: Double($0) * 0.5, level: 0.5) }
+        XCTAssertEqual(AudioLevel.visibleRange(of: samples, from: 1, to: 2.4), 2..<5)
+        XCTAssertEqual(AudioLevel.visibleRange(of: samples, from: -3, to: 0.1), 0..<1)
+        XCTAssertEqual(AudioLevel.visibleRange(of: samples, from: 10, to: 20), 10..<10)
+        XCTAssertEqual(AudioLevel.visibleRange(of: [], from: 0, to: 1), 0..<0)
+    }
+
     func testOnlyCaptureStatesHaveCapture() {
         XCTAssertTrue(VoiceRecorderPhase.recording.hasCapture)
         XCTAssertTrue(VoiceRecorderPhase.paused.hasCapture)

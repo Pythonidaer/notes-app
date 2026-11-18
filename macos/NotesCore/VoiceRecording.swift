@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a recording is in its life. Repeated Stop from `finalizing` or `idle` does nothing.
+/// Where a recording is in its life. Repeated Done from `finalizing` or `idle` does nothing.
 enum VoiceRecorderPhase: Equatable {
     case idle
     case requestingPermission
@@ -145,6 +145,38 @@ enum VoiceRecorderError: LocalizedError, Equatable {
         case .emptyRecording:
             "The recording has no audio."
         }
+    }
+}
+
+/// One waveform bar: loudness from 0 to 1 at a point on the clip's timeline.
+struct LevelSample: Equatable {
+    var time: TimeInterval
+    var level: Float
+}
+
+enum AudioLevel {
+    /// Maps RMS amplitude to a bar height from 0 to 1. Room noise stays near zero and speech peaks near one.
+    static func normalized(rms: Float, floorDecibels: Float = -55) -> Float {
+        guard rms > 0 else { return 0 }
+        let decibels = 20 * log10(rms)
+        let linear = max(0, min(1, (decibels - floorDecibels) / -floorDecibels))
+        return linear * linear
+    }
+
+    /// Index range of `samples` (sorted by time) that fall between `start` and `end`.
+    static func visibleRange(of samples: [LevelSample], from start: TimeInterval, to end: TimeInterval) -> Range<Int> {
+        func firstIndex(atOrAfter time: TimeInterval) -> Int {
+            var low = 0
+            var high = samples.count
+            while low < high {
+                let mid = (low + high) / 2
+                if samples[mid].time < time { low = mid + 1 } else { high = mid }
+            }
+            return low
+        }
+        let lower = firstIndex(atOrAfter: start)
+        let upper = max(lower, firstIndex(atOrAfter: end))
+        return lower..<upper
     }
 }
 
