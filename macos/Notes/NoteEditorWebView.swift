@@ -1,3 +1,6 @@
+import AVFoundation
+import Combine
+import OSLog
 import SwiftUI
 import WebKit
 
@@ -23,6 +26,12 @@ final class EditorBridge: ObservableObject {
 
     func attach(_ webView: WKWebView) {
         self.webView = webView
+        ready = false
+    }
+
+    func detach(_ webView: WKWebView) {
+        guard self.webView === webView else { return }
+        self.webView = nil
         ready = false
     }
 
@@ -144,14 +153,14 @@ final class EditorBridge: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
-    func setNote(title: String, html: String, dateHeading: String, in webView: WKWebView) async throws {
+    func setNote(title: String, html: String, dateHeading: String, generation: Int = 0, in webView: WKWebView) async throws {
         try await waitUntilReady(webView)
         guard let titleLiteral = jsonLiteral(title),
               let htmlLiteral = jsonLiteral(html),
               let dateLiteral = jsonLiteral(dateHeading)
         else { return }
         _ = try await webView.evaluateJavaScript(
-            "window.notesEditor.setNote(\(titleLiteral), \(htmlLiteral), \(dateLiteral))"
+            "window.notesEditor.setNote(\(titleLiteral), \(htmlLiteral), \(dateLiteral), \(generation))"
         )
         if !findQuery.isEmpty {
             _ = await updateFind(query: findQuery)
@@ -181,7 +190,7 @@ final class EditorBridge: ObservableObject {
     private func waitUntilReady(_ webView: WKWebView) async throws {
         if ready { return }
         let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline {
+        while Date() < deadline, self.webView === webView {
             if let value = try? await webView.evaluateJavaScript("window.notesEditorReady === true"),
                (value as? Bool) == true || (value as? NSNumber)?.boolValue == true {
                 ready = true
@@ -206,6 +215,7 @@ struct NoteEditorWebView: NSViewRepresentable {
     var dateHeading: String
     var colorScheme: String
     var onReady: () -> Void
+    var onFailure: () -> Void
     var onNoteChange: (String, String) -> Void
     /// The user clicked an audio card in the note.
     var onAudioSelected: (EmbeddedAudioClip) -> Void = { _ in }
@@ -218,6 +228,7 @@ struct NoteEditorWebView: NSViewRepresentable {
             html: html,
             dateHeading: dateHeading,
             onReady: onReady,
+            onFailure: onFailure,
             onNoteChange: onNoteChange
         )
     }
@@ -225,13 +236,17 @@ struct NoteEditorWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.suppressesIncrementalRendering = true
-        configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.add(context.coordinator, name: "noteChanged")
         configuration.userContentController.add(context.coordinator, name: "audioSelected")
-        configuration.setURLSchemeHandler(context.coordinator.audio, forURLScheme: "notes-audio")
+        configuration.userContentController.add(context.coordinator, name: "audioToggle")
+        configuration.userContentController.add(context.coordinator, name: "audioMetadata")
         let editorDirectory = Bundle.main.resourceURL?.appendingPathComponent("Editor", isDirectory: true)
         if let editorDirectory {
+            #if NOTES_DEV
+            let server = EditorFileServer(directory: editorDirectory, localOnly: true)
+            #else
             let server = EditorFileServer(directory: editorDirectory)
+            #endif
             context.coordinator.server = server
             configuration.setURLSchemeHandler(server, forURLScheme: "notes-editor")
         }
@@ -243,7 +258,7 @@ struct NoteEditorWebView: NSViewRepresentable {
         confineScrollingToVertical(webView)
         bridge.attach(webView)
         if editorDirectory != nil {
-            webView.load(URLRequest(url: URL(string: "notes-editor://page/index.html")!))
+            webView.load(URLRequest(url: EditorFileServer.pageURL))
         } else {
             webView.loadHTMLString("<p>The editor page is missing.</p>", baseURL: nil)
         }
@@ -255,6 +270,7 @@ struct NoteEditorWebView: NSViewRepresentable {
         webView.appearance = NSAppearance(named: colorScheme == "dark" ? .darkAqua : .aqua)
         confineScrollingToVertical(webView)
         context.coordinator.onReady = onReady
+        context.coordinator.onFailure = onFailure
         context.coordinator.onNoteChange = onNoteChange
         context.coordinator.onAudioSelected = onAudioSelected
         context.coordinator.dateHeading = dateHeading
@@ -284,6 +300,14 @@ struct NoteEditorWebView: NSViewRepresentable {
         context.coordinator.loadNoteIntoEditor(in: webView, announceReady: false)
     }
 
+    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
+        for name in ["noteChanged", "audioSelected", "audioToggle", "audioMetadata"] {
+            webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
+        }
+        coordinator.playbackObservation = nil
+        coordinator.bridge.detach(webView)
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var bridge: EditorBridge
         var noteID: String
@@ -291,6 +315,7 @@ struct NoteEditorWebView: NSViewRepresentable {
         var html: String
         var dateHeading: String
         var onReady: () -> Void
+        var onFailure: () -> Void
         var onNoteChange: (String, String) -> Void
         var onAudioSelected: (EmbeddedAudioClip) -> Void = { _ in }
         var pageReady = false
@@ -298,7 +323,31 @@ struct NoteEditorWebView: NSViewRepresentable {
         var sync = NoteEditorSync()
         var loadGeneration = 0
         var server: EditorFileServer?
-        let audio = AudioSchemeHandler()
+        private let playback = AudioPlaybackCoordinator.shared
+        var playbackObservation: AnyCancellable?
+        private var lastPlaybackSnapshot: PlaybackSnapshot?
+
+        private struct AudioMessage: Decodable {
+            var generation: Int
+            var storagePath: String
+            var fileName: String
+            var uploadedAt: String
+        }
+
+        private struct AudioMetadata: Encodable {
+            var path: String
+            var key: String?
+            var duration: TimeInterval?
+            var missing: Bool
+        }
+
+        private struct PlaybackSnapshot: Encodable, Equatable {
+            var key: String?
+            var elapsed: TimeInterval
+            var duration: TimeInterval
+            var isPlaying: Bool
+            var isComplete: Bool
+        }
 
         init(
             bridge: EditorBridge,
@@ -307,6 +356,7 @@ struct NoteEditorWebView: NSViewRepresentable {
             html: String,
             dateHeading: String,
             onReady: @escaping () -> Void,
+            onFailure: @escaping () -> Void,
             onNoteChange: @escaping (String, String) -> Void
         ) {
             self.bridge = bridge
@@ -315,13 +365,50 @@ struct NoteEditorWebView: NSViewRepresentable {
             self.html = html
             self.dateHeading = dateHeading
             self.onReady = onReady
+            self.onFailure = onFailure
             self.onNoteChange = onNoteChange
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             pageReady = true
+            lastPlaybackSnapshot = nil
+            playbackObservation = playback.$state
+                .removeDuplicates()
+                .sink { [weak self, weak webView] state in
+                    guard let self, let webView else { return }
+                    sendPlayback(state, to: webView)
+                }
             confineScrollingToVertical(webView)
             loadNoteIntoEditor(in: webView, announceReady: true)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            failEditor(in: webView, reason: "WebKit content process terminated")
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            failNavigation(in: webView, error: error)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            failNavigation(in: webView, error: error)
+        }
+
+        private func failNavigation(in webView: WKWebView, error: Error) {
+            let failure = error as NSError
+            guard failure.domain != NSURLErrorDomain || failure.code != NSURLErrorCancelled else { return }
+            failEditor(in: webView, reason: "\(failure.domain) (\(failure.code))")
+        }
+
+        private func failEditor(in webView: WKWebView, reason: String) {
+            guard bridge.webView === webView else { return }
+            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Notes", category: "Editor")
+                .error("Switching to the native reader. \(reason, privacy: .public)")
+            pageReady = false
+            loadGeneration += 1
+            playbackObservation = nil
+            bridge.detach(webView)
+            onFailure()
         }
 
         func webView(
@@ -329,25 +416,43 @@ struct NoteEditorWebView: NSViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
+            #if NOTES_DEV
+            let isEditorPage = navigationAction.request.url == EditorFileServer.pageURL
+            decisionHandler(isEditorPage && navigationAction.targetFrame?.isMainFrame == true ? .allow : .cancel)
+            #else
             if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
                 NSWorkspace.shared.open(url)
                 decisionHandler(.cancel)
                 return
             }
             decisionHandler(.allow)
+            #endif
         }
 
         func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
-            if message.name == "audioSelected" {
+            guard message.frameInfo.isMainFrame, message.webView === bridge.webView else { return }
+            if ["audioSelected", "audioToggle", "audioMetadata"].contains(message.name) {
                 guard let body = message.body as? String,
                       let data = body.data(using: .utf8),
-                      let clip = try? JSONDecoder().decode(EmbeddedAudioClip.self, from: data),
-                      !clip.storagePath.isEmpty
+                      let audio = try? JSONDecoder().decode(AudioMessage.self, from: data),
+                      audio.generation == loadGeneration, !audio.storagePath.isEmpty,
+                      let webView = message.webView
                 else { return }
-                onAudioSelected(clip)
+                if message.name == "audioMetadata" {
+                    sendMetadata(for: audio, to: webView)
+                    return
+                }
+                guard appliedHTML != nil else { return }
+                if message.name == "audioSelected" {
+                    onAudioSelected(EmbeddedAudioClip(
+                        storagePath: audio.storagePath, fileName: audio.fileName, uploadedAt: audio.uploadedAt
+                    ))
+                } else if let url = audioURL(for: audio.storagePath) {
+                    playback.toggleAttachment(at: url)
+                }
                 return
             }
             guard appliedHTML != nil,
@@ -360,6 +465,52 @@ struct NoteEditorWebView: NSViewRepresentable {
             onNoteChange(change.title, change.html)
         }
 
+        private func audioURL(for storagePath: String) -> URL? {
+            try? AudioLocator.fileURL(storagePath: storagePath, roots: LibraryStorage.current().audioRoots)
+        }
+
+        private func sendMetadata(for audio: AudioMessage, to webView: WKWebView) {
+            let url = audioURL(for: audio.storagePath)
+            // Playback can identify this card before AVFoundation finishes loading its duration.
+            publishMetadata(for: audio, url: url, duration: nil, to: webView)
+            guard let url else { return }
+            Task { @MainActor [weak self, weak webView] in
+                guard let seconds = try? await AVURLAsset(url: url).load(.duration).seconds,
+                      seconds.isFinite, seconds > 0, let self, let webView,
+                      audio.generation == loadGeneration, webView === bridge.webView else { return }
+                publishMetadata(for: audio, url: url, duration: seconds, to: webView)
+            }
+        }
+
+        private func publishMetadata(for audio: AudioMessage, url: URL?, duration: TimeInterval?, to webView: WKWebView) {
+            let metadata = AudioMetadata(path: audio.storagePath, key: url?.absoluteString,
+                                         duration: duration, missing: url == nil)
+            guard let literal = json(metadata) else { return }
+            webView.evaluateJavaScript(
+                "window.notesEditor?.setAudioMetadata(\(literal), \(audio.generation))", completionHandler: nil
+            )
+        }
+
+        private func sendPlayback(_ state: AudioPlaybackCoordinator.State, to webView: WKWebView, force: Bool = false) {
+            let key: String?
+            if case .attachment(let url) = state.source {
+                key = url.absoluteString
+            } else {
+                key = nil
+            }
+            // The inline label shows whole seconds. Keep finer updates in the native player.
+            let snapshot = PlaybackSnapshot(key: key, elapsed: state.elapsed.rounded(), duration: state.duration,
+                                            isPlaying: state.isPlaying, isComplete: state.isComplete)
+            guard force || snapshot != lastPlaybackSnapshot, let literal = json(snapshot) else { return }
+            lastPlaybackSnapshot = snapshot
+            webView.evaluateJavaScript("window.notesEditor?.setAudioPlayback(\(literal))", completionHandler: nil)
+        }
+
+        private func json(_ value: some Encodable) -> String? {
+            guard let data = try? JSONEncoder().encode(value) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+
         func loadNoteIntoEditor(in webView: WKWebView, announceReady: Bool) {
             loadGeneration += 1
             let generation = loadGeneration
@@ -369,17 +520,19 @@ struct NoteEditorWebView: NSViewRepresentable {
             let dateHeading = dateHeading
             Task { @MainActor in
                 do {
-                    try await bridge.setNote(title: title, html: html, dateHeading: dateHeading, in: webView)
+                    try await bridge.setNote(title: title, html: html, dateHeading: dateHeading, generation: generation, in: webView)
                     guard self.noteID == noteID, self.loadGeneration == generation else { return }
                     let first = appliedHTML == nil
                     appliedHTML = html
                     sync.didLoad(title: title, html: html)
+                    sendPlayback(playback.state, to: webView, force: true)
                     if announceReady || first {
                         onReady()
                     }
                 } catch {
                     guard self.noteID == noteID, self.loadGeneration == generation else { return }
                     sync.didFailToLoad()
+                    failEditor(in: webView, reason: "Bundled editor did not initialize")
                 }
             }
         }

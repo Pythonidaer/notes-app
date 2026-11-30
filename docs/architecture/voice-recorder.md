@@ -1,18 +1,23 @@
 # VoiceRecorder and audio attachments
 
-Status: first slice implemented on `feature/voice-recorder`. See [architecture overview](README.md) for current code and database restrictions.
+Phase 1 playback and recording are implemented and accepted on `feature/voice-recorder`. See [architecture overview](README.md) for current code and database restrictions.
 
 ## Implemented so far
 
 - Record Audio (waveform icon) in the attachment menu and Edit menu slides `VoiceRecorderPanel` in beside the note, modeled on the Notes panel. Red circle records; while recording a wide pill with red bars pauses; while paused a red RESUME pill resumes, Play and ±15 s are enabled, and the Done checkmark turns the accent color. The waveform scrolls past a fixed playhead and can be dragged to scrub. The ••• menu has Rename, Save Attachment, Copy Transcript, and Delete / Remove from Note. Done and Close slide the panel out.
 - `VoiceRecorderCoordinator` owns state and the originating note ID. Done/Close inserts through `EditorBridge.insertAudioAttachment(_:)` (JSON payload, TipTap transaction, undoable) when that note is in the editor, otherwise appends the figure to the stored note through `LibraryStore.appendHTML(_:toNoteWithID:)`.
 - `AudioRecordingService` uses `AVAudioEngine`, because live transcription needs the buffers. Each stretch between Record and Pause is a closed AAC/M4A segment, so a paused recording plays through an `AVMutableComposition`. Done merges segments with `AudioSegments.merge` (AppleM4A export; one segment is renamed as is). Capture refuses to start below 50 MB free, pauses when the input device changes, and stops on a write failure.
-- `noteAudio` keeps its attributes and saved HTML. Its node view is a card (name, date, duration, Play); clicking it posts `audioSelected` to open the clip in the panel.
-- Transcription is on-device only (`requiresOnDeviceRecognition`), and fails with an explanation when no on-device model exists. `LiveTranscriber` transcribes while recording, as Notes does, and the transcript is saved with the recording. A clip without a transcript starts transcribing when its transcript is shown. Transcripts are sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`. This replaces "off by default" above, to match Notes.
+- `AudioPlaybackCoordinator` owns one app-wide `AVPlayer`. Attachments are keyed by resolved file URL and an unfinished preview uses a session UUID. The native panel and TipTap both control that session. Panel close and view switches leave attachment playback running.
+- TipTap `noteAudio` preserves its saved figure and path. Play/Pause posts a native toggle. Clicking the card opens the sidebar. The editor gets file identity before duration is loaded and receives whole-second progress while the native waveform keeps finer updates. Stable label nodes and the same hit area support rapid inline clicks.
+- Transcription is on-device only (`requiresOnDeviceRecognition`), and fails with an explanation when no on-device model exists. `LiveTranscriber` transcribes while recording, as Notes does, and the transcript is saved with the recording. A clip without a transcript starts transcribing when its transcript is shown. Transcripts are sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`.
 
 Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Import Audio, Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
 
-## User experience
+## Development fixture
+
+Use the sandboxed Notes Dev library for playback and recorder acceptance. Its managed speech WAV and 11-segment reference transcript, uncached copy of the same speech, legacy-style tone, missing attachment, and blank recording note exercise both audio roots and sidecar lookup. The reference text comes from the original synthesis script, with sentence timestamps aligned to pauses. Quit Notes Dev and run `npm run dev:update` to update an existing fixture while preserving its audio and notes. Recordings and duplicate audio go into the fixture's managed root. The production library and the Notes Nursery export stay outside this workflow. See [isolated macOS development](README.md#isolated-macos-development) for storage and reset behavior.
+
+## Proposed audio tools
 
 Attachment menu → Record Audio opens a native recording panel with Record, elapsed time, input level, and Stop. Record starts capture only after permission. Stop finalizes a playable file. The user can insert it into the original note, keep it in the audio library, or discard it. Switching notes must not attach the result to a different note.
 
@@ -65,7 +70,7 @@ Split UI: waveform, keyboard-accessible range controls, add split point, preview
 
 ## Optional transcription and formatting
 
-Off by default; allow Transcribe after recording and per-file Transcribe. Prototype a local whisper.cpp backend on Mac, then benchmark memory, battery, language quality, and latency before selecting an iOS model. Model download needs explicit user action, progress, storage estimate, and integrity checking; transcription works offline after required assets are installed. An Apple Speech adapter is another option only when its on-device support is confirmed for the device/language; never silently fall back to server recognition.
+Phase 2 evaluates `SpeechAnalyzer` and `SpeechTranscriber` on supported systems while retaining an on-device legacy path. Investigate decoded format, locale and assets, result finalization, cancellation, and error classification using disposable fixtures. Reserve an empty-transcript message for verified empty results and distinguish recognition failures. Keep timestamped sidecars compatible. Phase 3 owns automatic background jobs, duplicate-work prevention, and searchable transcript indexing. See the [handoff](../SESSION_HANDOFF.md) for the backup gate and first real-world test.
 
 Keep verbatim timestamped text separate from formatting. Start with punctuation/paragraph cleanup, offer a preview/diff, and require Apply before replacing note text. Preserve jokes, profanity, timing markers, and original wording; generative cleanup may change meaning. Capture note revision when the job starts; if it changes, offer insertion or a new revision rather than overwriting it. An LLM formatter is optional and independent of laugh detection. Silence/music can produce transcription hallucinations; review remains necessary.
 
@@ -83,4 +88,3 @@ Keep verbatim timestamped text separate from formatting. Start with punctuation/
 
 - AVFoundation export/trimming: https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/AVFoundationPG/Articles/05_Export.html
 - Export session capability checks: https://developer.apple.com/documentation/avfoundation/avassetexportsession
-- Local transcription backend: https://github.com/ggml-org/whisper.cpp

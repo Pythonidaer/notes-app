@@ -55,6 +55,29 @@ final class AudioLocatorTests: XCTestCase {
         XCTAssertTrue(document.contains("color-scheme: dark"))
     }
 
+    func testNativeReaderKeepsTextAndAudioInOrder() {
+        let html = """
+        <p>A <strong>rich</strong> opening.</p>
+        <figure class="nn-audio-embed" data-nn-storage-path="fixture/tone&amp;test.wav"
+        data-nn-file-name="Tone &amp; test.wav" data-nn-uploaded-at="2026-11-29T12:00:00Z"><figcaption>Tone</figcaption></figure>
+        <p>Closing line.</p><script>hidden script</script>
+        """
+        XCTAssertEqual(ReadingHTML.readingBlocks(in: html), [
+            .text("A rich opening."),
+            .audio(storagePath: "fixture/tone&amp;test.wav", fileName: "Tone & test.wav",
+                   uploadedAt: "2026-11-29T12:00:00Z"),
+            .text("Closing line."),
+        ])
+        let renamed = ReadingHTML.editingAudio(.rename("New & title"), at: "fixture/tone&test.wav", in: html)
+        XCTAssertTrue(renamed?.contains("data-nn-file-name=\"New &amp; title\"") == true)
+        let withTranscript = ReadingHTML.editingAudio(.insertTranscript(["Words <here>"]),
+                                                       at: "fixture/tone&test.wav", in: renamed ?? "")
+        XCTAssertTrue(withTranscript?.contains("</figure><p data-nn-transcript-for=\"fixture/tone&amp;test.wav\">Words &lt;here&gt;</p>") == true)
+        let removed = ReadingHTML.editingAudio(.remove, at: "fixture/tone&test.wav", in: html)
+        XCTAssertEqual(ReadingHTML.readingBlocks(in: removed ?? ""), [.text("A rich opening."), .text("Closing line.")])
+        XCTAssertNil(ReadingHTML.editingAudio(.remove, at: "unrelated.wav", in: html))
+    }
+
     func testSearchFindsAttachmentNamesThatAreNotTheTitle() {
         let path = "user/scope/a3037e83_Confidence.mp3"
         let html = """
@@ -114,15 +137,6 @@ final class AudioLocatorTests: XCTestCase {
         }
     }
 
-    func testExportedComedyAudioResolves() throws {
-        let storage = """
-        4d57c7e8-8a77-4661-8d1f-2d65ffc05388/composer-2/\
-        f000c610-c2e9-472b-a39b-7651188d396e_ErectileDysfunction.mp3
-        """
-        let file = try AudioLocator.fileURL(storagePath: storage, root: AudioLocator.audioRoot)
-        XCTAssertEqual(file.lastPathComponent, "f000c610-c2e9-472b-a39b-7651188d396e_ErectileDysfunction.mp3")
-        XCTAssertTrue(file.path.hasPrefix(AudioLocator.audioRoot.resolvingSymlinksInPath().path))
-    }
 
     private func makeRoot() throws -> URL {
         let directory = FileManager.default.temporaryDirectory

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -31,10 +32,12 @@ struct NoteCanvas: View {
     var onSave: (_ id: String, _ title: String, _ bodyHTML: String, _ createdAtSource: String) -> Void
     /// Adds HTML to the end of a stored note. A recording uses it when its note is no longer in this editor.
     var onAppendToNote: (_ html: String, _ noteID: String) -> Void = { _, _ in }
+    var onEditStoredAudio: (ReadingHTML.AudioEdit, String, String) -> Bool = { _, _, _ in false }
     var onEmptyClick: () -> Void = {}
 
     /// Stays true after the first paint so a note click does not swap in the reading page.
     @State private var editorReady = false
+    @State private var editorFailed = false
     @State private var autosave = NoteAutosave()
     @State private var findBarShown = false
     @State private var findQuery = ""
@@ -58,9 +61,12 @@ struct NoteCanvas: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .onAppear {
-            recorder.destination = VoiceRecorderDestination(editor: editor, appendToStoredNote: onAppendToNote)
+            recorder.destination = VoiceRecorderDestination(
+                editor: editor, appendToStoredNote: onAppendToNote, editStoredAudio: onEditStoredAudio
+            )
             recorder.noteDidChange(to: note?.id)
         }
+        .onDisappear { recorder.releasePreview() }
         .onChange(of: note?.id) { _, id in
             recorder.noteDidChange(to: id)
             if id == nil {
@@ -112,44 +118,63 @@ struct NoteCanvas: View {
         Group {
             if let note {
                 ZStack {
-                    if !editorReady {
-                        NoteReadWebView(
-                            html: note.bodyHTML,
-                            title: note.title,
-                            dateHeading: NoteCalendar.heading(note.createdAtSource),
-                            colorScheme: colorSchemeName
-                        )
-                    }
-                    NoteEditorWebView(
-                        bridge: editor,
-                        noteID: note.id,
-                        title: note.title,
-                        html: note.bodyHTML,
-                        dateHeading: NoteCalendar.heading(note.createdAtSource),
-                        colorScheme: colorSchemeName,
-                        onReady: {
-                            revealEditor()
-                            guard focusWhenReady else { return }
-                            Task { await editor.focusAtStart() }
-                        },
-                        onNoteChange: { title, html in
-                            guard let note = self.note else { return }
-                            autosave.editorChanged(
-                                title: title,
-                                html: html,
-                                note: note
-                            ) { id, title, bodyHTML, createdAtSource in
-                                onSave(id, title, bodyHTML, createdAtSource)
-                            }
-                        },
-                        onAudioSelected: { clip in
-                            guard let id = self.note?.id else { return }
-                            recorder.presentClip(clip, inNoteID: id)
+                    if editorFailed {
+                        NativeNoteReader(note: note) { clip in
+                            recorder.presentClip(clip, inNoteID: note.id)
                         }
-                    )
-                    .opacity(editorReady ? 1 : 0)
-                    .allowsHitTesting(editorReady)
-                    .animation(nil, value: editorReady)
+                    } else {
+                        if !editorReady {
+                            #if NOTES_DEV
+                            NativeNoteReader(note: note, showsStatus: false) { _ in }
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                            #else
+                            NoteReadWebView(
+                                html: note.bodyHTML,
+                                title: note.title,
+                                dateHeading: NoteCalendar.heading(note.createdAtSource),
+                                colorScheme: colorSchemeName
+                            )
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            #endif
+                        }
+                        NoteEditorWebView(
+                            bridge: editor,
+                            noteID: note.id,
+                            title: note.title,
+                            html: note.bodyHTML,
+                            dateHeading: NoteCalendar.heading(note.createdAtSource),
+                            colorScheme: colorSchemeName,
+                            onReady: {
+                                revealEditor()
+                                guard focusWhenReady else { return }
+                                Task { await editor.focusAtStart() }
+                            },
+                            onFailure: {
+                                editorReady = false
+                                editorFailed = true
+                                closeFindBar()
+                            },
+                            onNoteChange: { title, html in
+                                guard let note = self.note else { return }
+                                autosave.editorChanged(
+                                    title: title,
+                                    html: html,
+                                    note: note
+                                ) { id, title, bodyHTML, createdAtSource in
+                                    onSave(id, title, bodyHTML, createdAtSource)
+                                }
+                            },
+                            onAudioSelected: { clip in
+                                guard let id = self.note?.id else { return }
+                                recorder.presentClip(clip, inNoteID: id)
+                            }
+                        )
+                        .opacity(editorReady ? 1 : 0)
+                        .allowsHitTesting(editorReady)
+                        .animation(nil, value: editorReady)
+                    }
                 }
                 .animation(nil, value: editorReady)
                 .padding(.horizontal, 20)
@@ -206,6 +231,7 @@ struct NoteCanvas: View {
     }
 
     private func showFindBar() {
+        guard !editorFailed else { return }
         guard note != nil else { return }
         findBarShown = true
         findFocused = true
@@ -495,5 +521,98 @@ private final class HostWindowView: NSView {
         if let findMonitor {
             NSEvent.removeMonitor(findMonitor)
         }
+    }
+}
+
+
+/// A local SwiftUI reader used if the system WebKit subprocess cannot start.
+private struct NativeNoteReader: View {
+    let note: NoteDetail
+    var showsStatus = true
+    var onAudioSelected: (EmbeddedAudioClip) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if showsStatus {
+                    Text("The editor is unavailable. You can still read this note and use audio attachments.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Text(NoteCalendar.heading(note.createdAtSource))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                Text(OpenNoteWindows.title(for: note.title))
+                    .font(.system(size: NoteTypography.editorTitleSize, weight: .bold))
+                    .textSelection(.enabled)
+                ForEach(Array(ReadingHTML.readingBlocks(in: note.bodyHTML).enumerated()), id: \.offset) { _, block in
+                    switch block {
+                    case .text(let text):
+                        Text(text).textSelection(.enabled)
+                    case .audio(let storagePath, let fileName, let uploadedAt):
+                        let clip = EmbeddedAudioClip(storagePath: storagePath, fileName: fileName, uploadedAt: uploadedAt)
+                        NativeAudioCard(clip: clip) { onAudioSelected(clip) }
+                    }
+                }
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct NativeAudioCard: View {
+    let clip: EmbeddedAudioClip
+    var onSelect: () -> Void
+    @ObservedObject private var playback = AudioPlaybackCoordinator.shared
+    @State private var url: URL?
+    @State private var duration: TimeInterval = 0
+
+    private var active: Bool {
+        guard let url else { return false }
+        return playback.state.source == .attachment(url)
+    }
+
+    private var playing: Bool { active && playback.state.isPlaying }
+
+    var body: some View {
+        HStack {
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(clip.fileName).fontWeight(.semibold)
+                    if active, playback.state.duration > 0 {
+                        Text("\(AudioTimeFormat.short(playback.state.elapsed)) / \(AudioTimeFormat.short(playback.state.duration))")
+                            .foregroundStyle(.secondary)
+                    } else if duration > 0 {
+                        Text(AudioTimeFormat.short(duration)).foregroundStyle(.secondary)
+                    } else if url == nil {
+                        Text("Audio unavailable").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") {
+                guard let resolved = try? resolve(), resolved == url else { return }
+                playback.toggleAttachment(at: resolved)
+            }
+            .disabled(url == nil)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+        .task(id: clip.storagePath) {
+            let target = try? resolve()
+            url = target
+            duration = 0
+            guard let target, let seconds = try? await AVURLAsset(url: target).load(.duration).seconds,
+                  !Task.isCancelled, seconds.isFinite else { return }
+            duration = seconds
+        }
+    }
+
+    private func resolve() throws -> URL {
+        try AudioLocator.fileURL(storagePath: clip.storagePath, roots: LibraryStorage.current().audioRoots)
     }
 }

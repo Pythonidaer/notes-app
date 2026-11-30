@@ -357,14 +357,44 @@ const noteAudio = Node.create({
       const play = document.createElement("button");
       play.type = "button";
       play.className = "nn-audio-play";
+      for (const [action, label] of [["play", "▶\u2009Play"], ["pause", "❚❚\u2009Pause"]]) {
+        const text = document.createElement("span");
+        text.className = `nn-audio-${action}-label`;
+        text.setAttribute("aria-hidden", "true");
+        text.textContent = label;
+        play.append(text);
+      }
 
-      const audio = document.createElement("audio");
-      audio.preload = "metadata";
-      if (path) audio.src = audioSource(path);
-
+      let metadata;
       function showPlayState() {
-        play.textContent = audio.paused ? "▶\u2009Play" : "❚❚\u2009Pause";
-        play.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+        const active = metadata && metadata.key === audioPlayback?.key;
+        const playing = active && audioPlayback.isPlaying;
+        const duration = (active && audioPlayback.duration) || metadata?.duration;
+        const label = playing ? "Pause" : "Play";
+        if (play.getAttribute("aria-label") !== label) play.setAttribute("aria-label", label);
+        const missing = Boolean(metadata?.missing);
+        if (play.disabled !== missing) play.disabled = missing;
+        const details = duration
+          ? `Audio · ${active ? `${audioDuration(audioPlayback.elapsed)} / ` : ""}${audioDuration(duration)}`
+          : "Audio";
+        if (meta.textContent !== details) meta.textContent = details;
+      }
+
+      function receiveMetadata(event) {
+        if (event.detail.path !== path) return;
+        metadata = event.detail;
+        showPlayState();
+      }
+
+      function postAudioMessage(name) {
+        const handler = window.webkit?.messageHandlers?.[name];
+        if (!handler || !path) return;
+        handler.postMessage(JSON.stringify({
+          generation: audioGeneration,
+          storagePath: path,
+          fileName: audioLabel(current.attrs),
+          uploadedAt: current.attrs.uploadedAt || "",
+        }));
       }
 
       function showAttrs(attrs) {
@@ -373,34 +403,30 @@ const noteAudio = Node.create({
         date.hidden = !date.textContent;
       }
 
-      audio.addEventListener("loadedmetadata", () => {
-        meta.textContent = `Audio · ${audioDuration(audio.duration)}`;
-      });
-      audio.addEventListener("play", showPlayState);
-      audio.addEventListener("pause", showPlayState);
-      audio.addEventListener("ended", showPlayState);
+      document.addEventListener("notes-audio-playback", showPlayState);
+      document.addEventListener("notes-audio-metadata", receiveMetadata);
+      let mounted = true;
+      let requestedGeneration;
+      function requestMetadata() {
+        if (!mounted || requestedGeneration === audioGeneration) return;
+        requestedGeneration = audioGeneration;
+        postAudioMessage("audioMetadata");
+      }
+      document.addEventListener("notes-audio-generation", requestMetadata);
+      queueMicrotask(requestMetadata);
       play.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (audio.paused) audio.play().catch(() => {});
-        else audio.pause();
+        postAudioMessage("audioToggle");
       });
       figure.addEventListener("click", (event) => {
         if (event.target instanceof Element && event.target.closest(".nn-audio-play")) return;
-        const handler = window.webkit?.messageHandlers?.audioSelected;
-        if (!handler || !current.attrs.storagePath) return;
-        handler.postMessage(
-          JSON.stringify({
-            storagePath: current.attrs.storagePath,
-            fileName: audioLabel(current.attrs),
-            uploadedAt: current.attrs.uploadedAt || "",
-          })
-        );
+        postAudioMessage("audioSelected");
       });
 
       showAttrs(node.attrs);
       showPlayState();
-      figure.append(info, play, audio);
+      figure.append(info, play);
       return {
         dom: figure,
         update(updated) {
@@ -415,18 +441,35 @@ const noteAudio = Node.create({
         },
         stopEvent(event) {
           const target = event.target;
-          return target instanceof Element && Boolean(target.closest("audio, .nn-audio-play"));
+          return target instanceof Element && Boolean(target.closest(".nn-audio-play"));
         },
         destroy() {
-          audio.pause();
+          mounted = false;
+          document.removeEventListener("notes-audio-generation", requestMetadata);
+          document.removeEventListener("notes-audio-playback", showPlayState);
+          document.removeEventListener("notes-audio-metadata", receiveMetadata);
         },
       };
     };
   },
 });
 
-function audioSource(storagePath) {
-  return `notes-audio://clip?path=${encodeURIComponent(storagePath)}`;
+let audioGeneration = 0;
+let audioPlayback;
+
+export function setAudioGeneration(generation) {
+  audioGeneration = generation;
+  document.dispatchEvent(new Event("notes-audio-generation"));
+}
+
+export function setAudioPlayback(state) {
+  audioPlayback = state;
+  document.dispatchEvent(new Event("notes-audio-playback"));
+}
+
+export function setAudioMetadata(metadata, generation) {
+  if (generation !== audioGeneration) return;
+  document.dispatchEvent(new CustomEvent("notes-audio-metadata", { detail: metadata }));
 }
 
 const StandardBulletList = BulletList.extend({

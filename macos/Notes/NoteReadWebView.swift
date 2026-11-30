@@ -70,7 +70,7 @@ final class AudioSchemeHandler: NSObject, WKURLSchemeHandler {
             }
             let file = try AudioLocator.fileURL(
                 storagePath: storagePath,
-                roots: [AudioLocator.copyRoot, AudioLocator.audioRoot]
+                roots: LibraryStorage.current().audioRoots
             )
             let data = try Data(contentsOf: file)
             let mime = mimeType(for: file)

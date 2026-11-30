@@ -255,6 +255,7 @@ body {
 }
 
 .noteText .nn-audio-play {
+  display: inline-grid;
   flex: none;
   padding: 4px 12px;
   border: none;
@@ -265,6 +266,18 @@ body {
   color: CanvasText;
   background: light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 45%));
   cursor: default;
+}
+
+/* Both labels size the same control, and the button itself receives pointer events. */
+.noteText .nn-audio-play > span {
+  grid-area: 1 / 1;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.noteText .nn-audio-play[aria-label="Play"] > .nn-audio-play-label,
+.noteText .nn-audio-play[aria-label="Pause"] > .nn-audio-pause-label {
+  visibility: visible;
 }
 
 .noteText .nn-audio-play:hover {

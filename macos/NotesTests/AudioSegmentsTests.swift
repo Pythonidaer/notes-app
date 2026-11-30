@@ -48,6 +48,72 @@ final class AudioSegmentsTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAttachmentPlaybackSwitchesItemsAndCanSeekAndReplay() async throws {
+        let first = try makeTone(seconds: 2, amplitude: 0.05)
+        let second = try makeTone(seconds: 0.5, amplitude: 0.05)
+        let playback = AudioPlaybackCoordinator()
+
+        playback.toggleAttachment(at: first)
+        XCTAssertEqual(playback.state.source, .attachment(first))
+        XCTAssertTrue(playback.state.isPlaying)
+        try await waitForPlayback { playback.state.elapsed > 0 }
+        playback.toggleAttachment(at: first)
+        XCTAssertFalse(playback.state.isPlaying)
+        playback.seekAttachment(at: first, to: 1)
+        XCTAssertEqual(playback.state.elapsed, 1, accuracy: 0.1)
+
+        playback.toggleAttachment(at: second)
+        XCTAssertEqual(playback.state.source, .attachment(second))
+        XCTAssertTrue(playback.state.isPlaying)
+        try await waitForPlayback { playback.state.isComplete }
+        XCTAssertFalse(playback.state.isPlaying)
+        XCTAssertEqual(playback.state.elapsed, playback.state.duration)
+        XCTAssertEqual(playback.state.duration, 0.5, accuracy: 0.1)
+        playback.toggleAttachment(at: second)
+        XCTAssertTrue(playback.state.isPlaying)
+        XCTAssertEqual(playback.state.elapsed, 0, accuracy: 0.1)
+        playback.seekAttachment(at: second, to: playback.state.duration)
+        XCTAssertTrue(playback.state.isComplete)
+        XCTAssertFalse(playback.state.isPlaying)
+        playback.stopPlayback(for: .attachment(first))
+        XCTAssertEqual(playback.state.source, .attachment(second))
+        playback.stopPlayback(for: .attachment(second))
+        XCTAssertNil(playback.state.source)
+    }
+
+    @MainActor
+    func testPausedRecordingPreviewCanPlayAndReleaseWithoutStoppingAnAttachment() async throws {
+        let first = try makeTone(seconds: 1, amplitude: 0.05)
+        let second = try makeTone(seconds: 1, amplitude: 0.05)
+        let composition = try await AudioSegments.composition(of: [first, second])
+        let playback = AudioPlaybackCoordinator()
+        let id = UUID()
+
+        playback.toggleAttachment(at: first)
+        playback.preparePreview(composition, id: id, duration: 2)
+        XCTAssertFalse(playback.state.isPlaying)
+        playback.togglePlayback(for: .recordingPreview(id))
+        try await waitForPlayback { playback.state.elapsed > 0 }
+        playback.stopPlayback(for: .recordingPreview(id))
+        XCTAssertNil(playback.state.source)
+
+        playback.toggleAttachment(at: second)
+        playback.stopPlayback(for: .recordingPreview(id))
+        XCTAssertEqual(playback.state.source, .attachment(second))
+        XCTAssertTrue(playback.state.isPlaying)
+        playback.toggleAttachment(at: second)
+    }
+
+    @MainActor
+    private func waitForPlayback(_ condition: @MainActor () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(condition(), "Playback state did not arrive before the deadline.")
+    }
+
     /// A mono AAC sine tone written the same way capture writes a segment.
     private func makeTone(seconds: Double, amplitude: Float) throws -> URL {
         let sampleRate = 44_100.0

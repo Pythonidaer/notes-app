@@ -27,6 +27,7 @@ struct NoteDetailColumn: View {
                     )
                 },
                 onAppendToNote: { html, noteID in store.appendHTML(html, toNoteWithID: noteID) },
+            onEditStoredAudio: { edit, path, noteID in store.editAudio(edit, at: path, inNoteID: noteID) },
                 onEmptyClick: { store.startNoteInEmptyFolder() }
             )
         }

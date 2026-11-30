@@ -6,10 +6,13 @@ final class LibraryDatabase {
     static let noteDragType = "com.pythonidaer.notes.note"
     static let folderDragType = "com.pythonidaer.notes.folder"
 
+    #if !NOTES_DEV && !NOTES_DEV_TESTS
     static var libraryURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/com.pythonidaer.notes/notes.sqlite")
     }
+
+    #endif
 
     var handle: OpaquePointer?
     let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -22,7 +25,7 @@ final class LibraryDatabase {
         sqlite3_close(handle)
     }
 
-    static func open(file url: URL) throws -> LibraryDatabase {
+    static func open(file url: URL, readOnly: Bool = false) throws -> LibraryDatabase {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
               !isDirectory.boolValue
@@ -30,7 +33,7 @@ final class LibraryDatabase {
             throw LibraryError.missingDatabase
         }
         var connection: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE
+        let flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE
         guard sqlite3_open_v2(url.path, &connection, flags, nil) == SQLITE_OK, let connection else {
             if let connection {
                 sqlite3_close(connection)
@@ -89,8 +92,8 @@ final class LibraryDatabase {
     /// A new note with the same title, body, and folder. Each audio clip is its own file.
     func duplicateNote(
         id: String,
-        audioRoots: [URL] = [AudioLocator.copyRoot, AudioLocator.audioRoot],
-        copyRoot: URL = AudioLocator.copyRoot
+        audioRoots: [URL],
+        copyRoot: URL
     ) throws -> NoteDetail {
         let source = try note(id: id)
         let prepared = try copiedAudioBody(source.bodyHTML, audioRoots: audioRoots, copyRoot: copyRoot)

@@ -6,6 +6,11 @@
   "scripts": {
     "build": "vite --config macos/editor/vite.config.js build",
     "test:editor": "node --test 'macos/editor/*.test.js'",
+    "app:dev": "sh scripts/notes-dev.sh app",
+    "dev:seed": "sh scripts/notes-dev.sh seed",
+    "dev:update": "sh scripts/notes-dev.sh update",
+    "dev:reset": "sh scripts/notes-dev.sh reset",
+    "test:dev": "sh scripts/notes-dev.sh test",
     "app": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project macos/Notes.xcodeproj -scheme Notes -destination 'platform=macOS' -derivedDataPath macos/.derived build && open macos/.derived/Build/Products/Debug/Notes.app"
   },
   "dependencies": {

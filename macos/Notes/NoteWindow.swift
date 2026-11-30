@@ -72,6 +72,14 @@ final class NoteWindowPresenter: ObservableObject {
     }
 }
 
+private func noteWindowTitle(_ title: String) -> String {
+    #if NOTES_DEV
+    "Notes Dev — \(title)"
+    #else
+    title
+    #endif
+}
+
 @MainActor
 final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private var onUserClose: (() -> Void)?
@@ -86,7 +94,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = OpenNoteWindows.title(for: storedTitle)
+        window.title = noteWindowTitle(OpenNoteWindows.title(for: storedTitle))
         window.minSize = NSSize(width: 480, height: 360)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
@@ -110,7 +118,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func updateChrome(title: String, colorSchemeName: String) {
-        window?.title = title
+        window?.title = noteWindowTitle(title)
         window?.appearance = NSAppearance(named: colorSchemeName == "dark" ? .darkAqua : .aqua)
     }
 
@@ -170,7 +178,8 @@ private struct NoteWindowView: View {
                     createdAtSource: createdAtSource
                 )
             },
-            onAppendToNote: { html, noteID in store.appendHTML(html, toNoteWithID: noteID) }
+            onAppendToNote: { html, noteID in store.appendHTML(html, toNoteWithID: noteID) },
+            onEditStoredAudio: { edit, path, noteID in store.editAudio(edit, at: path, inNoteID: noteID) }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
@@ -254,7 +263,7 @@ private struct WindowTitleWriter: NSViewRepresentable {
         }
 
         func apply() {
-            window?.title = title
+            window?.title = noteWindowTitle(title)
         }
     }
 }

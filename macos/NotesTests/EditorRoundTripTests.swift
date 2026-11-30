@@ -314,11 +314,11 @@ final class EditorSession {
     }
 
     @MainActor
-    func load(_ index: URL, appearance: NSAppearance.Name = .aqua) async throws -> WKWebView {
+    func load(_ index: URL, appearance: NSAppearance.Name = .aqua, localOnly: Bool = false) async throws -> WKWebView {
         XCTAssertTrue(FileManager.default.fileExists(atPath: index.path), "Build the editor page before opening it.")
         let webView = WKWebView(
             frame: NSRect(x: 0, y: 0, width: 800, height: 600),
-            configuration: configuration(for: index)
+            configuration: configuration(for: index, localOnly: localOnly)
         )
         let namedAppearance = NSAppearance(named: appearance)
         webView.appearance = namedAppearance
@@ -375,9 +375,9 @@ final class EditorSession {
         return String(data: data, encoding: .utf8) ?? "\"\""
     }
 
-    private func configuration(for index: URL) -> WKWebViewConfiguration {
+    private func configuration(for index: URL, localOnly: Bool) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        let server = EditorFileServer(directory: index.deletingLastPathComponent())
+        let server = EditorFileServer(directory: index.deletingLastPathComponent(), localOnly: localOnly)
         servers.append(server)
         configuration.setURLSchemeHandler(server, forURLScheme: "notes-editor")
         return configuration

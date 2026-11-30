@@ -11,7 +11,10 @@ import {
   renameAudioTransaction,
 } from "./audioCommands.js";
 import { newAudioAttributes } from "./audioCard.js";
-import { extensions, highlightColors, noteDateKey, noteFindKey } from "./extensions.js";
+import {
+  extensions, highlightColors, noteDateKey, noteFindKey,
+  setAudioGeneration, setAudioMetadata, setAudioPlayback,
+} from "./extensions.js";
 import { backspaceAtLineStart, needsTitleLine } from "./lineStart.js";
 import "./editor.css";
 
@@ -476,9 +479,12 @@ window.notesEditor = {
       });
     });
   },
-  setNote(title, html, dateHeading) {
+  setAudioMetadata,
+  setAudioPlayback,
+  setNote(title, html, dateHeading, generation = 0) {
     if (typeof dateHeading === "string") showDate(dateHeading);
     loadNote(title, html);
+    setAudioGeneration(generation);
   },
   focusStart() {
     editor.commands.focus("start");

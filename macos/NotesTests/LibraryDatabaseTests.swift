@@ -37,19 +37,6 @@ final class LibraryDatabaseTests: XCTestCase {
         XCTAssertEqual(try Fixture.tableNames(url), before)
     }
 
-    func testLiveLibraryOpensWithoutChangingTables() throws {
-        let url = LibraryDatabase.libraryURL
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: url.path))
-        let before = try Fixture.tableNames(url)
-        let database = try LibraryDatabase.open(file: url)
-        let library = try database.loadLibrarySnapshot()
-        XCTAssertTrue(library.folders.contains { $0.id == LibraryDatabase.comedyFolderID })
-        XCTAssertFalse(library.notes.isEmpty)
-        XCTAssertEqual(try Fixture.tableNames(url), before)
-        XCTAssertFalse(before.contains("labels"))
-        XCTAssertFalse(before.contains("note_labels"))
-    }
-
     func testNewNoteUsesComedyWhenNoFolderIsSelected() throws {
         let (url, database) = try Fixture.importedLibrary()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -70,7 +57,7 @@ final class LibraryDatabaseTests: XCTestCase {
             bodyHTML: "<p>Hello there</p>",
             createdAtSource: "Wednesday, June 3, 2026 at 8:10:03 PM"
         )
-        let copy = try database.duplicateNote(id: saved.id)
+        let copy = try database.duplicateNote(id: saved.id, audioRoots: [], copyRoot: url.deletingLastPathComponent())
         XCTAssertNotEqual(copy.id, saved.id)
         XCTAssertEqual(copy.title, "Set list")
         XCTAssertEqual(copy.bodyHTML, "<p>Hello there</p>")
@@ -89,7 +76,7 @@ final class LibraryDatabaseTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let created = try database.createNote(folderID: nil)
         try database.performDrop(raw: "note:\(created.id)", on: .allNotes, zone: .child)
-        let copy = try database.duplicateNote(id: created.id)
+        let copy = try database.duplicateNote(id: created.id, audioRoots: [], copyRoot: url.deletingLastPathComponent())
         XCTAssertNil(copy.folderID)
         XCTAssertNil(try database.note(id: created.id).folderID)
     }
@@ -182,7 +169,7 @@ final class LibraryDatabaseTests: XCTestCase {
     func testDuplicateNoteRejectsAMissingNote() throws {
         let (url, database) = try Fixture.importedLibrary()
         defer { try? FileManager.default.removeItem(at: url) }
-        XCTAssertThrowsError(try database.duplicateNote(id: "missing")) { error in
+        XCTAssertThrowsError(try database.duplicateNote(id: "missing", audioRoots: [], copyRoot: url.deletingLastPathComponent())) { error in
             XCTAssertEqual(error as? LibraryError, .message("That note is not in the library."))
         }
     }

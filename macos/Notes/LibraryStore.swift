@@ -49,10 +49,18 @@ final class LibraryStore: ObservableObject {
         selectedNoteID != nil && openNote == nil
     }
 
-    func load(file url: URL = LibraryDatabase.libraryURL) {
+    func load(file url: URL? = nil) {
         guard snapshot == nil, loadError == nil else { return }
         do {
-            let opened = try LibraryDatabase.open(file: url)
+            #if NOTES_DEV
+            let databaseURL = try LibraryStorage.current().database
+            guard url == nil || url == databaseURL else {
+                throw DevelopmentLibrary.error("Notes Dev refused a database outside its fixture.")
+            }
+            #else
+            let databaseURL = try url ?? LibraryStorage.current().database
+            #endif
+            let opened = try LibraryDatabase.open(file: databaseURL)
             database = opened
             snapshot = try opened.loadLibrarySnapshot()
         } catch {
@@ -152,6 +160,14 @@ final class LibraryStore: ObservableObject {
         )
     }
 
+    /// Edits an attachment when the native reading view is in use.
+    func editAudio(_ edit: ReadingHTML.AudioEdit, at storagePath: String, inNoteID id: String) -> Bool {
+        guard let stored = note(id: id),
+              let html = ReadingHTML.editingAudio(edit, at: storagePath, in: stored.bodyHTML) else { return false }
+        saveNote(id: id, title: stored.title, bodyHTML: html, createdAtSource: stored.createdAtSource)
+        return status.isEmpty
+    }
+
     func saveNote(id: String, title: String, bodyHTML: String, createdAtSource: String) {
         perform { database in
             let saved = try database.saveNote(
@@ -199,7 +215,8 @@ final class LibraryStore: ObservableObject {
     func duplicateNote(_ id: String) {
         let keptFolder = folderID
         perform { database in
-            let copy = try database.duplicateNote(id: id)
+            let storage = try LibraryStorage.current()
+            let copy = try database.duplicateNote(id: id, audioRoots: storage.audioRoots, copyRoot: storage.managedAudio)
             try reload(database)
             folderID = keptFolder
             selectedNoteID = copy.id
@@ -325,6 +342,9 @@ final class LibraryStore: ObservableObject {
     private func perform(_ work: (LibraryDatabase) throws -> Void) {
         guard let database else { return }
         do {
+            #if NOTES_DEV
+            _ = try LibraryStorage.current()
+            #endif
             try work(database)
             status = ""
         } catch {

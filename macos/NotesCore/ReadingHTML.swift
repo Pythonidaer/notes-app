@@ -104,15 +104,90 @@ enum ReadingHTML {
         """
     }
 
+    enum AudioEdit {
+        case remove
+        case rename(String)
+        case insertTranscript([String])
+    }
+
+    enum ReadingBlock: Equatable {
+        case text(String)
+        case audio(storagePath: String, fileName: String, uploadedAt: String)
+    }
+
     static func embeddedAudio(in html: String) -> [EmbeddedAudio] {
-        figures(in: html).map { figure in
-            let storagePath = attribute("data-nn-storage-path", in: figure.opening) ?? ""
-            let named = attribute("data-nn-file-name", in: figure.opening) ?? ""
-            let fileName = named.isEmpty
-                ? (storagePath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "Audio")
-                : named
-            return EmbeddedAudio(storagePath: storagePath, fileName: fileName)
+        figures(in: html).map { audio(in: $0.opening) }
+    }
+
+    /// Reads text and playable attachment metadata in document order without launching WebKit.
+    static func readingBlocks(in html: String) -> [ReadingBlock] {
+        let html = replacing(#"<(?:script|style)\b[^>]*>[\s\S]*?</(?:script|style)>"#,
+                             in: html, options: [.caseInsensitive])
+        var blocks: [ReadingBlock] = []
+        var end = html.startIndex
+        func appendText(_ markup: Substring) {
+            let paragraphs = replacing(#"<br\s*/?>|</(?:p|div|li|h[1-6]|tr|blockquote|pre)>"#,
+                                       in: String(markup), with: "\n", options: [.caseInsensitive])
+            blocks += paragraphs.split(separator: "\n").compactMap {
+                let text = plainText(in: String($0))
+                return text.isEmpty ? nil : .text(text)
+            }
         }
+        for figure in figures(in: html) {
+            guard let range = Range(figure.range, in: html) else { continue }
+            appendText(html[end..<range.lowerBound])
+            let clip = audio(in: figure.opening)
+            blocks.append(.audio(storagePath: clip.storagePath, fileName: decodedEntities(clip.fileName),
+                                 uploadedAt: attribute("data-nn-uploaded-at", in: figure.opening) ?? ""))
+            end = range.upperBound
+        }
+        appendText(html[end...])
+        return blocks
+    }
+
+    /// Updates only the matching audio figure or inserts text immediately after it.
+    static func editingAudio(_ edit: AudioEdit, at storagePath: String, in html: String) -> String? {
+        let matches = figures(in: html).filter {
+            attribute("data-nn-storage-path", in: $0.opening).map(decodedEntities) == decodedEntities(storagePath)
+        }
+        guard !matches.isEmpty else { return nil }
+        var result = html
+        if case .insertTranscript(let paragraphs) = edit {
+            guard let first = matches.first, let range = Range(first.range, in: result) else { return nil }
+            let key = escaped(decodedEntities(storagePath))
+            let markup = paragraphs.map { "<p data-nn-transcript-for=\"\(key)\">\(escaped($0))</p>" }.joined()
+            result.insert(contentsOf: markup, at: range.upperBound)
+            return result
+        }
+        for figure in matches.reversed() {
+            guard let range = Range(figure.range, in: result) else { continue }
+            switch edit {
+            case .remove:
+                result.removeSubrange(range)
+            case .rename(let name):
+                let opening = replacing(#"\s+data-nn-file-name="[^"]*""#, in: figure.opening, with: "")
+                let label = escaped(name)
+                let body = withoutCaption(String(result[range]))
+                guard let start = body.firstIndex(of: ">"),
+                      let end = body.range(of: "</figure>", options: [.backwards, .caseInsensitive]) else { continue }
+                let contents = body[body.index(after: start)..<end.lowerBound]
+                result.replaceSubrange(range, with: """
+                <figure\(opening) data-nn-file-name="\(label)">\(contents)<figcaption class="nn-audio-caption">\(label)</figcaption></figure>
+                """)
+            case .insertTranscript:
+                break
+            }
+        }
+        return result
+    }
+
+    private static func audio(in opening: String) -> EmbeddedAudio {
+        let storagePath = attribute("data-nn-storage-path", in: opening) ?? ""
+        let named = attribute("data-nn-file-name", in: opening) ?? ""
+        let fileName = named.isEmpty
+            ? (storagePath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "Audio")
+            : named
+        return EmbeddedAudio(storagePath: storagePath, fileName: fileName)
     }
 
     static func injectAudio(_ html: String) -> String {

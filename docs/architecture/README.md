@@ -1,6 +1,6 @@
 # Feature architecture plans
 
-Status: proposed designs, reviewed against main commit `0059c809b456f571b07a881b2a5c1011b7dd7ca4` on November 18, 2026. These documents do not implement features or authorize changing the live library.
+Phase 1 implementation and manual acceptance are complete. The linked future feature plans describe prospective work. Production backup and data access require separate approval.
 
 ## Read in this order
 
@@ -21,7 +21,7 @@ Status: proposed designs, reviewed against main commit `0059c809b456f571b07a881b
 - `EditorBridge`, `ReadingHTML`, audio scheme handling, and `AudioLocator` supply existing integration points.
 - Imported audio resolves from a hardcoded Mac export directory. Duplicate Note copies audio into app-owned `note-audio` beside the database. Deleting notes currently leaves audio on disk.
 
-The root README describes current features as out of scope. These plans intentionally describe future work; they do not change current behavior.
+The root README describes the current app and development commands. The [session handoff](../SESSION_HANDOFF.md) records the verification and production safety checkpoint.
 
 ## Architectural boundaries
 
@@ -39,15 +39,25 @@ Until that migration exists, prototypes use an isolated library root and sidecar
 
 Persist identifiers and relative managed paths, never machine-specific absolute paths, as the portable contract. Audio originals and accepted transcripts are durable user data. Waveform caches and unaccepted model predictions are reproducible.
 
-## Suggested implementation sequence
+## Isolated macOS development
 
-1. Audio ownership, import, insert/remove, and reference tracking on fixtures.
-2. Record/stop and recoverable saving; M4A export and split clips.
-3. Optional local transcription with review before formatting changes.
-4. Memorization engine and native Mac practice screen; can proceed independently of audio.
-5. Manual reaction labels and exact metric calculations; then pretrained detection and measured fine-tuning.
-6. Shared portable domain/persistence code and an independent iOS library.
-7. Versioned nearby sync with conflicts and resumable audio transfer.
-8. Real-device tests and TestFlight.
+The `Notes Dev` scheme uses a dedicated `Development` build configuration and the bundle identifier `com.pythonidaer.notes.swift.dev`. `LibraryStorage` selects production paths in the existing Notes configurations and the sandbox container fixture in the dev build. The dev build requires the expected container, fixture marker, database, managed audio, legacy fixture audio, and transcript directories. It rejects symlinks, hard links, special files, and foreign-owned fixture entries. SQLite, both WebKit integrations, recorder capture and finalization, duplication, and transcript I/O consume the selected storage.
 
-Each feature plan includes acceptance checks. Documentation-only changes need link/content checks; runtime validation belongs to the later implementation.
+The seeder shares the automated fixture schema, generates a tone, and decodes bundled synthetic speech to WAV. It stages the fixture before installing it. The application holds a shared process lock while running. Seed and reset require an exclusive lock, and reset requires interactive confirmation before replacing the marked fixture. The dev sandbox grants microphone access and keeps file I/O in the container; dev attachment export is restricted to new files in the fixture's `exports` folder. The production build and storage configuration retain their existing behavior.
+
+Notes Dev signs with App Sandbox, microphone and the outgoing-network client entitlement. The latter satisfies the system WebKit subprocess startup check. The development editor admits navigation only to the local document, and its scheme handler serves the entry page and bundled assets. Its Content Security Policy blocks remote scripts, media, images, styles, frames, and connections. This is a WebKit resource policy. The OS entitlement is process-wide, and no filesystem entitlements are added.
+
+If WebKit fails to start or initialize the bundled editor, the note canvas switches to a native reader and logs the failure. The reader uses saved note content and the shared playback session. The recorder can still append attachments, and sidebar attachment operations update the stored note directly while the editor is unavailable. Rich-text editing and Find remain WebKit features.
+
+Run `npm run dev:seed` for a new fixture, `npm run dev:update` for the speech update on an existing fixture, and `npm run app:dev` for manual checks. `npm run dev:reset` replaces the fixture only after interactive confirmation and exclusive locking. Run `npm run test:dev` for the unhosted macOS and editor checks. The tests use disposable roots and harmless files to exercise database opening, legacy and managed playback resolution, recording finalization, duplication, transcript sidecars, and link-escape rejection. Production backups are a separate operation.
+
+## Delivery roadmap
+
+1. Phase 1 completed shared playback and voice recording.
+2. The production safety checkpoint requires verified SQLite, audio, and transcript backups after explicit approval.
+3. Phase 2 investigates reliable recognition of existing files and evaluates modern Apple Speech. Use synthetic fixtures first. The first real-world clip is a separately approved disposable copy of `PositiveArbymations.wav` in Notes Dev after verified backups.
+4. Phase 3 adds automatic background transcription and searchable transcripts.
+5. Phase 4 adds a native iOS companion and local device synchronization.
+6. Phase 5 adds laughter detection and laughs-per-minute analytics.
+
+The [session handoff](../SESSION_HANDOFF.md) describes the verification sequence for the safety checkpoint. The linked design proposals cover other product work such as Memorize by Heart.

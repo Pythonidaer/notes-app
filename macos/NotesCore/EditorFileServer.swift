@@ -3,16 +3,23 @@ import WebKit
 
 final class EditorFileServer: NSObject, WKURLSchemeHandler {
     let directory: URL
+    static let pageURL = URL(string: "notes-editor://page/index.html")!
+    private let localOnly: Bool
     private let lock = NSLock()
     private var stopped: Set<ObjectIdentifier> = []
 
-    init(directory: URL) {
+    init(directory: URL, localOnly: Bool = false) {
         self.directory = directory
+        self.localOnly = localOnly
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         let taskID = ObjectIdentifier(urlSchemeTask)
         guard let url = urlSchemeTask.request.url else {
+            finish(urlSchemeTask, taskID) { $0.didFailWithError(AudioPathError.invalid) }
+            return
+        }
+        if localOnly && !Self.isLocalResource(url) {
             finish(urlSchemeTask, taskID) { $0.didFailWithError(AudioPathError.invalid) }
             return
         }
@@ -27,15 +34,16 @@ final class EditorFileServer: NSObject, WKURLSchemeHandler {
         }
         do {
             let data = try Data(contentsOf: resolved)
+            var headers = [
+                "Content-Type": Self.mimeType(for: resolved),
+                "Content-Length": String(data.count),
+                "Access-Control-Allow-Origin": "*"
+            ]
+            if localOnly, resolved.pathExtension.lowercased() == "html" {
+                headers["Content-Security-Policy"] = Self.contentSecurityPolicy
+            }
             guard let response = HTTPURLResponse(
-                url: url,
-                statusCode: 200,
-                httpVersion: "HTTP/1.1",
-                headerFields: [
-                    "Content-Type": Self.mimeType(for: resolved),
-                    "Content-Length": String(data.count),
-                    "Access-Control-Allow-Origin": "*"
-                ]
+                url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers
             ) else {
                 throw AudioPathError.missing
             }
@@ -67,6 +75,27 @@ final class EditorFileServer: NSObject, WKURLSchemeHandler {
             send(task)
         }
     }
+
+    /// The development editor serves only its entry page and bundled asset directory.
+    static func isLocalResource(_ url: URL) -> Bool {
+        guard url.scheme == pageURL.scheme, url.host == pageURL.host,
+              url.port == nil, url.user == nil, url.password == nil, url.query == nil,
+              !url.pathComponents.contains("..") else { return false }
+        return url.path == pageURL.path || url.path.hasPrefix("/assets/")
+    }
+
+    private static let contentSecurityPolicy = [
+        "default-src 'none'",
+        "script-src notes-editor://page",
+        "style-src notes-editor://page 'unsafe-inline'",
+        "img-src notes-editor://page data:",
+        "font-src notes-editor://page",
+        "connect-src 'none'",
+        "frame-src 'none'",
+        "worker-src 'none'",
+        "form-action 'none'",
+        "base-uri 'none'",
+    ].joined(separator: "; ")
 
     private static func mimeType(for file: URL) -> String {
         switch file.pathExtension.lowercased() {

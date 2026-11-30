@@ -1,6 +1,7 @@
 import Foundation
 
 enum AudioLocator {
+    #if !NOTES_DEV && !NOTES_DEV_TESTS
     static let audioRoot = URL(
         fileURLWithPath: "/Users/johnnyhammond/Documents/notesnursery/notes-export/note-audio",
         isDirectory: true
@@ -12,6 +13,8 @@ enum AudioLocator {
             .deletingLastPathComponent()
             .appendingPathComponent("note-audio", isDirectory: true)
     }
+
+    #endif
 
     /// The first root that contains the clip. A duplicate is found before the imported original.
     static func fileURL(storagePath: String, roots: [URL]) throws -> URL {
