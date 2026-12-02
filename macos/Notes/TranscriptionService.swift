@@ -41,14 +41,18 @@ enum TranscriptionService {
     ) async throws -> AudioTranscript {
         try await SavedFileTranscription.transcript(fileAt: url, storagePath: storagePath, cacheRoot: cacheRoot) { source in
             #if NOTES_DEV
-            if #available(macOS 26, *),
-               FileTranscriptionEngine.selected(
-                   allowsModern: true, optedIn: CommandLine.arguments.contains("--modern-file-transcription"),
-                   supportsModern: true
-               ) == .modern {
-                return try await ModernFileTranscriber.recognize(fileAt: source, locale: locale)
-            }
+            let prefersModern = CommandLine.arguments.contains("--modern-file-transcription")
+            #else
+            let prefersModern = true
             #endif
+            if #available(macOS 26, *),
+               case .modern(let supportedLocale) = try await FileTranscriptionEngine.selected(
+                   prefersModern: prefersModern,
+                   isModernAvailable: { SpeechTranscriber.isAvailable },
+                   resolveModernLocale: { await SpeechTranscriber.supportedLocale(equivalentTo: locale) }
+               ) {
+                return try await ModernFileTranscriber.recognize(fileAt: source, supportedLocale: supportedLocale)
+            }
             return try await recognizeFile(fileAt: source, locale: locale)
         }
     }

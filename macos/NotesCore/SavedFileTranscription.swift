@@ -5,10 +5,20 @@ import SwiftUI
 
 enum FileTranscriptionEngine: Equatable {
     case legacy
-    case modern
+    case modern(Locale)
 
-    static func selected(allowsModern: Bool, optedIn: Bool, supportsModern: Bool) -> Self {
-        allowsModern && optedIn && supportsModern ? .modern : .legacy
+    /// Chooses an engine before recognition or model preparation starts.
+    static func selected(
+        prefersModern: Bool = true,
+        isModernAvailable: () -> Bool,
+        resolveModernLocale: () async -> Locale?
+    ) async throws -> Self {
+        try Task.checkCancellation()
+        guard prefersModern, isModernAvailable() else { return .legacy }
+        let locale = await resolveModernLocale()
+        try Task.checkCancellation()
+        guard let locale else { return .legacy }
+        return .modern(locale)
     }
 }
 
@@ -25,8 +35,6 @@ enum SavedFileTranscription {
         case sourceChanged
         case modelUnavailable
         case unsupportedAudioFormat
-        case deviceUnavailable
-        case unsupportedLanguage(Locale)
 
         var errorDescription: String? {
             switch self {
@@ -40,10 +48,6 @@ enum SavedFileTranscription {
                 "The on-device speech model could not be prepared for this language."
             case .unsupportedAudioFormat:
                 "This audio format could not be prepared for on-device transcription."
-            case .deviceUnavailable:
-                "The modern on-device speech recognizer is unavailable on this Mac."
-            case .unsupportedLanguage(let locale):
-                "On-device transcription is unavailable for \(locale.localizedString(forIdentifier: locale.identifier) ?? locale.identifier)."
             }
         }
     }
@@ -153,7 +157,6 @@ struct SavedFileTranscriptPersistence {
     }
 }
 
-#if NOTES_DEV || NOTES_DEV_TESTS
 enum ModernSpeechAssets {
     enum Readiness {
         case unavailable
@@ -265,4 +268,3 @@ enum FinalizedSpeechPassages {
         }
     }
 }
-#endif

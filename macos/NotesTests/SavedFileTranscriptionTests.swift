@@ -5,17 +5,49 @@ import SwiftUI
 import XCTest
 
 final class SavedFileTranscriptionTests: XCTestCase {
-    func testModernSelectionRequiresDevelopmentOptInAndRuntimeSupport() {
-        for allowsModern in [false, true] {
-            for optedIn in [false, true] {
-                for supportsModern in [false, true] {
-                    let selected = FileTranscriptionEngine.selected(
-                        allowsModern: allowsModern, optedIn: optedIn, supportsModern: supportsModern
-                    )
-                    XCTAssertEqual(selected, allowsModern && optedIn && supportsModern ? .modern : .legacy)
-                }
+    func testAutomaticAndDevelopmentOptInSelectModernWithResolvedLocale() async throws {
+        let locale = Locale(identifier: "en_US")
+        let automatic = try await FileTranscriptionEngine.selected(
+            isModernAvailable: { true }, resolveModernLocale: { locale }
+        )
+        let optedIn = try await FileTranscriptionEngine.selected(
+            prefersModern: true, isModernAvailable: { true }, resolveModernLocale: { locale }
+        )
+        XCTAssertEqual(automatic, .modern(locale))
+        XCTAssertEqual(optedIn, automatic)
+    }
+
+    func testDevelopmentDefaultSkipsModernCapabilityChecks() async throws {
+        let selected = try await FileTranscriptionEngine.selected(
+            prefersModern: false,
+            isModernAvailable: {
+                XCTFail("Development without opt-in should skip the capability check")
+                return true
+            },
+            resolveModernLocale: {
+                XCTFail("Development without opt-in should skip locale resolution")
+                return nil
             }
-        }
+        )
+        XCTAssertEqual(selected, .legacy)
+    }
+
+    func testUnavailableModernDeviceSkipsLocaleResolution() async throws {
+        let selected = try await FileTranscriptionEngine.selected(
+            isModernAvailable: { false },
+            resolveModernLocale: {
+                XCTFail("An unavailable device should skip locale resolution")
+                return nil
+            }
+        )
+        XCTAssertEqual(selected, .legacy)
+    }
+
+    func testUnsupportedModernLocaleSelectsLegacy() async throws {
+        let selected = try await FileTranscriptionEngine.selected(
+            isModernAvailable: { true }, resolveModernLocale: { nil }
+        )
+        XCTAssertEqual(selected, .legacy)
     }
 
     func testModelInstallationAndReadinessAreChecked() async throws {

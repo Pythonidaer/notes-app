@@ -1,4 +1,3 @@
-#if NOTES_DEV || NOTES_DEV_TESTS
 import AVFoundation
 import Foundation
 import Speech
@@ -8,18 +7,11 @@ import os
 enum ModernFileTranscriber {
     static let engineName = "Apple SpeechTranscriber (on-device)"
 
-    private static let logger = Logger(subsystem: "com.pythonidaer.notes.swift.dev", category: "FileTranscription")
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.pythonidaer.notes.swift", category: "FileTranscription")
 
-    /// Recognizes a saved file on-device and returns only finalized passages.
-    static func recognize(fileAt url: URL, locale requestedLocale: Locale) async throws -> SavedFileTranscription.Recognition {
-        guard SpeechTranscriber.isAvailable else {
-            throw SavedFileTranscription.Failure.deviceUnavailable
-        }
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requestedLocale) else {
-            throw SavedFileTranscription.Failure.unsupportedLanguage(requestedLocale)
-        }
-
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
+    /// Recognizes a saved file on-device using a locale resolved by the engine selection policy.
+    static func recognize(fileAt url: URL, supportedLocale: Locale) async throws -> SavedFileTranscription.Recognition {
+        let transcriber = SpeechTranscriber(locale: supportedLocale, transcriptionOptions: [],
                                             reportingOptions: [], attributeOptions: [.audioTimeRange])
         let modules: [any SpeechModule] = [transcriber]
         try await ModernSpeechAssets.prepare {
@@ -75,7 +67,7 @@ enum ModernFileTranscriber {
             segments, analyzedDuration: await input.emittedDuration, sampleRate: format.sampleRate
         )
         logger.notice("Modern saved-file analysis completed with \(segments.count, privacy: .public) finalized passages")
-        return .init(engine: engineName, localeIdentifier: locale.identifier,
+        return .init(engine: engineName, localeIdentifier: supportedLocale.identifier,
                      segments: segments)
     }
 
@@ -208,4 +200,3 @@ actor AnalysisAudioInput {
         guard buffer.frameLength > 0 else { throw CocoaError(.fileReadCorruptFile) }
     }
 }
-#endif
