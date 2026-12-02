@@ -9,3 +9,11 @@
 - **Make cost and behavior discoverable.** Prefer methods and properties on the type that owns the behavior. Document the complexity of computed properties that take more than constant time. Use `///` for public APIs and internal declarations whose behavior needs explanation. Start with a one-line summary and document relevant side effects, errors, return values, or assumptions.
 
 Source: https://www.swift.org/documentation/api-design-guidelines/
+
+## Working with me
+
+- Complete routine navigation yourself within the explicitly approved task when automation permits, including opening the audio sidebar and transcript view.
+- Announce when UI interaction starts and when it stops. Clearly distinguish working, waiting for me, and done.
+- Ask for manual help only when blocked. State exactly what I need to do and why.
+- Bring Cursor to the foreground with available local automation when finished or waiting for my response. If visual review requires Notes to stay visible, say so.
+- These preferences do not expand production-data access or authorize publishing.
