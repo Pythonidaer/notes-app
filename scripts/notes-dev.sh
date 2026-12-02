@@ -39,7 +39,11 @@ esac
 case "$1" in
     app)
         "$binary" --check-dev-library
-        /usr/bin/open -a "$app"
+        case "${2:-}" in
+            "") /usr/bin/open -a "$app" ;;
+            --modern-file-transcription) /usr/bin/open -a "$app" --args --modern-file-transcription ;;
+            *) echo "Unknown Notes Dev launch option: $2" >&2; exit 2 ;;
+        esac
         ;;
     seed) "$binary" --seed-dev-library ;;
     update) "$binary" --update-dev-library ;;

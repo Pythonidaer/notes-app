@@ -9,12 +9,17 @@ struct TranscriptWord: Equatable {
 }
 
 /// A timestamped run of verbatim text, usually one sentence.
-struct TranscriptSegment: Codable, Equatable, Identifiable {
+struct TranscriptSegment: Codable, Equatable, Identifiable, Sendable {
     var start: TimeInterval
     var duration: TimeInterval
     var text: String
 
     var id: TimeInterval { start }
+
+    var isUsable: Bool {
+        start.isFinite && duration.isFinite && start >= 0 && duration >= 0
+            && (start + duration).isFinite && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 /// The verbatim transcript of one audio file. Formatting is never applied here.
@@ -26,6 +31,19 @@ struct AudioTranscript: Codable, Equatable {
     var engine: String
     var createdAt: Date
     var segments: [TranscriptSegment]
+
+    var isUsable: Bool { !segments.isEmpty && segments.allSatisfy(\.isUsable) }
+
+    struct SidebarRow: Identifiable {
+        let id: Int
+        let segment: TranscriptSegment
+    }
+
+    /// Rows in stored order. Their identities are local to this immutable display snapshot.
+    /// - Complexity: O(n) in the number of passages.
+    var sidebarRows: [SidebarRow] {
+        segments.enumerated().map { SidebarRow(id: $0.offset, segment: $0.element) }
+    }
 
     /// Every segment's text as one passage.
     var text: String {
@@ -87,11 +105,21 @@ enum TranscriptStorage {
         guard let url = url(forStoragePath: storagePath, in: root),
               let data = try? Data(contentsOf: url),
               let transcript = try? decoder.decode(AudioTranscript.self, from: data),
-              transcript.sourceHash == sourceHash
+              transcript.sourceHash == sourceHash, transcript.isUsable
         else {
             return nil
         }
         return transcript
+    }
+
+    /// Saves a completed transcript unless an existing sidecar already matches the source.
+    static func saveIfNeeded(_ completed: AudioTranscript, in root: URL) throws -> AudioTranscript {
+        if let existing = transcript(forStoragePath: completed.storagePath, sourceHash: completed.sourceHash, in: root) {
+            return existing
+        }
+        guard completed.isUsable else { throw SavedFileTranscription.Failure.emptyFinalResult }
+        try save(completed, in: root)
+        return completed
     }
 
     /// Writes `transcript` atomically, replacing an earlier transcript of the same clip.

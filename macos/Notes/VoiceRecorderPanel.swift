@@ -319,7 +319,16 @@ private struct TranscriptPane: View {
     var body: some View {
         Group {
             if !recorder.transcriptSegments.isEmpty {
-                transcriptList
+                VStack(spacing: 6) {
+                    if let message = recorder.transcriptSaveError {
+                        Text("Transcript could not be saved. " + message)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Retry Save", action: recorder.retryTranscriptSave)
+                            .disabled(recorder.transcription == .running)
+                    }
+                    transcriptList
+                }
             } else if recorder.isNewRecording {
                 placeholder(recorder.liveTranscriptMessage ?? newRecordingHint)
             } else {
@@ -369,25 +378,15 @@ private struct TranscriptPane: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(recorder.transcriptSegments) { segment in
-                            Button {
-                                recorder.seek(to: segment.start)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(AudioTimeFormat.short(segment.start))
-                                        .font(.system(size: 11).monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                    Text(segment.text)
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(isCurrent(segment) ? Color.accentColor : .primary)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                        if recorder.isNewRecording {
+                            ForEach(recorder.liveSegments) { segment in
+                                transcriptRow(segment)
+                                    .id(segment.id)
                             }
-                            .buttonStyle(.plain)
-                            .id(segment.id)
+                        } else if let transcript = recorder.transcript {
+                            ForEach(transcript.sidebarRows) { row in
+                                transcriptRow(row.segment)
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -404,6 +403,26 @@ private struct TranscriptPane: View {
                 .controlSize(.small)
             }
         }
+    }
+
+    private func transcriptRow(_ segment: TranscriptSegment) -> some View {
+        Button {
+            recorder.seek(to: segment.start)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AudioTimeFormat.short(segment.start))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Text(segment.text)
+                    .font(.system(size: 13))
+                    .foregroundStyle(isCurrent(segment) ? Color.accentColor : .primary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func isCurrent(_ segment: TranscriptSegment) -> Bool {

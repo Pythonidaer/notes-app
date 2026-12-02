@@ -67,6 +67,7 @@ struct NoteCanvas: View {
             recorder.noteDidChange(to: note?.id)
         }
         .onDisappear { recorder.releasePreview() }
+        .cancelSavedFileTranscription(onClosing: hostWindow) { recorder.cancelSavedFileWork() }
         .onChange(of: note?.id) { _, id in
             recorder.noteDidChange(to: id)
             if id == nil {

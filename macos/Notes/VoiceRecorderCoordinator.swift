@@ -1,4 +1,7 @@
 import AppKit
+#if NOTES_DEV
+import os
+#endif
 import AVFoundation
 import Combine
 import SwiftUI
@@ -43,8 +46,9 @@ final class VoiceRecorderCoordinator: ObservableObject {
     @Published private(set) var recordedDuration: TimeInterval = 0
     @Published private var clipDuration: TimeInterval = 0
     @Published private(set) var levels: [LevelSample] = []
-    /// The saved transcript of an embedded clip.
+    /// The completed transcript of an embedded clip.
     @Published private(set) var transcript: AudioTranscript?
+    @Published private(set) var transcriptSaveError: String?
     /// The transcript forming while a new recording is captured.
     @Published private(set) var liveSegments: [TranscriptSegment] = []
     /// Why there is no live transcript, such as a language without an on-device model.
@@ -68,7 +72,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
     private var previewID = UUID()
     private var previewRequest = 0
     private var ticker: Timer?
-    private var transcriptionTask: Task<Void, Never>?
+    private let transcriptRequest = SavedFileTranscriptRequest()
     private var loadTask: Task<Void, Never>?
     private var clipDetailsLoaded = false
     private let panelAnimation = Animation.easeInOut(duration: 0.25)
@@ -471,34 +475,86 @@ final class VoiceRecorderCoordinator: ObservableObject {
 
     /// Transcribes the open clip on this Mac.
     func transcribe() {
-        guard let clip, let clipURL, transcription != .running else { return }
-        transcription = .running
+        guard let clip, let clipURL, clipDetailsLoaded, transcript == nil, transcription != .running else { return }
         let storagePath = clip.storagePath
-        transcriptionTask = Task {
-            do {
-                let storage = try LibraryStorage.current()
-                let source = try AudioLocator.fileURL(storagePath: storagePath, roots: storage.audioRoots)
-                guard source == clipURL else { throw AudioPathError.invalid }
-                let transcript = try await TranscriptionService.transcribe(fileAt: source, storagePath: storagePath)
-                if let current = try? LibraryStorage.current() {
-                    try? TranscriptStorage.save(transcript, in: current.managedAudio)
+        do {
+            let storage = try LibraryStorage.current()
+            let source = try AudioLocator.fileURL(storagePath: storagePath, roots: storage.audioRoots)
+            guard source == clipURL else { throw AudioPathError.invalid }
+            transcription = .running
+            transcriptRequest.start {
+                try await TranscriptionService.transcribe(
+                    fileAt: source, storagePath: storagePath, cacheRoot: storage.managedAudio
+                )
+            } completion: { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let completed):
+                    persistTranscript(completed, in: storage.managedAudio)
+                    transcription = .idle
+                case .failure(let error):
+                    transcription = error is CancellationError ? .idle : .failed(error.localizedDescription)
                 }
-                guard self.clip?.storagePath == storagePath else { return }
-                self.transcript = transcript
-                transcription = .idle
-            } catch is CancellationError {
-                transcription = .idle
-            } catch {
-                guard self.clip?.storagePath == storagePath else { return }
-                transcription = .failed(error.localizedDescription)
             }
+        } catch {
+            transcription = .failed(error.localizedDescription)
         }
     }
 
+    func retryTranscriptSave() {
+        guard transcription != .running, let completed = transcript, transcriptSaveError != nil,
+              let clip, clip.storagePath == completed.storagePath, let clipURL else { return }
+        do {
+            let storage = try LibraryStorage.current()
+            let source = try AudioLocator.fileURL(storagePath: clip.storagePath, roots: storage.audioRoots)
+            guard source == clipURL else { throw AudioPathError.invalid }
+            transcription = .running
+            transcriptRequest.start {
+                guard try await SavedFileTranscription.hashSource(fileAt: source) == completed.sourceHash else {
+                    throw SavedFileTranscription.Failure.sourceChanged
+                }
+                return completed
+            } completion: { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let completed):
+                    persistTranscript(completed, in: storage.managedAudio)
+                case .failure(let error):
+                    if !(error is CancellationError) { transcriptSaveError = error.localizedDescription }
+                }
+                transcription = .idle
+            }
+        } catch {
+            transcriptSaveError = error.localizedDescription
+        }
+    }
+
+    private func persistTranscript(_ completed: AudioTranscript, in root: URL) {
+        let persistence = SavedFileTranscriptPersistence(completed) {
+            guard try LibraryStorage.current().managedAudio == root else { throw AudioPathError.invalid }
+            return try TranscriptStorage.saveIfNeeded($0, in: root)
+        }
+        transcript = persistence.transcript
+        transcriptSaveError = persistence.saveError
+    }
+
     func cancelTranscription() {
-        transcriptionTask?.cancel()
-        transcriptionTask = nil
+        transcriptRequest.cancel()
         transcription = .idle
+    }
+
+    /// Ends saved-file work owned by a canvas that is disappearing.
+    func cancelSavedFileWork() {
+        guard !isNewRecording else { return }
+        #if NOTES_DEV
+        if transcription == .running {
+            Logger(subsystem: "com.pythonidaer.notes.swift.dev", category: "FileTranscription")
+                .notice("Owning canvas ended active saved-file work")
+        }
+        #endif
+        cancelTranscription()
+        loadTask?.cancel()
+        loadTask = nil
     }
 
     /// Puts the transcript text below the clip in the note.
@@ -588,6 +644,11 @@ final class VoiceRecorderCoordinator: ObservableObject {
             clipDuration = seconds.isFinite ? seconds : 0
             self.levels = levels
             transcript = saved
+            #if NOTES_DEV
+            if #available(macOS 26, *), saved?.engine == ModernFileTranscriber.engineName {
+                ModernFileTranscriber.logCachedTranscript()
+            }
+            #endif
             clipDetailsLoaded = true
             if showsTranscript, saved == nil, transcription == .idle {
                 transcribe()
@@ -599,7 +660,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
     private func close() {
         releasePreview()
         stopTicker()
-        transcriptionTask?.cancel()
+        transcriptRequest.cancel()
         loadTask?.cancel()
         withAnimation(panelAnimation) { isPresented = false }
     }
@@ -607,8 +668,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
     private func reset() {
         releasePreview()
         stopTicker()
-        transcriptionTask?.cancel()
-        transcriptionTask = nil
+        transcriptRequest.cancel()
         loadTask?.cancel()
         loadTask = nil
         stopLiveTranscript()
@@ -622,6 +682,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
         clipDuration = 0
         levels = []
         transcript = nil
+        transcriptSaveError = nil
         liveSegments = []
         liveTranscriptMessage = nil
         transcription = .idle

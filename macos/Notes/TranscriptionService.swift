@@ -1,7 +1,7 @@
 import Foundation
 import Speech
 
-/// Verbatim transcripts from Apple's on-device speech recognizer, the engine Notes uses.
+/// Verbatim transcripts from Apple’s on-device speech engines.
 ///
 /// Recognition is required to stay on this Mac. When the language has no on-device model,
 /// transcription fails with an explanation instead of sending audio to a server.
@@ -12,7 +12,7 @@ enum TranscriptionService {
         case notAuthorized
         case unsupportedLanguage(Locale)
         case onDeviceUnavailable(Locale)
-        case noSpeech
+        case recognitionFailed
 
         var errorDescription: String? {
             switch self {
@@ -22,8 +22,8 @@ enum TranscriptionService {
                 "Transcription isn't available for \(Self.languageName(locale))."
             case .onDeviceUnavailable(let locale):
                 "On-device transcription isn't available for \(Self.languageName(locale)) on this Mac. Turn on Dictation for that language in System Settings › Keyboard to download it."
-            case .noSpeech:
-                "No speech was found in this recording."
+            case .recognitionFailed:
+                "Speech recognition could not transcribe this recording."
             }
         }
 
@@ -36,10 +36,26 @@ enum TranscriptionService {
     static func transcribe(
         fileAt url: URL,
         storagePath: String,
-        locale: Locale = .current
+        locale: Locale = .current,
+        cacheRoot: URL? = nil
     ) async throws -> AudioTranscript {
+        try await SavedFileTranscription.transcript(fileAt: url, storagePath: storagePath, cacheRoot: cacheRoot) { source in
+            #if NOTES_DEV
+            if #available(macOS 26, *),
+               FileTranscriptionEngine.selected(
+                   allowsModern: true, optedIn: CommandLine.arguments.contains("--modern-file-transcription"),
+                   supportsModern: true
+               ) == .modern {
+                return try await ModernFileTranscriber.recognize(fileAt: source, locale: locale)
+            }
+            #endif
+            return try await recognizeFile(fileAt: source, locale: locale)
+        }
+    }
+
+    private static func recognizeFile(fileAt url: URL, locale: Locale) async throws -> SavedFileTranscription.Recognition {
         let recognizer = try await onDeviceRecognizer(locale: locale)
-        let sourceHash = AudioTranscript.sourceHash(of: try Data(contentsOf: url))
+        try Task.checkCancellation()
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false
@@ -47,15 +63,10 @@ enum TranscriptionService {
         request.taskHint = .dictation
 
         let words = try await recognizeWords(with: request, recognizer: recognizer)
-        let segments = AudioTranscript.segments(from: words)
-        guard !segments.isEmpty else { throw Failure.noSpeech }
-        return AudioTranscript(
-            storagePath: storagePath,
-            sourceHash: sourceHash,
-            localeIdentifier: recognizer.locale.identifier,
+        return SavedFileTranscription.Recognition(
             engine: engineName,
-            createdAt: Date(),
-            segments: segments
+            localeIdentifier: recognizer.locale.identifier,
+            segments: AudioTranscript.segments(from: words)
         )
     }
 
@@ -71,7 +82,7 @@ enum TranscriptionService {
         return recognizer
     }
 
-    /// Recognition of silence reports this error rather than an empty result.
+    /// Reports the recognizer’s no-match error separately from an empty successful callback.
     static func isNoSpeech(_ error: Error) -> Bool {
         let error = error as NSError
         return error.domain == "kAFAssistantErrorDomain" && error.code == 1110
@@ -102,7 +113,7 @@ enum TranscriptionService {
                 running.wait(continuation)
                 let task = recognizer.recognitionTask(with: request) { result, error in
                     if let error {
-                        running.finish(.failure(isNoSpeech(error) ? Failure.noSpeech : error))
+                        running.finish(.failure(isNoSpeech(error) ? Failure.recognitionFailed : error))
                         return
                     }
                     guard let result, result.isFinal else { return }
