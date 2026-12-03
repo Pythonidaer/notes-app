@@ -84,9 +84,12 @@ private func noteWindowTitle(_ title: String) -> String {
 final class NoteWindowController: NSWindowController, NSWindowDelegate {
     private var onUserClose: (() -> Void)?
     private var suppressClose = false
+    private var capturingClose = false
+    private weak var store: LibraryStore?
 
     init(noteID: String, store: LibraryStore, cascadeIndex: Int, onUserClose: @escaping () -> Void) {
         self.onUserClose = onUserClose
+        self.store = store
         let storedTitle = store.notes.first { $0.id == noteID }?.title ?? ""
         let window = NoteCursorWindow(
             contentRect: NSRect(x: 0, y: 0, width: 720, height: 780),
@@ -127,6 +130,26 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate {
         suppressClose = true
         onUserClose = nil
         window?.close()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let editor = store?.moveEditors.allObjects.compactMap({ $0 as? NoteEditorWebView.Coordinator })
+            .first(where: { $0.hostWindow === sender && $0.isMounted }) else { return true }
+        guard !capturingClose else { return false }
+        capturingClose = true
+        Task {
+            defer { capturingClose = false }
+            do {
+                try await editor.captureDraftBeforeClosing()
+                sender.close()
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Couldn’t Close Note"
+                alert.informativeText = error.localizedDescription
+                alert.beginSheetModal(for: sender, completionHandler: nil)
+            }
+        }
+        return false
     }
 
     nonisolated func windowWillClose(_ notification: Notification) {
@@ -171,14 +194,6 @@ private struct NoteWindowView: View {
             isLoading: detail == nil,
             colorSchemeName: store.colorSchemeName,
             focusWhenReady: false,
-            onSave: { id, title, bodyHTML, createdAtSource in
-                store.saveNote(
-                    id: id,
-                    title: title,
-                    bodyHTML: bodyHTML,
-                    createdAtSource: createdAtSource
-                )
-            },
             onAppendToNote: { html, noteID in store.appendHTML(html, toNoteWithID: noteID) },
             onEditStoredAudio: { edit, path, noteID in store.editAudio(edit, at: path, inNoteID: noteID) }
         )

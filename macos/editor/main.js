@@ -1,7 +1,8 @@
-import { Editor } from "@tiptap/core";
+import { Editor, Extension } from "@tiptap/core";
 import DOMPurify from "dompurify";
-import { Fragment } from "@tiptap/pm/model";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { DOMParser as ProseMirrorDOMParser, DOMSerializer, Fragment } from "@tiptap/pm/model";
+import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { createTable } from "@tiptap/extension-table";
 
 import {
@@ -10,7 +11,7 @@ import {
   removeAudioTransaction,
   renameAudioTransaction,
 } from "./audioCommands.js";
-import { newAudioAttributes } from "./audioCard.js";
+import { audioLabel, newAudioAttributes } from "./audioCard.js";
 import {
   extensions, highlightColors, noteDateKey, noteFindKey,
   setAudioGeneration, setAudioMetadata, setAudioPlayback,
@@ -19,10 +20,43 @@ import { backspaceAtLineStart, needsTitleLine } from "./lineStart.js";
 import "./editor.css";
 
 let quiet = false;
+let generation = 0;
+let documentRevision = 0;
+let loadedContent;
+let moveLock;
+let awaitingLoadAcknowledgement = false;
+let preparedAudioMove;
+let nextAudioID = 0;
+const originalAudio = new Map();
+const protectedAudio = new Set();
+
+function audioOccurrences(doc) {
+  const entries = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === "noteAudio") entries.push({ node, pos });
+  });
+  return entries;
+}
+
+function protectedCount(doc, key) {
+  return audioOccurrences(doc).filter(({ node }) => (node.attrs.editorAudioID ?? node.attrs.storagePath) === key).length;
+}
+
+const AudioMoveLock = Extension.create({
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      filterTransaction(transaction) {
+        if ((moveLock || awaitingLoadAcknowledgement) && transaction.docChanged && !transaction.getMeta(AudioMoveLock.name)) return false;
+        if (!isHistoryTransaction(transaction)) return true;
+        return [...protectedAudio].every((key) => protectedCount(transaction.before, key) === protectedCount(transaction.doc, key));
+      },
+    })];
+  },
+});
 
 const editor = new Editor({
   element: document.querySelector("#editor"),
-  extensions,
+  extensions: [...extensions, AudioMoveLock],
   content: "<p></p>",
   editorProps: {
     attributes: {
@@ -72,28 +106,108 @@ function sanitized(html) {
   return DOMPurify.sanitize(html, purifyConfig);
 }
 
-function titleText() {
-  let text = "";
-  editor.state.doc.forEach((node) => {
-    if (!text && node.type.name === "noteTitle") text = node.textContent;
+function designatedTitle(doc) {
+  let title;
+  doc.forEach((node, offset) => {
+    if (!title && node.type.name === "noteTitle" && node.attrs.isNoteTitle) {
+      title = { node, offset };
+    }
   });
-  return text;
+  return title;
 }
 
-function bodyHTML() {
-  const root = document.createElement("div");
-  root.innerHTML = editor.getHTML();
-  root.querySelectorAll("[data-note-title]").forEach((node) => node.remove());
-  return sanitized(root.innerHTML);
+function titleText() {
+  return designatedTitle(editor.state.doc)?.node.textContent ?? "";
+}
+
+function tagOriginalAudio(figure, html) {
+  const id = String(++nextAudioID);
+  const holder = document.createElement("div");
+  holder.append(figure.cloneNode(true));
+  const parsed = ProseMirrorDOMParser.fromSchema(editor.schema).parse(holder);
+  const node = audioOccurrences(parsed)[0]?.node;
+  if (!node) return;
+  originalAudio.set(id, { html, attrs: node.attrs });
+  figure.setAttribute("data-nn-editor-audio-id", id);
+}
+
+const audioAttributeNames = {
+  storagePath: "data-nn-storage-path",
+  fileName: "data-nn-file-name",
+  mimeType: "data-nn-mime-type",
+  sizeBytes: "data-nn-size-bytes",
+  uploadedAt: "data-nn-uploaded-at",
+};
+
+function savedAudioHTML(original, attrs, renderedFigure) {
+  const changes = Object.entries(audioAttributeNames).filter(([key]) => original.attrs[key] !== attrs[key]);
+  if (!changes.length) return original.html;
+
+  const template = document.createElement("template");
+  template.innerHTML = original.html;
+  const figure = template.content.firstElementChild;
+  for (const [, attribute] of changes) {
+    const value = renderedFigure.getAttribute(attribute);
+    if (value === null) figure.removeAttribute(attribute);
+    else figure.setAttribute(attribute, value);
+  }
+
+  if (attrs.fileName !== original.attrs.fileName) {
+    const caption = [...figure.children].find((child) => child.localName === "figcaption");
+    if (caption) {
+      const walker = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT);
+      const label = audioLabel(attrs);
+      let replacedLabel = false;
+      while (walker.nextNode()) {
+        const text = walker.currentNode;
+        if (!text.data.trim()) continue;
+        text.data = replacedLabel ? "" : label;
+        replacedLabel = true;
+      }
+      if (!replacedLabel) caption.append(label);
+    } else {
+      figure.append(renderedFigure.querySelector("figcaption").cloneNode(true));
+    }
+  }
+  return figure.outerHTML;
+}
+
+function bodyHTML(doc = editor.state.doc) {
+  const title = designatedTitle(doc);
+  const content = title ? doc.content.cut(0, title.offset).append(
+    doc.content.cut(title.offset + title.node.nodeSize)
+  ) : doc.content;
+  const container = document.createElement("div");
+  container.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(content));
+  container.innerHTML = sanitized(container.innerHTML);
+  const replacements = new Map();
+  const entries = audioOccurrences(doc);
+  container.querySelectorAll("figure.nn-audio-embed").forEach((figure, index) => {
+    const id = figure.getAttribute("data-nn-editor-audio-id");
+    figure.removeAttribute("data-nn-editor-audio-id");
+    const original = originalAudio.get(id);
+    const attrs = entries[index]?.node.attrs;
+    if (!original || attrs?.editorAudioID !== id) return;
+    const html = savedAudioHTML(original, attrs, figure);
+    let slot = `notes-original-audio-${index}`;
+    while (container.innerHTML.includes(slot)) slot += "-";
+    figure.replaceWith(document.createComment(slot));
+    replacements.set(slot, html);
+  });
+  return container.innerHTML.replace(/<!--(notes-original-audio-[0-9]+-*)-->/g,
+    (marker, slot) => replacements.get(slot) ?? marker);
 }
 
 function postChange() {
-  if (quiet) return;
+  if (quiet || !loadedContent || awaitingLoadAcknowledgement) return;
   const handler = window.webkit?.messageHandlers?.noteChanged;
   if (!handler) return;
-  handler.postMessage(JSON.stringify({ title: titleText(), html: bodyHTML() }));
+  handler.postMessage(JSON.stringify({ generation, documentRevision, title: titleText(), html: bodyHTML() }));
 }
 
+editor.on("transaction", ({ transaction }) => {
+  if (transaction.docChanged) documentRevision += 1;
+});
 editor.on("update", postChange);
 
 document.querySelector("#editor").addEventListener("mousedown", (event) => {
@@ -131,8 +245,7 @@ function replaceDocument(tr, state, nodes) {
 
 function titleNode(schema, text) {
   const value = String(text ?? "").replace(/\r?\n/g, " ");
-  if (!value) return schema.nodes.noteTitle.create();
-  return schema.nodes.noteTitle.create(null, schema.text(value));
+  return schema.nodes.noteTitle.create({ isNoteTitle: true }, value ? schema.text(value) : null);
 }
 
 function showDate(text) {
@@ -142,10 +255,20 @@ function showDate(text) {
   editor.view.dispatch(editor.state.tr.setMeta(noteDateKey, next).setMeta("addToHistory", false));
 }
 
-function loadNote(title, html) {
+function loadNote(title, html, figures) {
   const holder = document.createElement("div");
   holder.innerHTML = html && String(html).trim() ? String(html) : "<p></p>";
-  holder.querySelectorAll("[data-note-title]").forEach((node) => node.remove());
+  originalAudio.clear();
+  protectedAudio.clear();
+  const cards = [...holder.querySelectorAll("figure.nn-audio-embed[data-nn-storage-path]")];
+  cards.forEach((card) => card.removeAttribute("data-nn-editor-audio-id"));
+  const parsedFigures = document.createElement("div");
+  if (figures?.length === cards.length && cards.every((card, index) => {
+    parsedFigures.innerHTML = figures[index].html;
+    return card.dataset.nnStoragePath === figures[index].path && parsedFigures.firstElementChild?.outerHTML === card.outerHTML;
+  })) {
+    cards.forEach((card, index) => tagOriginalAudio(card, figures[index].html));
+  }
   const cleaned = holder.innerHTML.trim() || "<p></p>";
   withoutPostingNoteChanges(() => {
     editor.commands.setContent(cleaned, { emitUpdate: false });
@@ -179,29 +302,22 @@ function selectedBlock(state) {
 function applyTitle() {
   const block = selectedBlock(editor.state);
   if (!block) return false;
-  if (block.node.type.name === "noteTitle") return true;
+  if (block.node.attrs.isNoteTitle) return true;
   return editor
     .chain()
     .focus()
     .command(({ state, tr }) => {
       const current = selectedBlock(state);
-      if (!current || current.node.type.name === "noteTitle") return true;
+      if (!current || current.node.attrs.isNoteTitle) return true;
       const schema = state.schema;
       const noteTitle = schema.nodes.noteTitle;
       const paragraph = schema.nodes.paragraph;
+      const previousTitle = designatedTitle(state.doc);
       if (current.depth !== 1) {
-        const nodes = [];
-        let replaced = false;
-        const nextTitle = noteTitle.create(null, current.node.content);
-        state.doc.forEach((node) => {
-          if (!replaced && node.type.name === "noteTitle") {
-            nodes.push(nextTitle);
-            replaced = true;
-          } else {
-            nodes.push(node);
-          }
+        const nodes = [noteTitle.create({ isNoteTitle: true }, current.node.content)];
+        state.doc.forEach((node, offset) => {
+          nodes.push(offset === previousTitle?.offset ? paragraph.create(null, node.content) : node);
         });
-        if (!replaced) nodes.unshift(nextTitle);
         replaceDocument(tr, state, nodes);
         return true;
       }
@@ -209,10 +325,10 @@ function applyTitle() {
       let chosen = null;
       state.doc.forEach((node, offset) => {
         if (offset === current.pos) {
-          chosen = noteTitle.create(null, node.content);
+          chosen = noteTitle.create({ isNoteTitle: true }, node.content);
           return;
         }
-        if (node.type.name === "noteTitle") nodes.push(paragraph.create(null, node.content));
+        if (offset === previousTitle?.offset) nodes.push(paragraph.create(null, node.content));
         else nodes.push(node);
       });
       if (!chosen) return false;
@@ -225,7 +341,7 @@ function applyTitle() {
 }
 
 function applyStyledBlock(name) {
-  if (!editor.isActive("noteTitle")) {
+  if (!editor.isActive("noteTitle", { isNoteTitle: true })) {
     const chain = editor.chain().focus();
     if (name === "heading") return chain.setHeading({ level: 2 }).run();
     if (name === "subheading") return chain.setHeading({ level: 3 }).run();
@@ -247,7 +363,7 @@ function applyStyledBlock(name) {
       state.doc.forEach((node, offset) => {
         if (offset === current.pos) {
           if (!placed) {
-            nodes.push(schema.nodes.noteTitle.create());
+            nodes.push(titleNode(schema, ""));
             placed = true;
           }
           nodes.push(converted);
@@ -255,7 +371,7 @@ function applyStyledBlock(name) {
         }
         nodes.push(node);
       });
-      if (!placed) nodes.unshift(schema.nodes.noteTitle.create());
+      if (!placed) nodes.unshift(titleNode(schema, ""));
       replaceDocument(tr, state, nodes);
       return true;
     })
@@ -329,14 +445,9 @@ function selectTitleAt(view, pos, event) {
 }
 
 function selectNoteTitle(view) {
-  let found = null;
-  view.state.doc.descendants((node, pos) => {
-    if (found) return false;
-    if (node.type.name === "noteTitle") found = { node, pos };
-    return true;
-  });
-  if (!found) return false;
-  return selectTitleRange(view, found.pos + 1, found.pos + found.node.nodeSize - 1);
+  const title = designatedTitle(view.state.doc);
+  if (!title) return false;
+  return selectTitleRange(view, title.offset + 1, title.offset + title.node.nodeSize - 1);
 }
 
 function splitTitle(view) {
@@ -353,7 +464,7 @@ function splitTitle(view) {
   const offset = at.parentOffset;
   const before = parent.cut(0, offset);
   const after = parent.cut(offset);
-  const title = state.schema.nodes.noteTitle.create(null, before.content);
+  const title = state.schema.nodes.noteTitle.create(parent.attrs, before.content);
   const paragraph = state.schema.nodes.paragraph.create(
     null,
     after.content.size ? after.content : null
@@ -471,7 +582,79 @@ function clearFindHighlights() {
   editor.view.dispatch(editor.state.tr.setMeta(noteFindKey, { clear: true }).setMeta("addToHistory", false));
 }
 
+function moveContent() {
+  return { title: titleText(), html: bodyHTML() };
+}
+
+function makeAudioMovePatch() {
+  const { entry, card } = preparedAudioMove;
+  const node = entry?.node ?? card;
+  const key = node.attrs.editorAudioID ?? node.attrs.storagePath;
+  const tr = editor.state.tr;
+  if (entry) tr.delete(entry.pos, entry.pos + node.nodeSize);
+  else tr.insert(tr.doc.content.size, card);
+  if (!tr.docChanged || protectedCount(tr.doc, key) !== protectedCount(tr.before, key) + (entry ? -1 : 1)) return null;
+  return { tr, key };
+}
+
 window.notesEditor = {
+  audioMoveSelection(position) {
+    const paths = [];
+    let index = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name !== "noteAudio") return;
+      if (position === pos) index = paths.length;
+      paths.push(node.attrs.storagePath);
+    });
+    return index < 0 ? null : { index, paths, documentRevision, content: moveContent() };
+  },
+  lockForAudioMove(expectedGeneration, owner) {
+    if (generation !== expectedGeneration || awaitingLoadAcknowledgement || moveLock ||
+        editor.view.composing || !loadedContent || !owner) return null;
+    moveLock = owner;
+    editor.setEditable(false, false);
+    return JSON.stringify({ loaded: loadedContent, current: moveContent(), documentRevision });
+  },
+  unlockAudioMove(owner) {
+    if (!moveLock || moveLock !== owner) return;
+    preparedAudioMove = undefined;
+    moveLock = undefined;
+    editor.setEditable(true, false);
+  },
+  prepareAudioMove(expectedGeneration, owner, index, paths, figureHTML) {
+    if (!moveLock || moveLock !== owner || expectedGeneration !== generation) return false;
+    const entries = audioOccurrences(editor.state.doc);
+    if (paths.length !== entries.length || paths.some((path, i) => path !== entries[i].node.attrs.storagePath)) return false;
+    if (index !== null) {
+      const entry = entries[index];
+      if (!entry) return false;
+      preparedAudioMove = { entry };
+    } else {
+      const holder = document.createElement("div");
+      holder.innerHTML = figureHTML;
+      const figure = holder.firstElementChild;
+      if (!figure?.matches("figure.nn-audio-embed[data-nn-storage-path]")) return false;
+      tagOriginalAudio(figure, figureHTML);
+      const parsed = ProseMirrorDOMParser.fromSchema(editor.schema).parse(holder);
+      if (parsed.childCount !== 1 || parsed.firstChild.type.name !== "noteAudio") return false;
+      preparedAudioMove = { card: parsed.firstChild };
+    }
+    return makeAudioMovePatch() !== null;
+  },
+  finishAudioMove(expectedGeneration, nextGeneration, owner) {
+    if (!moveLock || moveLock !== owner || generation !== expectedGeneration ||
+        nextGeneration <= generation || !preparedAudioMove) return null;
+    const patch = makeAudioMovePatch();
+    if (!patch) return null;
+    const { tr, key } = patch;
+    protectedAudio.add(key);
+    withoutPostingNoteChanges(() => editor.view.dispatch(closeHistory(tr)
+      .setMeta(AudioMoveLock.name, true).setMeta("addToHistory", false)));
+    generation = nextGeneration;
+    setAudioGeneration(generation);
+    loadedContent = moveContent();
+    return JSON.stringify(loadedContent);
+  },
   setHTML(html) {
     withoutPostingNoteChanges(() => {
       editor.commands.setContent(html && String(html).trim() ? html : "<p></p>", {
@@ -481,16 +664,34 @@ window.notesEditor = {
   },
   setAudioMetadata,
   setAudioPlayback,
-  setNote(title, html, dateHeading, generation = 0) {
-    if (typeof dateHeading === "string") showDate(dateHeading);
-    loadNote(title, html);
+  setNote(title, html, dateHeading, nextGeneration = generation + 1, figures = null, awaitAcknowledgement = false) {
+    if (nextGeneration <= generation) return null;
+    moveLock = undefined;
+    preparedAudioMove = undefined;
+    awaitingLoadAcknowledgement = false;
+    generation = nextGeneration;
+    if (typeof dateHeading === "string") withoutPostingNoteChanges(() => showDate(dateHeading));
+    loadNote(title, html, figures);
+    loadedContent = moveContent();
     setAudioGeneration(generation);
+    awaitingLoadAcknowledgement = awaitAcknowledgement;
+    editor.setEditable(!awaitingLoadAcknowledgement, false);
+    return JSON.stringify(loadedContent);
+  },
+  acknowledgeLoad(expectedGeneration) {
+    if (generation !== expectedGeneration || !awaitingLoadAcknowledgement) return false;
+    awaitingLoadAcknowledgement = false;
+    editor.setEditable(true, false);
+    return true;
   },
   focusStart() {
     editor.commands.focus("start");
   },
   undo() {
     return editor.chain().focus().undo().run();
+  },
+  redo() {
+    return editor.chain().focus().redo().run();
   },
   getHTML() {
     return bodyHTML();

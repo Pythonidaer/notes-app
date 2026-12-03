@@ -1,6 +1,30 @@
 import Foundation
 import SQLite3
 
+struct AudioMoveContent: Codable, Equatable {
+    let title: String
+    let html: String
+
+    init(title: String, html: String) {
+        self.title = title
+        self.html = html
+    }
+
+    init(_ note: NoteDetail) {
+        self.init(title: note.title, html: note.bodyHTML)
+    }
+}
+
+enum AudioMoveDestination {
+    case existing(String)
+    case newNote(title: String, folderID: String?)
+
+    var noteID: String? {
+        if case .existing(let id) = self { return id }
+        return nil
+    }
+}
+
 final class LibraryDatabase {
     static let comedyFolderID = "4102f124-0352-4bb6-afef-05f745b0bd82"
     static let noteDragType = "com.pythonidaer.notes.note"
@@ -72,7 +96,10 @@ final class LibraryDatabase {
     }
 
     func createNote(folderID: String?) throws -> NoteDetail {
-        let chosen = try resolveCreateFolder(folderID)
+        try insertNote(title: "", html: "<p></p>", folderID: resolveCreateFolder(folderID))
+    }
+
+    private func insertNote(title: String, html: String, folderID: String?) throws -> NoteDetail {
         let id = UUID().uuidString.lowercased()
         let now = Date()
         let stored = Self.timestamp(now, timeZone: TimeZone(secondsFromGMT: 0) ?? .current)
@@ -82,9 +109,9 @@ final class LibraryDatabase {
             INSERT INTO notes (
                 id, title, body_html, created_at, updated_at,
                 created_at_source, modified_at_source, folder_id
-            ) VALUES (?1, '', '<p></p>', ?2, ?2, ?3, ?3, ?4)
+            ) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?5, ?6)
             """,
-            [.text(id), .text(stored), .text(source), chosen.map(Bound.text) ?? .null]
+            [.text(id), .text(title), .text(html), .text(stored), .text(source), folderID.map(Bound.text) ?? .null]
         )
         return try note(id: id)
     }
@@ -206,6 +233,60 @@ final class LibraryDatabase {
         guard changed == 1 else {
             throw LibraryError.message("The destination note is no longer in the library.")
         }
+    }
+
+    struct MovedAudioNote {
+        let detail: NoteDetail
+        let summary: NoteSummary
+    }
+
+    /// Moves one occurrence and saves any validated editor drafts in the same transaction.
+    @discardableResult
+    func moveAudio(
+        at index: Int, matchingPaths paths: [String], from sourceID: String,
+        to destination: AudioMoveDestination, expected: [String: AudioMoveContent],
+        drafts: [String: AudioMoveContent]
+    ) throws -> [MovedAudioNote] {
+        guard destination.noteID != sourceID else { return [] }
+        var movedNotes: [MovedAudioNote] = []
+        try transaction {
+            for (id, content) in expected {
+                guard AudioMoveContent(try note(id: id)) == content else {
+                    throw LibraryError.message("A note changed. Open Move Audio again.")
+                }
+            }
+            let source = try note(id: sourceID)
+            let content = drafts[sourceID] ?? AudioMoveContent(source)
+            guard let split = ReadingHTML.extractingAudio(at: index, matchingPaths: paths, in: content.html) else {
+                throw LibraryError.message("The selected audio card changed. Open Move Audio again.")
+            }
+            let updated = Self.timestamp(Date(), timeZone: TimeZone(secondsFromGMT: 0) ?? .current)
+            try writeMovedAudioBody(split.remaining, title: content.title, noteID: sourceID, updated: updated)
+            let destinationID: String
+            switch destination {
+            case .existing(let id):
+                destinationID = id
+                let content = try drafts[id] ?? AudioMoveContent(note(id: id))
+                try writeMovedAudioBody(content.html + split.figure, title: content.title, noteID: id, updated: updated)
+            case .newNote(let title, let folderID):
+                if let folderID, try !folderExists(folderID) {
+                    throw LibraryError.message("That folder is not in the library.")
+                }
+                destinationID = try insertNote(title: title, html: split.figure, folderID: folderID).id
+            }
+            movedNotes = try [sourceID, destinationID].map { id in
+                MovedAudioNote(detail: try note(id: id), summary: try noteSummary(id: id))
+            }
+        }
+        return movedNotes
+    }
+
+    private func writeMovedAudioBody(_ html: String, title: String, noteID: String, updated: String) throws {
+        let changed = try execute(
+            "UPDATE notes SET body_html = ?1, title = ?2, updated_at = ?3 WHERE id = ?4",
+            [.text(html), .text(title), .text(updated), .text(noteID)]
+        )
+        guard changed == 1 else { throw LibraryError.message("That note is not in the library.") }
     }
 
     func deleteNote(id: String) throws {

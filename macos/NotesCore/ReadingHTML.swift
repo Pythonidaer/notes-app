@@ -133,16 +133,112 @@ enum ReadingHTML {
                 return text.isEmpty ? nil : .text(text)
             }
         }
-        for figure in figures(in: html) {
-            guard let range = Range(figure.range, in: html) else { continue }
-            appendText(html[end..<range.lowerBound])
-            let clip = audio(in: figure.opening)
-            blocks.append(.audio(storagePath: clip.storagePath, fileName: decodedEntities(clip.fileName),
-                                 uploadedAt: attribute("data-nn-uploaded-at", in: figure.opening) ?? ""))
-            end = range.upperBound
+        if let figures = audioFigures(in: html) {
+            for figure in figures {
+                appendText(html[end..<figure.range.lowerBound])
+                blocks.append(.audio(storagePath: figure.readerPath, fileName: figure.fileName, uploadedAt: figure.uploadedAt))
+                end = figure.range.upperBound
+            }
+        } else {
+            for figure in figures(in: html) {
+                guard let range = Range(figure.range, in: html) else { continue }
+                appendText(html[end..<range.lowerBound])
+                let clip = audio(in: figure.opening)
+                blocks.append(.audio(storagePath: clip.storagePath, fileName: decodedEntities(clip.fileName),
+                                     uploadedAt: attribute("data-nn-uploaded-at", in: figure.opening) ?? ""))
+                end = range.upperBound
+            }
         }
         appendText(html[end...])
         return blocks
+    }
+
+    struct AudioFigure: Encodable {
+        let path: String
+        let readerPath: String
+        let html: String
+        let fileName: String
+        let uploadedAt: String
+        fileprivate let range: Range<String.Index>
+        private enum CodingKeys: String, CodingKey { case path, html }
+    }
+
+    /// Scans complete tags, quoted attributes and comments before pairing figure boundaries.
+    /// Rejects ambiguous or incomplete input rather than extracting a partial figure.
+    static func audioFigures(in html: String) -> [AudioFigure]? {
+        let pattern = #"<!--[\s\S]*?-->|<![^>]*>|</?[A-Za-z][A-Za-z0-9:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>"#
+        guard let lexer = try? NSRegularExpression(pattern: pattern),
+              let attributes = try? NSRegularExpression(pattern: #"([^\s=/'"<>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+))"#)
+        else { return nil }
+        var stack: [(start: String.Index, path: String?, readerPath: String, fileName: String, uploadedAt: String)] = []
+        var figures: [AudioFigure] = []
+        var end = html.startIndex
+        var rawTextTag: String?
+        for match in lexer.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let range = Range(match.range, in: html) else { return nil }
+            let tag = html[range]
+            let closing = tag.hasPrefix("</")
+            let name = tag.dropFirst(closing ? 2 : 1).prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ":") }.lowercased()
+            if let raw = rawTextTag {
+                if closing && name == raw { rawTextTag = nil }
+                end = range.upperBound
+                continue
+            }
+            // An unconsumed tag opener may be malformed markup or an unterminated comment.
+            if html[end..<range.lowerBound].contains("<") { return nil }
+            end = range.upperBound
+            if tag.hasPrefix("<!--") {
+                guard tag.hasSuffix("-->") else { return nil }
+                continue
+            }
+            if tag.hasPrefix("<!") {
+                guard tag.lowercased().hasPrefix("<!doctype") else { return nil }
+                continue
+            }
+            if ["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes"].contains(name), !closing {
+                rawTextTag = name
+            }
+            guard name == "figure" else { continue }
+            if closing {
+                guard let figure = stack.popLast() else { return nil }
+                if let path = figure.path {
+                    let full = figure.start..<range.upperBound
+                    figures.append(AudioFigure(path: path, readerPath: figure.readerPath, html: String(html[full]),
+                                               fileName: figure.fileName, uploadedAt: figure.uploadedAt, range: full))
+                }
+            } else {
+                let opening = String(tag.dropFirst(7))
+                var values: [String: String] = [:]
+                for attribute in attributes.matches(in: opening, range: NSRange(opening.startIndex..., in: opening)) {
+                    guard let key = Range(attribute.range(at: 1), in: opening),
+                          let value = (2...4).compactMap({ Range(attribute.range(at: $0), in: opening) }).first
+                    else { return nil }
+                    let name = opening[key].lowercased()
+                    if values[name] == nil { values[name] = String(opening[value]) }
+                }
+                let isAudio = values["class"].map(decodedEntities)?.split(whereSeparator: \.isWhitespace).contains("nn-audio-embed") == true
+                let readerPath = isAudio ? values["data-nn-storage-path"] : nil
+                let path = readerPath.map(decodedEntities)
+                if stack.contains(where: { $0.path != nil }) { return nil }
+                let fileName = values["data-nn-file-name"].map(decodedEntities).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? path?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "Audio"
+                stack.append((range.lowerBound, path.flatMap { $0.isEmpty ? nil : $0 },
+                              readerPath ?? "", fileName, values["data-nn-uploaded-at"] ?? ""))
+            }
+        }
+        guard stack.isEmpty, rawTextTag == nil, !html[end...].contains("<") else { return nil }
+        return figures
+    }
+
+    /// Splits out one verified occurrence while preserving the original surrounding HTML.
+    static func extractingAudio(at index: Int, matchingPaths paths: [String], in html: String)
+        -> (remaining: String, figure: String)? {
+        guard let matches = audioFigures(in: html), matches.indices.contains(index),
+              matches.map(\.path) == paths else { return nil }
+        let figure = matches[index]
+        var remaining = html
+        remaining.removeSubrange(figure.range)
+        return (remaining, figure.html)
     }
 
     /// Updates only the matching audio figure or inserts text immediately after it.

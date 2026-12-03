@@ -7,6 +7,109 @@ final class EditorRoundTripTests: XCTestCase {
     private let session = EditorSession()
 
     @MainActor
+    func testTitleThenRightArrowAndReturnSavesBodyAndKeepsTypingHistory() async throws {
+        let webView = try await session.load(session.page)
+        let (url, database) = try Fixture.importedLibrary()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let note = try database.createNote(folderID: nil)
+        let store = LibraryStore()
+        store.load(file: url)
+        let editorID = UUID()
+        let acknowledged = expectation(description: "The editor draft is saved after debounce")
+        let receiver = EditorChangeReceiver { data in
+            guard let change = try? JSONDecoder().decode(EditorChangePayload.self, from: data),
+                  change.html.contains("Synthetic body") else { return }
+            store.recordEditorDraft(editorID: editorID, noteID: note.id, generation: change.generation,
+                                    documentRevision: change.documentRevision, expected: AudioMoveContent(note),
+                                    content: AudioMoveContent(title: change.title, html: change.html)) { _ in
+                acknowledged.fulfill()
+            }
+        }
+        let messages = webView.configuration.userContentController
+        messages.add(receiver, name: "noteChanged")
+        defer { messages.removeScriptMessageHandler(forName: "noteChanged") }
+        try await session.evaluate("""
+            notesEditor.setNote('', '<p></p>');
+            notesEditor.insertText('Synthetic title');
+            notesEditor.format('title');
+            """, in: webView)
+        let trailingBlock = try await session.string(
+            "document.querySelector('.ProseMirror').lastElementChild.outerHTML", in: webView
+        )
+        XCTAssertFalse(trailingBlock.contains("data-note-title"), trailingBlock)
+        try await session.evaluate("""
+            const title = document.querySelector('.ProseMirror [data-note-title]');
+            const following = title.nextElementSibling;
+            // WKWebView does not perform native caret navigation for synthetic key events.
+            // Place the caret where Right Arrow lands at the end of the title.
+            getSelection().collapse(following, 0);
+            following.dispatchEvent(new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true
+            }));
+            notesEditor.insertHTML('Synthetic body');
+            """, in: webView)
+        let edited = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertTrue(edited.contains("<p>Synthetic body</p>"), edited)
+        await fulfillment(of: [acknowledged], timeout: 4)
+        let saved = try database.note(id: note.id)
+        XCTAssertEqual(saved.title, "Synthetic title")
+        XCTAssertEqual(saved.bodyHTML, edited)
+        messages.removeScriptMessageHandler(forName: "noteChanged")
+
+        try await session.evaluate("notesEditor.undo()", in: webView)
+        let undone = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertFalse(undone.contains("Synthetic body"), undone)
+        try await session.evaluate("notesEditor.redo()", in: webView)
+        let redone = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(redone, edited)
+
+        try await session.evaluate(
+            "notesEditor.setNote(\(session.json(saved.title)), \(session.json(saved.bodyHTML)))", in: webView
+        )
+        let reopenedTitle = try await session.string("notesEditor.getTitle()", in: webView)
+        let reopenedBody = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(reopenedTitle, saved.title)
+        XCTAssertEqual(reopenedBody, edited)
+    }
+
+    @MainActor
+    func testTitleStyledBodyBlocksSurviveLoadingPastingAndReopening() async throws {
+        let webView = try await session.load(session.page)
+        let body = #"<p data-note-title="true"><em>First title</em></p><p>Between</p><p class="note-title"><strong>Last title</strong></p><p>End</p>"#
+        try await session.evaluate("""
+            notesEditor.setNote('List title', \(session.json(body)));
+            notesEditor.selectText('End');
+            const data = new DataTransfer();
+            data.setData('text/html', '<p data-note-title="true"><u>Pasted title</u></p><p>After paste</p>');
+            document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', {
+              clipboardData: data, bubbles: true, cancelable: true
+            }));
+            """, in: webView)
+        let saved = try await session.string("notesEditor.getHTML()", in: webView)
+        let expected = [
+            #"<p class="note-title" data-note-title="true"><em>First title</em></p>"#,
+            "<p>Between</p>",
+            #"<p class="note-title" data-note-title="true"><strong>Last title</strong></p>"#,
+            #"<p class="note-title" data-note-title="true"><u>Pasted title</u></p>"#,
+            "<p>After pasteEnd</p>",
+        ]
+        var cursor = saved.startIndex
+        for block in expected {
+            cursor = try XCTUnwrap(saved.range(of: block, range: cursor..<saved.endIndex), saved).upperBound
+        }
+        XCTAssertFalse(saved.contains("List title"), saved)
+        for title in ["List title", ""] {
+            try await session.evaluate(
+                "notesEditor.setNote(\(session.json(title)), \(session.json(saved)))", in: webView
+            )
+            let reopenedTitle = try await session.string("notesEditor.getTitle()", in: webView)
+            let reopenedBody = try await session.string("notesEditor.getHTML()", in: webView)
+            XCTAssertEqual(reopenedTitle, title)
+            XCTAssertEqual(reopenedBody, saved)
+        }
+    }
+
+    @MainActor
     func testUndoStaysInTheOpenNote() async throws {
         let webView = try await session.load(session.page)
         try await session.evaluate(
@@ -403,5 +506,165 @@ private final class NavigationWait: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         failed?(error)
         failed = nil
+    }
+}
+
+extension EditorRoundTripTests {
+    @MainActor
+    func testAudioMoveMapsTypingHistoryAndPreservesOriginalFigure() async throws {
+        let card = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav" data-opaque="Keep me"><!-- </figure> --><figcaption>Tone</figcaption></figure>"#
+        let figures = try XCTUnwrap(ReadingHTML.audioFigures(in: card))
+        let encoded = String(decoding: try JSONEncoder().encode(figures), as: UTF8.self)
+        let source = try await session.load(session.page)
+        try await session.evaluate("notesEditor.setNote('Source', \(session.json("<p>Source words</p>" + card)), '', 1, \(encoded))", in: source)
+        try await session.evaluate("notesEditor.selectText('Source words'); notesEditor.insertHTML('Source edit')", in: source)
+        let typed = try await session.string("notesEditor.getHTML()", in: source)
+        XCTAssertTrue(typed.contains(card))
+        try await session.evaluate("""
+            notesEditor.lockForAudioMove(1, 'move');
+            if (!notesEditor.prepareAudioMove(1, 'move', 0, ['tone.wav'], '')) throw Error('prepare source');
+            if (!notesEditor.finishAudioMove(1, 2, 'move')) throw Error('finish source');
+            notesEditor.unlockAudioMove('move'); notesEditor.undo();
+            """, in: source)
+        let undone = try await session.string("notesEditor.getHTML()", in: source)
+        XCTAssertTrue(undone.contains("Source words"), undone)
+        XCTAssertFalse(undone.contains("tone.wav"), undone)
+        try await session.evaluate("notesEditor.redo()", in: source)
+        let redone = try await session.string("notesEditor.getHTML()", in: source)
+        XCTAssertTrue(redone.contains("Source edit"), redone)
+        XCTAssertFalse(redone.contains("tone.wav"), redone)
+
+        let destination = try await session.load(session.page)
+        try await session.evaluate("""
+            notesEditor.setNote('Destination', '<p>Destination words</p>', '', 1);
+            notesEditor.selectText('Destination words'); notesEditor.insertHTML('Destination edit');
+            notesEditor.lockForAudioMove(1, 'move');
+            if (!notesEditor.prepareAudioMove(1, 'move', null, [], \(session.json(card)))) throw Error('prepare destination');
+            if (!notesEditor.finishAudioMove(1, 2, 'move')) throw Error('finish destination');
+            notesEditor.unlockAudioMove('move'); notesEditor.undo();
+            """, in: destination)
+        let destinationUndo = try await session.string("notesEditor.getHTML()", in: destination)
+        XCTAssertTrue(destinationUndo.contains("Destination words"), destinationUndo)
+        XCTAssertTrue(destinationUndo.contains(card), destinationUndo)
+        try await session.evaluate("notesEditor.redo()", in: destination)
+        let destinationRedo = try await session.string("notesEditor.getHTML()", in: destination)
+        XCTAssertTrue(destinationRedo.contains("Destination edit"), destinationRedo)
+        XCTAssertTrue(destinationRedo.contains(card), destinationRedo)
+    }
+}
+
+extension EditorRoundTripTests {
+    @MainActor
+    func testSupersededLoadCannotReplaceTheCurrentDocumentOrUnlockIt() async throws {
+        let webView = try await session.load(session.page)
+        let result = try await session.string("""
+            (() => {
+                notesEditor.setNote('Current', '<p>Current body</p>', '', 2, null, true);
+                if (notesEditor.acknowledgeLoad(1)) throw Error('stale acknowledgement');
+                notesEditor.insertText('Blocked before acknowledgement');
+                if (!notesEditor.acknowledgeLoad(2)) throw Error('current acknowledgement');
+                notesEditor.selectText('Current body');
+                notesEditor.insertHTML('Current edit');
+                const capture = notesEditor.lockForAudioMove(2, 'owner');
+                notesEditor.setNote('Obsolete', '<p>Obsolete body</p>', '', 1);
+                notesEditor.unlockAudioMove('stale owner');
+                notesEditor.insertText('Blocked');
+                const stillLocked = notesEditor.lockForAudioMove(2, 'other') === null;
+                notesEditor.unlockAudioMove('owner');
+                const afterUnlock = notesEditor.lockForAudioMove(2, 'other');
+                return JSON.stringify({ sameCapture: capture === afterUnlock, stillLocked,
+                    title: notesEditor.getTitle(), html: notesEditor.getHTML() });
+            })()
+            """, in: webView)
+        XCTAssertEqual(result, #"{"sameCapture":true,"stillLocked":true,"title":"Current","html":"<p>Current editCurrent body</p>"}"#)
+    }
+}
+
+extension EditorRoundTripTests {
+    @MainActor
+    func testRenamedAudioPreservesEachFigureThroughSaveMoveAndReopen() async throws {
+        let path = "tone.wav"
+        let name = #"New & "quoted" <clip>.wav"#
+        let first = #"<figure class="nn-audio-embed extra" data-nn-storage-path="tone.wav" data-nn-file-name="First" data-opaque="A &amp; &quot;B&quot;"><!-- </figure> --><figcaption data-caption="first"><strong>First</strong><!-- caption comment --></figcaption><span data-extra="keep">Other content</span></figure>"#
+        let second = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav" data-nn-file-name="Second" data-opaque="Second &amp; distinct"><figcaption>Second</figcaption><!-- selected </figure> --></figure>"#
+        let prefix = "<p><strong>Before</strong></p>"
+        let between = "<p>Between</p>"
+        let suffix = "<p><em>After</em></p>"
+        let body = prefix + first + between + second + suffix
+
+        func open(_ html: String, in webView: WKWebView) async throws {
+            let figures = try XCTUnwrap(ReadingHTML.audioFigures(in: html))
+            let encoded = String(decoding: try JSONEncoder().encode(figures), as: UTF8.self)
+            try await session.evaluate("notesEditor.setNote('Audio', \(session.json(html)), '', undefined, \(encoded))", in: webView)
+        }
+
+        for autosaved in [false, true] {
+            let (url, database) = try Fixture.importedLibrary()
+            defer { try? FileManager.default.removeItem(at: url) }
+            let source = try database.createNote(folderID: nil)
+            let destination = try database.createNote(folderID: nil)
+            var stored = try database.saveNote(id: source.id, title: "Audio", bodyHTML: body,
+                                               createdAtSource: source.createdAtSource)
+            let webView = try await session.load(session.page)
+            try await open(body, in: webView)
+            try await session.evaluate("""
+                notesEditor.renameAudio(\(session.json(path)), \(session.json(name)));
+                notesEditor.selectText('Between'); notesEditor.insertHTML('Edited ');
+                """, in: webView)
+            let edited = try await session.string("notesEditor.getHTML()", in: webView)
+            let figures = try XCTUnwrap(ReadingHTML.audioFigures(in: edited))
+            XCTAssertEqual(figures.map(\.path), [path, path])
+            XCTAssertEqual(figures.map(\.fileName), [name, name])
+            let escapedCaption = #"New &amp; "quoted" &lt;clip&gt;.wav"#
+            XCTAssertTrue(figures[0].html.contains("<strong>\(escapedCaption)</strong><!-- caption comment -->"))
+            XCTAssertTrue(figures[0].html.contains(#"data-opaque="A &amp; &quot;B&quot;""#))
+            XCTAssertTrue(figures[0].html.contains(#"<span data-extra="keep">Other content</span>"#))
+            XCTAssertTrue(figures[0].html.contains("<!-- </figure> -->"))
+            XCTAssertTrue(figures[1].html.contains("<figcaption>\(escapedCaption)</figcaption><!-- selected </figure> -->"))
+            XCTAssertTrue(figures[1].html.contains(#"data-opaque="Second &amp; distinct""#))
+            XCTAssertEqual(edited, prefix + figures[0].html + "<p>Edited Between</p>" + figures[1].html + suffix)
+
+            if autosaved {
+                stored = try database.saveNote(id: source.id, title: "Audio", bodyHTML: edited,
+                                               createdAtSource: source.createdAtSource)
+                try await open(stored.bodyHTML, in: webView)
+                let reopened = try await session.string("notesEditor.getHTML()", in: webView)
+                XCTAssertEqual(reopened, edited)
+            }
+            try database.moveAudio(at: 1, matchingPaths: [path, path], from: source.id,
+                                   to: .existing(destination.id),
+                                   expected: [source.id: AudioMoveContent(stored), destination.id: AudioMoveContent(destination)],
+                                   drafts: autosaved ? [:] : [source.id: AudioMoveContent(title: "Audio", html: edited)])
+            let savedSource = try database.note(id: source.id).bodyHTML
+            let savedDestination = try database.note(id: destination.id).bodyHTML
+            XCTAssertEqual(savedSource, prefix + figures[0].html + "<p>Edited Between</p>" + suffix)
+            XCTAssertEqual(savedDestination, destination.bodyHTML + figures[1].html)
+            for html in [savedSource, savedDestination] {
+                try await open(html, in: webView)
+                let reopened = try await session.string("notesEditor.getHTML()", in: webView)
+                XCTAssertEqual(reopened, html)
+            }
+        }
+    }
+}
+
+private struct EditorChangePayload: Decodable {
+    let generation: Int
+    let documentRevision: Int
+    let title: String
+    let html: String
+}
+
+private final class EditorChangeReceiver: NSObject, WKScriptMessageHandler {
+    private let receive: (Data) -> Void
+
+    init(receive: @escaping (Data) -> Void) {
+        self.receive = receive
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if let body = message.body as? String {
+            receive(Data(body.utf8))
+        }
     }
 }

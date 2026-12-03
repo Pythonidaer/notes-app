@@ -227,12 +227,19 @@ const NoteDate = Extension.create({
 
 const NoteTitle = Node.create({
   name: "noteTitle",
-  priority: 1000,
   group: "block",
   content: "inline*",
   defining: true,
+  addAttributes() {
+    return { isNoteTitle: { default: false, rendered: false } };
+  },
   parseHTML() {
-    return [{ tag: "p[data-note-title]" }];
+    // Parse title styling before the generic paragraph rule without making Title
+    // the schema's default block. HTML carries styling, not title designation.
+    return [
+      { tag: "p[data-note-title]", priority: 60 },
+      { tag: "p.note-title", priority: 60 },
+    ];
   },
   renderHTML({ HTMLAttributes }) {
     return ["p", mergeAttributes(HTMLAttributes, { class: "note-title", "data-note-title": "true" }), 0];
@@ -240,6 +247,7 @@ const NoteTitle = Node.create({
 });
 
 const ParagraphWithDiv = Paragraph.extend({
+  priority: 1000,
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -281,6 +289,11 @@ const noteAudio = Node.create({
   selectable: true,
   addAttributes() {
     return {
+      editorAudioID: {
+        default: null,
+        parseHTML: (element) => element.getAttribute("data-nn-editor-audio-id"),
+        renderHTML: ({ editorAudioID }) => editorAudioID ? { "data-nn-editor-audio-id": editorAudioID } : {},
+      },
       storagePath: {
         default: null,
         parseHTML: (element) => element.getAttribute("data-nn-storage-path"),
@@ -335,7 +348,7 @@ const noteAudio = Node.create({
     ];
   },
   addNodeView() {
-    return ({ node }) => {
+    return ({ node, getPos }) => {
       let current = node;
       const figure = document.createElement("figure");
       figure.className = "nn-audio-embed nn-audio-card";
@@ -422,6 +435,16 @@ const noteAudio = Node.create({
       figure.addEventListener("click", (event) => {
         if (event.target instanceof Element && event.target.closest(".nn-audio-play")) return;
         postAudioMessage("audioSelected");
+      });
+
+      figure.addEventListener("contextmenu", (event) => {
+        const handler = window.webkit?.messageHandlers?.moveAudioMenu;
+        const position = getPos();
+        const selection = window.notesEditor?.audioMoveSelection(position);
+        if (!handler || !selection) return;
+        event.preventDefault();
+        event.stopPropagation();
+        handler.postMessage(JSON.stringify({ generation: audioGeneration, selection }));
       });
 
       showAttrs(node.attrs);
@@ -563,6 +586,9 @@ export const extensions = [
   StarterKit.configure({
     paragraph: false,
     bulletList: false,
+    // Audio insertion supplies its own paragraph. Reopening a moved card must
+    // keep the saved body intact when that card is the final block.
+    trailingNode: { notAfter: ["noteAudio"] },
     heading: { levels: [1, 2, 3] },
     link: {
       openOnClick: false,

@@ -19,14 +19,6 @@ struct NoteDetailColumn: View {
                 isLoading: store.isLoadingNote,
                 colorSchemeName: store.colorSchemeName,
                 focusWhenReady: store.editing,
-                onSave: { id, title, bodyHTML, createdAtSource in
-                    store.saveNote(
-                        id: id,
-                        title: title,
-                        bodyHTML: bodyHTML,
-                        createdAtSource: createdAtSource
-                    )
-                },
                 onAppendToNote: { html, noteID in store.appendHTML(html, toNoteWithID: noteID) },
                 onEditStoredAudio: { edit, path, noteID in store.editAudio(edit, at: path, inNoteID: noteID) },
                 onEmptyClick: { store.startNoteInEmptyFolder() }

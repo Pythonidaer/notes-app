@@ -3,7 +3,6 @@ import SwiftUI
 
 extension Notification.Name {
     static let importAudio = Notification.Name("notes.importAudio")
-    static let flushAudioImportEdits = Notification.Name("notes.flushAudioImportEdits")
 }
 
 @MainActor

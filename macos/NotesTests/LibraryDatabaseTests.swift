@@ -418,3 +418,78 @@ final class LibraryDatabaseTests: XCTestCase {
         XCTAssertEqual(NoteSearch.resultSubtitle(matchCount: 23), "Found 23 notes")
     }
 }
+
+extension LibraryDatabaseTests {
+    func testMoveAudioPreservesTheOtherOccurrenceAndTranscriptText() throws {
+        let (url, database) = try Fixture.importedLibrary()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let source = try database.createNote(folderID: nil)
+        let root = try database.createFolder(name: "Workshop")
+        let nested = try database.createFolder(name: "Rehearsal", parentID: root.id)
+        let destination = try database.createNote(folderID: nested.id)
+        let first = #"<figure class="nn-audio-embed" data-nn-storage-path="a&amp;b.wav"><figcaption>First</figcaption></figure>"#
+        let second = first.replacingOccurrences(of: "First", with: "Second")
+        let transcript = #"<p data-nn-transcript-for="a&amp;b.wav">Manually inserted words</p>"#
+        let body = first + "<p>Between</p>" + second + transcript
+        let saved = try database.saveNote(id: source.id, title: "Duplicate",
+            bodyHTML: body, createdAtSource: source.createdAtSource)
+        let target = try database.saveNote(id: destination.id, title: "Duplicate",
+            bodyHTML: "<p>Destination</p>", createdAtSource: destination.createdAtSource)
+        let paths = ["a&b.wav", "a&b.wav"]
+        try database.moveAudio(at: 1, matchingPaths: paths, from: source.id, to: .existing(source.id),
+                               expected: [:], drafts: [:])
+        XCTAssertEqual(try database.note(id: source.id), saved)
+
+        try database.moveAudio(at: 1, matchingPaths: paths, from: source.id, to: .existing(destination.id),
+                               expected: [source.id: AudioMoveContent(saved), destination.id: AudioMoveContent(target)],
+                               drafts: [:])
+        let reopened = try LibraryDatabase.open(file: url)
+        let movedSource = try reopened.note(id: source.id)
+        let movedDestination = try reopened.note(id: destination.id)
+        XCTAssertEqual(movedSource.bodyHTML, first + "<p>Between</p>" + transcript)
+        XCTAssertEqual(movedDestination.bodyHTML, target.bodyHTML + second)
+        XCTAssertEqual(movedDestination.folderID, nested.id)
+        XCTAssertEqual(movedDestination.title, target.title)
+        XCTAssertEqual(movedSource.title, saved.title)
+        XCTAssertEqual(movedSource.modifiedAtSource, saved.modifiedAtSource)
+    }
+
+    func testMoveAudioRollsBackSourceOnDestinationUpdateAndNewNoteFailure() throws {
+        let (url, database) = try Fixture.importedLibrary()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let source = try database.createNote(folderID: nil)
+        let destination = try database.createNote(folderID: nil)
+        let card = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav"></figure>"#
+        let saved = try database.saveNote(id: source.id, title: "Source", bodyHTML: card, createdAtSource: "")
+        try Fixture.write(url, """
+            CREATE TRIGGER reject_destination BEFORE UPDATE ON notes WHEN NEW.id = '\(destination.id)'
+            BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;
+            CREATE TRIGGER reject_insert BEFORE INSERT ON notes WHEN NEW.title = 'New destination'
+            BEGIN SELECT RAISE(ABORT, 'injected insert failure'); END;
+            """)
+        for target in [AudioMoveDestination.existing(destination.id), .newNote(title: "New destination", folderID: nil)] {
+            XCTAssertThrowsError(try database.moveAudio(at: 0, matchingPaths: ["tone.wav"], from: source.id,
+                                                       to: target, expected: [:], drafts: [:]))
+            XCTAssertEqual(try database.note(id: source.id), saved)
+            XCTAssertEqual(try database.note(id: destination.id), destination)
+            XCTAssertFalse(try database.notes().contains { $0.title == "New destination" })
+        }
+        try database.moveAudio(at: 0, matchingPaths: ["tone.wav"], from: source.id,
+                               to: .newNote(title: "Unfiled destination", folderID: nil), expected: [:], drafts: [:])
+        XCTAssertEqual(try database.note(id: source.id).bodyHTML, "")
+        let created = try XCTUnwrap(database.notes().first { $0.title == "Unfiled destination" })
+        XCTAssertNil(created.folderID)
+        XCTAssertEqual(try database.note(id: created.id).bodyHTML, card)
+    }
+}
+
+extension LibraryDatabaseTests {
+    func testAudioMoveScannerKeepsCommentsAndOpaqueAttributesInsideTheFigure() throws {
+        let card = #"<figure class='nn-audio-embed' data-custom="a > b" data-nn-storage-path="clip.wav"><!-- </figure> --><figcaption>Keep</figcaption></figure>"#
+        let body = "<!-- " + card.replacingOccurrences(of: "<!-- </figure> -->", with: "") + " -->"
+            + "<p>Before</p>" + card + "<p>After</p>"
+        let split = try XCTUnwrap(ReadingHTML.extractingAudio(at: 0, matchingPaths: ["clip.wav"], in: body))
+        XCTAssertEqual(split.figure, card)
+        XCTAssertEqual(split.remaining, body.replacingOccurrences(of: card, with: ""))
+    }
+}

@@ -306,7 +306,7 @@ struct NoteTable: NSViewRepresentable {
             item.target = nil
             let submenu = NSMenu()
             submenu.autoenablesItems = false
-            for entry in Self.folderEntries(folders) {
+            for entry in moveMenuFolderEntries(folders) {
                 let destination = NSMenuItem(title: entry.folder.name, action: #selector(moveContextNote(_:)), keyEquivalent: "")
                 destination.target = self
                 destination.representedObject = entry.folder.id
@@ -317,25 +317,6 @@ struct NoteTable: NSViewRepresentable {
             item.submenu = submenu
             item.isEnabled = !submenu.items.isEmpty
             return item
-        }
-
-        private static func folderEntries(_ folders: [Folder]) -> [(folder: Folder, depth: Int)] {
-            let grouped = Dictionary(grouping: folders, by: { $0.parentID ?? "" })
-            func ordered(_ parent: String) -> [Folder] {
-                (grouped[parent] ?? []).sorted { left, right in
-                    if left.position != right.position { return left.position < right.position }
-                    return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
-                }
-            }
-            var entries: [(folder: Folder, depth: Int)] = []
-            func walk(_ parent: String, depth: Int) {
-                for folder in ordered(parent) {
-                    entries.append((folder, depth))
-                    walk(folder.id, depth: depth + 1)
-                }
-            }
-            walk("", depth: 0)
-            return entries
         }
 
         private func trackClick(_ event: NSEvent) {
@@ -478,5 +459,44 @@ final class NoteListView: NSTableView {
         for observer in keyObservers {
             NotificationCenter.default.removeObserver(observer)
         }
+    }
+}
+
+func moveMenuFolderEntries(_ folders: [Folder]) -> [(folder: Folder, depth: Int)] {
+    let grouped = Dictionary(grouping: folders, by: { $0.parentID ?? "" })
+    func ordered(_ parent: String) -> [Folder] {
+        (grouped[parent] ?? []).sorted { left, right in
+            if left.position != right.position { return left.position < right.position }
+            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
+        }
+    }
+    var entries: [(folder: Folder, depth: Int)] = []
+    func walk(_ parent: String, depth: Int) {
+        for folder in ordered(parent) {
+            entries.append((folder, depth))
+            walk(folder.id, depth: depth + 1)
+        }
+    }
+    walk("", depth: 0)
+    return entries
+}
+
+
+func audioMoveFolderEntries(_ folders: [Folder]) -> [(id: String?, name: String, depth: Int)] {
+    [(nil, "Unfiled", 0)] + moveMenuFolderEntries(folders).map { ($0.folder.id, $0.folder.name, $0.depth) }
+}
+
+func audioMoveNoteEntries(_ notes: [NoteSummary], folderID: String?, excluding sourceID: String)
+    -> [(id: String, label: String)] {
+    let candidates = notes.filter { $0.folderID == folderID && $0.id != sourceID }.sorted {
+        let order = NoteCalendar.listTitle($0.title).localizedStandardCompare(NoteCalendar.listTitle($1.title))
+        return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+    }
+    let groups = Dictionary(grouping: candidates) { NoteCalendar.listTitle($0.title) }
+    return candidates.enumerated().map { index, note in
+        let title = NoteCalendar.listTitle(note.title)
+        guard (groups[title]?.count ?? 0) > 1 else { return (note.id, title) }
+        let preview = note.opening.isEmpty ? NoteCalendar.heading(note.createdAtSource) : note.opening
+        return (note.id, "\(title) — \(preview) (\(index + 1))")
     }
 }

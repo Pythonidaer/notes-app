@@ -27,6 +27,25 @@ final class LibraryStore: ObservableObject {
     @Published var searchText = ""
     @Published var searchScope: NoteSearchScope?
 
+    let moveEditors = NSHashTable<AnyObject>.weakObjects()
+    private var movingAudioIDs = Set<String>()
+    private struct EditorDraftRevision: Equatable {
+        let generation: Int
+        let documentRevision: Int
+    }
+    private struct EditorDraft {
+        let revision: EditorDraftRevision
+        let expected: AudioMoveContent
+        let content: AudioMoveContent
+        let acknowledge: (AudioMoveContent) -> Void
+    }
+    private struct EditorDraftKey: Hashable {
+        let editorID: UUID
+        let noteID: String
+    }
+    private var editorDrafts: [EditorDraftKey: EditorDraft] = [:]
+    private var editorSaveTasks: [EditorDraftKey: Task<Void, Never>] = [:]
+
     private var database: LibraryDatabase?
 
     var folders: [Folder] { snapshot?.folders ?? [] }
@@ -167,6 +186,7 @@ final class LibraryStore: ObservableObject {
 
     /// Throws only before an import has committed, so the importer can safely discard its copies.
     func appendImportedAudio(_ html: String, toNoteWithID id: String) throws {
+        guard !isMovingAudio(in: id) else { throw LibraryError.message("An audio move is in progress.") }
         guard let database else { throw LibraryError.missingDatabase }
         _ = try LibraryStorage.current()
         try database.appendImportedAudio(html, toNoteWithID: id)
@@ -187,6 +207,10 @@ final class LibraryStore: ObservableObject {
     }
 
     func saveNote(id: String, title: String, bodyHTML: String, createdAtSource: String) {
+        guard !isMovingAudio(in: id) else {
+            status = "An audio move is in progress."
+            return
+        }
         perform { database in
             let saved = try database.saveNote(
                 id: id,
@@ -199,6 +223,204 @@ final class LibraryStore: ObservableObject {
                 note = saved
             }
         }
+    }
+
+    func isMovingAudio(in noteID: String) -> Bool {
+        movingAudioIDs.contains(noteID)
+    }
+
+    /// Keeps the posted draft until SQLite acknowledges it, including after its window closes.
+    func recordEditorDraft(editorID: UUID, noteID: String, generation: Int, documentRevision: Int,
+                           expected: AudioMoveContent, content: AudioMoveContent,
+                           acknowledge: @escaping (AudioMoveContent) -> Void) {
+        let key = EditorDraftKey(editorID: editorID, noteID: noteID)
+        let revision = EditorDraftRevision(generation: generation, documentRevision: documentRevision)
+        if let pending = editorDrafts[key]?.revision,
+           (pending.generation, pending.documentRevision) >= (generation, documentRevision) { return }
+        editorSaveTasks.removeValue(forKey: key)?.cancel()
+        if content == expected {
+            editorDrafts.removeValue(forKey: key)
+            return
+        }
+        editorDrafts[key] = EditorDraft(revision: revision, expected: expected, content: content, acknowledge: acknowledge)
+        scheduleEditorSave(key)
+    }
+
+    private func scheduleEditorSave(_ key: EditorDraftKey) {
+        guard let revision = editorDrafts[key]?.revision else { return }
+        editorSaveTasks[key] = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            guard let self, !Task.isCancelled, editorDrafts[key]?.revision == revision else { return }
+            editorSaveTasks.removeValue(forKey: key)
+            guard !isMovingAudio(in: key.noteID) else { return }
+            do { try saveEditorDraft(key) } catch { status = error.localizedDescription }
+        }
+    }
+
+    func flushEditorDrafts(for noteID: String, editorID: UUID? = nil) throws {
+        guard !isMovingAudio(in: noteID) else { throw LibraryError.message("An audio move is in progress.") }
+        for key in Array(editorDrafts.keys) where key.noteID == noteID && (editorID == nil || editorID == key.editorID) {
+            try saveEditorDraft(key)
+        }
+    }
+
+    private func saveEditorDraft(_ key: EditorDraftKey) throws {
+        guard let draft = editorDrafts[key], let database else { return }
+        let stored = try database.note(id: key.noteID)
+        let current = AudioMoveContent(stored)
+        guard current == draft.expected || current == draft.content else {
+            throw LibraryError.message("Another window changed this note. The pending edit could not be saved.")
+        }
+        if current != draft.content {
+            _ = try database.saveNote(id: key.noteID, title: draft.content.title,
+                                      bodyHTML: draft.content.html, createdAtSource: stored.createdAtSource)
+        }
+        discardEditorDraft(key)
+        draft.acknowledge(draft.content)
+        do {
+            if note?.id == key.noteID { note = try database.note(id: key.noteID) }
+            try refreshSavedNote(id: key.noteID, in: database)
+            status = ""
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    private func discardEditorDraft(_ key: EditorDraftKey) {
+        editorSaveTasks.removeValue(forKey: key)?.cancel()
+        editorDrafts.removeValue(forKey: key)
+    }
+
+    func moveAudio(_ request: AudioMoveRequest, to destination: AudioMoveDestination) async throws {
+        guard let database else { throw LibraryError.missingDatabase }
+        guard destination.noteID != request.noteID else { return }
+        guard movingAudioIDs.isEmpty else { throw LibraryError.message("Another audio move is in progress.") }
+        let ids = [request.noteID, destination.noteID].compactMap { $0 }
+        var locked: [any AudioMoveEditor] = []
+        defer {
+            movingAudioIDs.removeAll()
+            locked.forEach { $0.unlockAudioMove() }
+            for key in editorDrafts.keys where ids.contains(key.noteID) && editorSaveTasks[key] == nil {
+                scheduleEditorSave(key)
+            }
+        }
+        func affectedEditors() -> [any AudioMoveEditor] {
+            moveEditors.allObjects.compactMap { $0 as? any AudioMoveEditor }
+                .filter { $0.isMounted && ids.contains($0.noteID) }
+        }
+        let editors = affectedEditors()
+        let mountedKeys = Set(editors.map { EditorDraftKey(editorID: $0.editorID, noteID: $0.noteID) })
+        for key in Array(editorDrafts.keys) where ids.contains(key.noteID) && !mountedKeys.contains(key) {
+            try saveEditorDraft(key)
+        }
+        let expected = try Dictionary(uniqueKeysWithValues: ids.map { ($0, AudioMoveContent(try database.note(id: $0))) })
+        movingAudioIDs = Set(ids)
+        let changed = LibraryError.message("A note or the selected card changed. Open Move Audio again.")
+        let conflicts = LibraryError.message("Open windows have conflicting edits. Resolve them before moving audio.")
+        var captures: [(editor: any AudioMoveEditor, noteID: String, generation: Int,
+                        baseline: AudioMoveContent, snapshot: AudioMoveEditorSnapshot)] = []
+        for editor in editors {
+            guard let baseline = editor.moveBaseline else { throw changed }
+            let id = editor.noteID
+            let generation = editor.loadGeneration
+            let capture = try await editor.lockForAudioMove()
+            locked.append(editor)
+            captures.append((editor, id, generation, baseline, capture))
+        }
+        guard Set(affectedEditors().map(\.editorID)) == Set(editors.map(\.editorID)),
+              captures.allSatisfy({ $0.editor.noteID == $0.noteID &&
+                  $0.editor.loadGeneration == $0.generation && $0.editor.isMounted })
+        else { throw changed }
+
+        var drafts: [String: AudioMoveContent] = [:]
+        for (_, id, _, baseline, capture) in captures where capture.loaded != capture.current {
+            guard let stored = expected[id] else { throw changed }
+            // The editor's loaded HTML may be normalized by TipTap. Keep the stored
+            // field byte-for-byte when the user only edited the other field.
+            let currentTitle = capture.current.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let editedTitle = capture.loaded.title != capture.current.title
+            let editedHTML = capture.loaded.html != capture.current.html
+            guard !editedTitle || stored.title == baseline.title || stored.title == currentTitle,
+                  !editedHTML || stored.html == baseline.html || stored.html == capture.current.html
+            else { throw conflicts }
+            let draft = AudioMoveContent(title: editedTitle ? currentTitle : stored.title,
+                                         html: editedHTML ? capture.current.html : stored.html)
+            guard drafts[id] == nil || drafts[id] == draft else { throw conflicts }
+            drafts[id] = draft
+        }
+
+        let sourceContent = drafts[request.noteID] ?? expected[request.noteID]
+        if let editorID = request.editorID {
+            guard let (_, id, generation, baseline, capture) = captures.first(where: { $0.editor.editorID == editorID }),
+                  id == request.noteID, generation == request.generation,
+                  capture.documentRevision == request.selection.documentRevision,
+                  capture.current.html == request.selection.content.html,
+                  let stored = expected[id], let source = drafts[id] ?? expected[id],
+                  source.html == capture.current.html ||
+                    (stored.html == baseline.html && source.html == stored.html && capture.loaded.html == capture.current.html)
+            else { throw changed }
+        } else {
+            guard (drafts[request.noteID] ?? expected[request.noteID])?.html == request.selection.content.html else {
+                throw changed
+            }
+        }
+
+        guard let sourceContent,
+              let split = ReadingHTML.extractingAudio(at: request.selection.index,
+                  matchingPaths: request.selection.paths, in: sourceContent.html) else { throw changed }
+        for (editor, id, _, baseline, capture) in captures {
+            guard let target = drafts[id] ?? expected[id],
+                  let original = ReadingHTML.audioFigures(in: baseline.html),
+                  let loaded = ReadingHTML.audioFigures(in: capture.loaded.html),
+                  original.map(\.html) == loaded.map(\.html),
+                  let raw = ReadingHTML.audioFigures(in: target.html),
+                  let live = ReadingHTML.audioFigures(in: capture.current.html),
+                  raw.map(\.html) == live.map(\.html),
+                  target.html == capture.current.html || (target.html == baseline.html && capture.loaded.html == capture.current.html),
+                  target.title == capture.current.title.trimmingCharacters(in: .whitespacesAndNewlines) ||
+                    (target.title == baseline.title && capture.loaded.title == capture.current.title)
+            else { throw conflicts }
+            try await editor.prepareAudioMove(removing: id == request.noteID ? request.selection.index : nil,
+                                               paths: raw.map(\.path), figure: split.figure)
+        }
+        guard Set(affectedEditors().map(\.editorID)) == Set(editors.map(\.editorID)),
+              captures.allSatisfy({ $0.editor.noteID == $0.noteID &&
+                  $0.editor.loadGeneration == $0.generation && $0.editor.isMounted })
+        else { throw changed }
+        let capturedDrafts = captures.compactMap { capture -> (EditorDraftKey, EditorDraftRevision)? in
+            let key = EditorDraftKey(editorID: capture.editor.editorID, noteID: capture.noteID)
+            guard let revision = editorDrafts[key]?.revision, revision.generation == capture.generation,
+                  revision.documentRevision <= capture.snapshot.documentRevision else { return nil }
+            return (key, revision)
+        }
+        let moved = try database.moveAudio(at: request.selection.index, matchingPaths: request.selection.paths,
+                                           from: request.noteID, to: destination, expected: expected, drafts: drafts)
+        // Consume the captured revisions at the commit boundary, before publishing to WebKit.
+        for (key, revision) in capturedDrafts where editorDrafts[key]?.revision == revision {
+            discardEditorDraft(key)
+        }
+        var editorUpdateFailed = false
+        for (editor, id, generation, _, _) in captures where editor.noteID == id && editor.loadGeneration == generation && editor.isMounted {
+            guard let detail = moved.first(where: { $0.detail.id == id })?.detail else { continue }
+            do {
+                try await editor.finishAudioMove(saved: AudioMoveContent(detail))
+            } catch {
+                editorUpdateFailed = true
+                if editor.noteID == id && editor.loadGeneration == generation && editor.isMounted {
+                    editor.invalidateAfterAudioMove()
+                }
+            }
+        }
+        var refreshed = snapshot
+        for movedNote in moved {
+            let id = movedNote.detail.id
+            if refreshed?.replaceSavedNote(with: movedNote.summary) == false {
+                refreshed?.notes.insert(movedNote.summary, at: 0)
+            }
+            if note?.id == id { note = movedNote.detail }
+        }
+        snapshot = refreshed
+        status = editorUpdateFailed ? "Audio moved. Reopen the note to resume editing." : ""
     }
 
     func createFolder(name: String) {

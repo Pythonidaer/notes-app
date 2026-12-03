@@ -89,3 +89,176 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(store.notesMatchingSearch().map(\.id), [first.id])
     }
 }
+
+extension LibraryStoreTests {
+    func testMoveAudioCapturesBothOpenEditorsAndAppliesTheCommit() async throws {
+        let firstCard = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav"><figcaption>First</figcaption></figure>"#
+        let secondCard = firstCard.replacingOccurrences(of: "First", with: "Second")
+        store.saveNote(id: first.id, title: "Source", bodyHTML: firstCard + secondCard, createdAtSource: "")
+        store.saveNote(id: other.id, title: "Destination", bodyHTML: "<p>Stored destination</p>", createdAtSource: "")
+        XCTAssertTrue(store.selectNote(first.id))
+        let source = try XCTUnwrap(store.openNote)
+        let destination = try XCTUnwrap(store.note(id: other.id))
+        let sourceEditor = MoveEditorFixture(note: source, draft: firstCard + "<p>Pending source edit</p>" + secondCard)
+        let destinationEditor = MoveEditorFixture(note: destination, draft: "<p>Pending destination edit</p>")
+        store.moveEditors.add(sourceEditor)
+        store.moveEditors.add(destinationEditor)
+
+        let request = AudioMoveRequest(noteID: source.id, editorID: sourceEditor.editorID,
+            generation: sourceEditor.loadGeneration,
+            selection: AudioMoveSelection(index: 1, paths: ["tone.wav", "tone.wav"], documentRevision: 1,
+                                          content: sourceEditor.capture.current))
+        try await store.moveAudio(request, to: .existing(destination.id))
+        XCTAssertEqual(store.openNote?.bodyHTML, firstCard + "<p>Pending source edit</p>")
+        XCTAssertEqual(store.note(id: destination.id)?.bodyHTML, "<p>Pending destination edit</p>" + secondCard)
+        XCTAssertEqual(sourceEditor.saved?.html, firstCard + "<p>Pending source edit</p>")
+        XCTAssertEqual(destinationEditor.saved?.html, "<p>Pending destination edit</p>" + secondCard)
+        XCTAssertFalse(sourceEditor.locked)
+        XCTAssertFalse(destinationEditor.locked)
+    }
+
+    func testMoveAudioRejectsAnEditedOccurrenceAndUnlocksTheEditor() async throws {
+        let card = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav"></figure>"#
+        store.saveNote(id: first.id, title: "Source", bodyHTML: card, createdAtSource: "")
+        let source = try XCTUnwrap(store.note(id: first.id))
+        let editor = MoveEditorFixture(note: source, draft: card)
+        store.moveEditors.add(editor)
+        let request = AudioMoveRequest(noteID: source.id, editorID: editor.editorID, generation: editor.loadGeneration,
+            selection: AudioMoveSelection(index: 0, paths: ["tone.wav"], content: AudioMoveContent(source)))
+        do {
+            try await store.moveAudio(request, to: .existing(other.id))
+            XCTFail("An occurrence from before a document change must be reselected.")
+        } catch {
+            XCTAssertFalse(editor.locked)
+            XCTAssertEqual(store.note(id: source.id), source)
+            XCTAssertEqual(store.note(id: other.id), other)
+            XCTAssertNil(editor.saved)
+        }
+    }
+}
+
+@MainActor
+private final class MoveEditorFixture: AudioMoveEditor {
+    let editorID = UUID()
+    let noteID: String
+    let loadGeneration = 1
+    let isMounted = true
+    let moveBaseline: AudioMoveContent?
+    let capture: AudioMoveEditorSnapshot
+    private(set) var locked = false
+    private(set) var saved: AudioMoveContent?
+    var onFinish: (() async throws -> Void)?
+
+    init(note: NoteDetail, draft: String, draftTitle: String? = nil) {
+        noteID = note.id
+        let baseline = AudioMoveContent(note)
+        moveBaseline = baseline
+        capture = AudioMoveEditorSnapshot(loaded: baseline, current: AudioMoveContent(title: draftTitle ?? note.title, html: draft),
+                                          documentRevision: 1)
+    }
+
+    func lockForAudioMove() async throws -> AudioMoveEditorSnapshot {
+        locked = true
+        return capture
+    }
+
+    func prepareAudioMove(removing index: Int?, paths: [String], figure: String) async throws {}
+    func finishAudioMove(saved: AudioMoveContent) async throws {
+        self.saved = saved
+        try await onFinish?()
+    }
+    func invalidateAfterAudioMove() {}
+
+    func unlockAudioMove() {
+        locked = false
+    }
+}
+
+extension LibraryStoreTests {
+    func testMoveAudioIncludesPendingUndoToLoadContentAfterAnAcknowledgedSave() async throws {
+        let card = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav"></figure>"#
+        store.saveNote(id: first.id, title: "Source", bodyHTML: card, createdAtSource: "")
+        store.saveNote(id: other.id, title: "Edited title", bodyHTML: "<p>Edited body</p>", createdAtSource: "")
+        let source = try XCTUnwrap(store.note(id: first.id))
+        let destination = try XCTUnwrap(store.note(id: other.id))
+        let editor = MoveEditorFixture(note: destination, draft: "<p>Original body</p>", draftTitle: "Original title")
+        store.moveEditors.add(editor)
+        let request = AudioMoveRequest(noteID: source.id, editorID: nil, generation: 0,
+            selection: AudioMoveSelection(index: 0, paths: ["tone.wav"], content: AudioMoveContent(source)))
+        try await store.moveAudio(request, to: .existing(destination.id))
+        XCTAssertEqual(store.note(id: destination.id)?.bodyHTML, "<p>Original body</p>" + card)
+        XCTAssertEqual(store.note(id: destination.id)?.title, "Original title")
+    }
+
+    func testMoveAudioPreservesDraftFromEditorOpenedAfterCommit() async throws {
+        let card = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav"></figure>"#
+        store.saveNote(id: first.id, title: "Source", bodyHTML: card, createdAtSource: "")
+        let source = try XCTUnwrap(store.note(id: first.id))
+        let destination = try XCTUnwrap(store.note(id: other.id))
+        let sourceEditor = MoveEditorFixture(note: source, draft: "<p>Source edit</p>" + card)
+        store.moveEditors.add(sourceEditor)
+        store.recordEditorDraft(editorID: sourceEditor.editorID, noteID: source.id, generation: 1, documentRevision: 1,
+                                expected: AudioMoveContent(source), content: sourceEditor.capture.current) { _ in
+            XCTFail("The captured source draft belongs to the move.")
+        }
+        let freshContent = AudioMoveContent(title: "Fresh title", html: "<p>Fresh body</p>" + card)
+        let saved = expectation(description: "Fresh draft reached SQLite")
+        sourceEditor.onFinish = {
+            let committed = try XCTUnwrap(self.store.note(id: destination.id))
+            XCTAssertTrue(committed.bodyHTML.hasSuffix(card))
+            XCTAssertEqual(self.store.note(id: source.id)?.bodyHTML, "<p>Source edit</p>")
+            let freshEditor = MoveEditorFixture(note: committed, draft: freshContent.html, draftTitle: freshContent.title)
+            self.store.moveEditors.add(freshEditor)
+            self.store.recordEditorDraft(editorID: freshEditor.editorID, noteID: destination.id,
+                                         generation: 1, documentRevision: 1, expected: AudioMoveContent(committed),
+                                         content: AudioMoveContent(title: "Earlier title", html: committed.bodyHTML)) { _ in
+                XCTFail("The newer draft superseded this revision.")
+            }
+            self.store.recordEditorDraft(editorID: freshEditor.editorID, noteID: destination.id,
+                                         generation: 1, documentRevision: 2, expected: AudioMoveContent(committed),
+                                         content: freshContent) { content in
+                XCTAssertEqual(content, freshContent)
+                saved.fulfill()
+            }
+            // Let the normal debounce fire while post-commit presentation is suspended.
+            try await Task.sleep(for: .milliseconds(750))
+            XCTAssertEqual(self.store.note(id: destination.id), committed)
+            XCTAssertTrue(freshEditor.isMounted)
+            throw LibraryError.message("Simulated WebKit presentation failure")
+        }
+        let request = AudioMoveRequest(noteID: source.id, editorID: nil, generation: 0,
+            selection: AudioMoveSelection(index: 0, paths: ["tone.wav"], content: sourceEditor.capture.current))
+        try await store.moveAudio(request, to: .existing(destination.id))
+        XCTAssertEqual(store.status, "Audio moved. Reopen the note to resume editing.")
+        await fulfillment(of: [saved], timeout: 3)
+        XCTAssertEqual(store.note(id: destination.id).map(AudioMoveContent.init), freshContent)
+        XCTAssertEqual(store.note(id: source.id)?.bodyHTML, "<p>Source edit</p>")
+        XCTAssertFalse(sourceEditor.locked)
+    }
+
+    func testMoveAudioRetainsClosedEditorDraftAndAbortsIfItCannotBeSaved() async throws {
+        let card = #"<figure class="nn-audio-embed" data-nn-storage-path="tone.wav"></figure>"#
+        store.saveNote(id: first.id, title: "Source", bodyHTML: card, createdAtSource: "")
+        let source = try XCTUnwrap(store.note(id: first.id))
+        let destination = try XCTUnwrap(store.note(id: other.id))
+        let request = AudioMoveRequest(noteID: source.id, editorID: nil, generation: 0,
+            selection: AudioMoveSelection(index: 0, paths: ["tone.wav"], content: AudioMoveContent(source)))
+        store.recordEditorDraft(editorID: UUID(), noteID: destination.id, generation: 1, documentRevision: 1, expected: AudioMoveContent(destination),
+                                content: AudioMoveContent(title: "Pending", html: "<p>Closed draft</p>")) { _ in }
+        try Fixture.write(url, """
+            CREATE TRIGGER reject_closed_draft BEFORE UPDATE ON notes WHEN NEW.title = 'Pending'
+            BEGIN SELECT RAISE(ABORT, 'closed draft failure'); END;
+            """)
+        do {
+            try await store.moveAudio(request, to: .existing(destination.id))
+            XCTFail("Expected the unsaved draft to prevent the move.")
+        } catch {
+            XCTAssertEqual(store.note(id: source.id), source)
+            XCTAssertEqual(store.note(id: destination.id), destination)
+        }
+        try Fixture.write(url, "DROP TRIGGER reject_closed_draft;")
+        try await store.moveAudio(request, to: .existing(destination.id))
+        XCTAssertEqual(store.note(id: destination.id)?.bodyHTML, "<p>Closed draft</p>" + card)
+        XCTAssertEqual(store.note(id: destination.id)?.title, "Pending")
+    }
+}

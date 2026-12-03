@@ -8,6 +8,8 @@ Production uses `~/Library/Application Support/com.pythonidaer.notes/notes.sqlit
 
 Record Audio opens the recorder from the attachment menu or Edit menu. Record, Pause, Resume, and preview paused segments. Done or Close joins the segments into one M4A and attaches it to the originating note. Inline and sidebar controls share a single native player across note windows. Closing the sidebar or switching between waveform and transcript preserves playback. A different attachment replaces the active item. The sidebar also supports rename, export, removal from the note, and inserting transcript text below the clip.
 
+Right-click an inline audio card and choose **Move to**. Choose a folder and an existing note, or choose **New Note** and a folder to create an untitled destination. The move keeps the audio file and its cached transcript together. The source note stays in place, including any transcript text previously inserted into it. Typing Undo and Redo still apply to text edits after the move. The move itself has no Undo.
+
 The current Apple Speech integration runs on-device. It attempts live recognition during recording and starts file recognition when an uncached clip's transcript is opened. A matching sidecar wins on reopen. Reliable recognition of existing audio, background processing, and searching spoken content are future work.
 
 ## Build

@@ -153,15 +153,22 @@ final class EditorBridge: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
-    func setNote(title: String, html: String, dateHeading: String, generation: Int = 0, in webView: WKWebView) async throws {
+    func setNote(title: String, html: String, dateHeading: String, generation: Int, in webView: WKWebView) async throws -> AudioMoveContent {
         try await waitUntilReady(webView)
-        guard let titleLiteral = jsonLiteral(title),
+        try Task.checkCancellation()
+        guard self.webView === webView, let titleLiteral = jsonLiteral(title),
               let htmlLiteral = jsonLiteral(html),
-              let dateLiteral = jsonLiteral(dateHeading)
-        else { return }
-        _ = try await webView.evaluateJavaScript(
-            "window.notesEditor.setNote(\(titleLiteral), \(htmlLiteral), \(dateLiteral), \(generation))"
+              let dateLiteral = jsonLiteral(dateHeading),
+              let figuresLiteral = String(data: try JSONEncoder().encode(ReadingHTML.audioFigures(in: html)), encoding: .utf8)
+        else { throw LibraryError.message("The editor could not encode the note.") }
+        let result = try await webView.evaluateJavaScript(
+            "window.notesEditor.setNote(\(titleLiteral), \(htmlLiteral), \(dateLiteral), \(generation), \(figuresLiteral), true)"
         )
+        guard let result = result as? String else { throw LibraryError.message("The editor could not read the note.") }
+        return try JSONDecoder().decode(AudioMoveContent.self, from: Data(result.utf8))
+    }
+
+    func restoreFind() async {
         if !findQuery.isEmpty {
             _ = await updateFind(query: findQuery)
         }
@@ -188,11 +195,14 @@ final class EditorBridge: ObservableObject {
     }
 
     private func waitUntilReady(_ webView: WKWebView) async throws {
-        if ready { return }
+        try Task.checkCancellation()
+        if ready, self.webView === webView { return }
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline, self.webView === webView {
             if let value = try? await webView.evaluateJavaScript("window.notesEditorReady === true"),
                (value as? Bool) == true || (value as? NSNumber)?.boolValue == true {
+                try Task.checkCancellation()
+                guard self.webView === webView else { break }
                 ready = true
                 return
             }
@@ -203,6 +213,8 @@ final class EditorBridge: ObservableObject {
 }
 
 private struct EditorChange: Decodable {
+    var generation: Int
+    var documentRevision: Int
     var title: String
     var html: String
 }
@@ -210,15 +222,16 @@ private struct EditorChange: Decodable {
 struct NoteEditorWebView: NSViewRepresentable {
     @ObservedObject var bridge: EditorBridge
     var noteID: String
+    var store: LibraryStore
     var title: String
     var html: String
     var dateHeading: String
     var colorScheme: String
     var onReady: () -> Void
     var onFailure: () -> Void
-    var onNoteChange: (String, String) -> Void
     /// The user clicked an audio card in the note.
     var onAudioSelected: (EmbeddedAudioClip) -> Void = { _ in }
+
 
     var dropTarget: AudioImportDropTarget? = nil
 
@@ -237,13 +250,15 @@ struct NoteEditorWebView: NSViewRepresentable {
             dateHeading: dateHeading,
             onReady: onReady,
             onFailure: onFailure,
-            onNoteChange: onNoteChange
+            store: store
         )
     }
 
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.suppressesIncrementalRendering = true
+        store.moveEditors.add(context.coordinator)
+        configuration.userContentController.add(context.coordinator, name: "moveAudioMenu")
         configuration.userContentController.add(context.coordinator, name: "noteChanged")
         configuration.userContentController.add(context.coordinator, name: "audioSelected")
         configuration.userContentController.add(context.coordinator, name: "audioToggle")
@@ -284,10 +299,10 @@ struct NoteEditorWebView: NSViewRepresentable {
         confineScrollingToVertical(webView)
         context.coordinator.onReady = onReady
         context.coordinator.onFailure = onFailure
-        context.coordinator.onNoteChange = onNoteChange
         context.coordinator.onAudioSelected = onAudioSelected
         context.coordinator.dateHeading = dateHeading
         if context.coordinator.noteID != noteID {
+            context.coordinator.flushDraft()
             context.coordinator.noteID = noteID
             context.coordinator.sync = NoteEditorSync()
             context.coordinator.appliedHTML = nil
@@ -304,6 +319,13 @@ struct NoteEditorWebView: NSViewRepresentable {
             context.coordinator.loadNoteIntoEditor(in: webView, announceReady: true)
             return
         }
+        guard !store.isMovingAudio(in: noteID), !context.coordinator.hasEditorLock else { return }
+        if context.coordinator.isLoadingNote {
+            context.coordinator.title = title
+            context.coordinator.html = html
+            context.coordinator.loadNoteIntoEditor(in: webView, announceReady: false)
+            return
+        }
         guard let incoming = context.coordinator.sync.noteToApply(storedTitle: title, storedHTML: html) else {
             return
         }
@@ -314,14 +336,17 @@ struct NoteEditorWebView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
-        for name in ["noteChanged", "audioSelected", "audioToggle", "audioMetadata"] {
+        for name in ["noteChanged", "audioSelected", "audioToggle", "audioMetadata", "moveAudioMenu"] {
             webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
         }
+        coordinator.cancelLoad()
+        coordinator.flushDraft()
         coordinator.playbackObservation = nil
         coordinator.bridge.detach(webView)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, AudioMoveEditor {
         var bridge: EditorBridge
         var noteID: String
         var title: String
@@ -329,8 +354,187 @@ struct NoteEditorWebView: NSViewRepresentable {
         var dateHeading: String
         var onReady: () -> Void
         var onFailure: () -> Void
-        var onNoteChange: (String, String) -> Void
         var onAudioSelected: (EmbeddedAudioClip) -> Void = { _ in }
+        let editorID = UUID()
+        private weak var store: LibraryStore?
+        private var acknowledgedEditorContent: AudioMoveContent?
+        private var rejectEditorChanges = false
+        private var capturedClosingDraft = false
+        private var editorLock: UUID?
+        var hasEditorLock: Bool { editorLock != nil }
+        private var lastDocumentRevision = -1
+        private var loadTask: Task<Void, Never>?
+        private var announceReadyAfterLoad = false
+        private var requestedLoad: (noteID: String, content: AudioMoveContent, dateHeading: String)?
+        var isLoadingNote: Bool { loadTask != nil }
+
+        func cancelLoad() {
+            loadTask?.cancel()
+            loadTask = nil
+            requestedLoad = nil
+        }
+
+        func flushDraft() {
+            guard let store, !store.isMovingAudio(in: noteID) else { return }
+            do { try store.flushEditorDrafts(for: noteID, editorID: editorID) }
+            catch { store.status = error.localizedDescription }
+        }
+        private var loadedContent: AudioMoveContent?
+        private var loadedGeneration: Int?
+        var hostWindow: NSWindow? { bridge.webView?.window }
+
+        var isMounted: Bool {
+            guard let page = bridge.webView as? NotePageWebView else { return false }
+            return page.navigationDelegate === self && page.window != nil && !page.hostWindowClosed
+        }
+
+        var moveBaseline: AudioMoveContent? {
+            loadedGeneration == loadGeneration ? loadedContent : nil
+        }
+
+        func lockForAudioMove() async throws -> AudioMoveEditorSnapshot {
+            guard isMounted, let webView = bridge.webView, moveBaseline != nil, !isLoadingNote else {
+                throw LibraryError.message("An open editor is still loading. Try the move again.")
+            }
+            guard editorLock == nil else {
+                throw LibraryError.message("An open editor is busy. Try again.")
+            }
+            let owner = UUID()
+            let generation = loadGeneration
+            let id = noteID
+            editorLock = owner
+            do {
+                let value = try await webView.evaluateJavaScript(
+                    "window.notesEditor.lockForAudioMove(\(generation), '\(owner.uuidString)')"
+                )
+                guard isMounted, noteID == id, loadGeneration == generation, editorLock == owner,
+                      let json = value as? String else {
+                    throw LibraryError.message("An open editor is busy. Try again.")
+                }
+                let snapshot = try JSONDecoder().decode(AudioMoveEditorSnapshot.self, from: Data(json.utf8))
+                let capture = AudioMoveEditorSnapshot(loaded: acknowledgedEditorContent ?? snapshot.loaded,
+                    current: snapshot.current, documentRevision: snapshot.documentRevision)
+                recordDraft(capture.current, revision: capture.documentRevision)
+                return capture
+            } catch {
+                if editorLock == owner { unlockAudioMove() }
+                throw error
+            }
+        }
+
+        func prepareAudioMove(removing index: Int?, paths: [String], figure: String) async throws {
+            guard let webView = bridge.webView, let owner = editorLock,
+                  let paths = json(paths), let figure = json(figure),
+                  let index = json(index),
+                  try await webView.evaluateJavaScript("window.notesEditor.prepareAudioMove(\(loadGeneration), '\(owner.uuidString)', \(index), \(paths), \(figure))") as? Bool == true
+            else { throw LibraryError.message("The editor could not map the audio move. Reopen the note and try again.") }
+        }
+
+        func finishAudioMove(saved: AudioMoveContent) async throws {
+            guard let webView = bridge.webView, let owner = editorLock else {
+                throw LibraryError.message("The editor closed.")
+            }
+            let previous = loadGeneration
+            let id = noteID
+            let next = previous + 1
+            guard let value = try await webView.evaluateJavaScript("window.notesEditor.finishAudioMove(\(previous), \(next), '\(owner.uuidString)')") as? String,
+                  let content = try? JSONDecoder().decode(AudioMoveContent.self, from: Data(value.utf8))
+            else { throw LibraryError.message("The editor could not display the audio move.") }
+            guard isMounted, noteID == id, loadGeneration == previous, editorLock == owner else { return }
+            loadGeneration = next
+            loadedGeneration = next
+            loadedContent = saved
+            acknowledgedEditorContent = content
+            appliedHTML = saved.html
+            sync.didLoad(title: saved.title, html: saved.html)
+        }
+
+        func invalidateAfterAudioMove() {
+            rejectEditorChanges = true
+        }
+
+        func unlockAudioMove() {
+            guard let owner = editorLock else { return }
+            editorLock = nil
+            guard !rejectEditorChanges else { return }
+            bridge.webView?.evaluateJavaScript(
+                "window.notesEditor?.unlockAudioMove('\(owner.uuidString)')", completionHandler: nil
+            )
+        }
+
+        private struct MoveMenuMessage: Decodable {
+            let generation: Int
+            let selection: AudioMoveSelection
+        }
+
+        private func showMoveAudioMenu(_ message: WKScriptMessage) {
+            guard let body = message.body as? String,
+                  let menuMessage = try? JSONDecoder().decode(MoveMenuMessage.self, from: Data(body.utf8)),
+                  menuMessage.generation == loadGeneration, moveBaseline != nil,
+                  let webView = message.webView, let window = webView.window else { return }
+            let request = AudioMoveRequest(noteID: noteID, editorID: editorID,
+                                           generation: loadGeneration, selection: menuMessage.selection)
+            guard let store else { return }
+            let menu = NSMenu()
+            let move = NSMenuItem(title: "Move to", action: nil, keyEquivalent: "")
+            move.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            let destinations = NSMenu()
+            destinations.autoenablesItems = false
+            let newNoteFolders = NSMenu()
+            newNoteFolders.autoenablesItems = false
+            for (folderID, name, depth) in audioMoveFolderEntries(store.folders) {
+                let folder = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                folder.indentationLevel = depth
+                let notes = NSMenu()
+                notes.autoenablesItems = false
+                let candidates = audioMoveNoteEntries(store.notes, folderID: folderID, excluding: request.noteID)
+                for note in candidates {
+                    notes.addItem(destinationItem(note.label, request: request, destination: .existing(note.id)))
+                }
+                if candidates.isEmpty {
+                    let empty = NSMenuItem(title: "No other notes", action: nil, keyEquivalent: "")
+                    empty.isEnabled = false
+                    notes.addItem(empty)
+                }
+                folder.submenu = notes
+                destinations.addItem(folder)
+                let newDestination = destinationItem(name, request: request, destination: .newNote(title: "", folderID: folderID))
+                newDestination.indentationLevel = depth
+                newNoteFolders.addItem(newDestination)
+            }
+            destinations.addItem(.separator())
+            let newNote = NSMenuItem(title: "New Note", action: nil, keyEquivalent: "")
+            newNote.submenu = newNoteFolders
+            destinations.addItem(newNote)
+            move.submenu = destinations
+            menu.addItem(move)
+            let point = webView.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+            menu.popUp(positioning: nil, at: point, in: webView)
+        }
+
+        private func destinationItem(_ title: String, request: AudioMoveRequest, destination: AudioMoveDestination) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: #selector(moveAudio(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = (request, destination)
+            return item
+        }
+
+        @objc private func moveAudio(_ sender: NSMenuItem) {
+            guard let (request, destination) = sender.representedObject as? (AudioMoveRequest, AudioMoveDestination),
+                  request.noteID == noteID, request.generation == loadGeneration, let store else { return }
+            Task {
+                do {
+                    try await store.moveAudio(request, to: destination)
+                } catch {
+                    guard let window = bridge.webView?.window else { return }
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn’t Move Audio"
+                    alert.informativeText = error.localizedDescription
+                    alert.beginSheetModal(for: window, completionHandler: nil)
+                }
+            }
+        }
+
         var pageReady = false
         var appliedHTML: String?
         var sync = NoteEditorSync()
@@ -370,7 +574,7 @@ struct NoteEditorWebView: NSViewRepresentable {
             dateHeading: String,
             onReady: @escaping () -> Void,
             onFailure: @escaping () -> Void,
-            onNoteChange: @escaping (String, String) -> Void
+            store: LibraryStore
         ) {
             self.bridge = bridge
             self.noteID = noteID
@@ -379,10 +583,13 @@ struct NoteEditorWebView: NSViewRepresentable {
             self.dateHeading = dateHeading
             self.onReady = onReady
             self.onFailure = onFailure
-            self.onNoteChange = onNoteChange
+            self.store = store
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard bridge.webView === webView else { return }
+            cancelLoad()
+            bridge.attach(webView)
             pageReady = true
             lastPlaybackSnapshot = nil
             playbackObservation = playback.$state
@@ -418,6 +625,7 @@ struct NoteEditorWebView: NSViewRepresentable {
             Logger(subsystem: Bundle.main.bundleIdentifier ?? "Notes", category: "Editor")
                 .error("Switching to the native reader. \(reason, privacy: .public)")
             pageReady = false
+            cancelLoad()
             loadGeneration += 1
             playbackObservation = nil
             bridge.detach(webView)
@@ -447,6 +655,10 @@ struct NoteEditorWebView: NSViewRepresentable {
             didReceive message: WKScriptMessage
         ) {
             guard message.frameInfo.isMainFrame, message.webView === bridge.webView else { return }
+            if message.name == "moveAudioMenu" {
+                showMoveAudioMenu(message)
+                return
+            }
             if ["audioSelected", "audioToggle", "audioMetadata"].contains(message.name) {
                 guard let body = message.body as? String,
                       let data = body.data(using: .utf8),
@@ -468,14 +680,55 @@ struct NoteEditorWebView: NSViewRepresentable {
                 }
                 return
             }
-            guard appliedHTML != nil,
+            guard appliedHTML != nil, !rejectEditorChanges, !capturedClosingDraft,
                   message.name == "noteChanged",
                   let body = message.body as? String,
                   let data = body.data(using: .utf8),
-                  let change = try? JSONDecoder().decode(EditorChange.self, from: data)
+                  let change = try? JSONDecoder().decode(EditorChange.self, from: data),
+                  change.generation == loadGeneration
             else { return }
-            sync.didEdit(title: change.title, html: change.html)
-            onNoteChange(change.title, change.html)
+            recordDraft(AudioMoveContent(title: change.title, html: change.html), revision: change.documentRevision)
+        }
+
+        func captureDraftBeforeClosing() async throws {
+            if rejectEditorChanges { return } // This editor's captured content was already committed.
+            let id = noteID
+            await loadTask?.value
+            guard let store, noteID == id, !store.isMovingAudio(in: id) else {
+                throw LibraryError.message("The editor is busy. Try closing the note again.")
+            }
+            let generation = loadGeneration
+            _ = try await lockForAudioMove()
+            do {
+                guard noteID == id, loadGeneration == generation else {
+                    throw LibraryError.message("The note changed while its window was closing.")
+                }
+                try store.flushEditorDrafts(for: id, editorID: editorID)
+                capturedClosingDraft = true
+            } catch {
+                unlockAudioMove()
+                throw error
+            }
+        }
+
+        private func recordDraft(_ editorContent: AudioMoveContent, revision: Int) {
+            guard let expected = moveBaseline, let baseline = acknowledgedEditorContent,
+                  revision > lastDocumentRevision else { return }
+            lastDocumentRevision = revision
+            let content = AudioMoveContent(
+                title: editorContent.title == baseline.title ? expected.title :
+                    editorContent.title.trimmingCharacters(in: .whitespacesAndNewlines),
+                html: editorContent.html == baseline.html ? expected.html : editorContent.html
+            )
+            let generation = loadGeneration
+            sync.didEdit(title: content.title, html: content.html)
+            store?.recordEditorDraft(editorID: editorID, noteID: noteID, generation: generation,
+                                     documentRevision: revision, expected: expected, content: content) { [weak self] saved in
+                guard let self, loadGeneration == generation, lastDocumentRevision == revision else { return }
+                loadedContent = saved
+                acknowledgedEditorContent = editorContent
+                sync.didLoad(title: saved.title, html: saved.html)
+            }
         }
 
         private func audioURL(for storagePath: String) -> URL? {
@@ -525,25 +778,53 @@ struct NoteEditorWebView: NSViewRepresentable {
         }
 
         func loadNoteIntoEditor(in webView: WKWebView, announceReady: Bool) {
+            announceReadyAfterLoad = announceReadyAfterLoad || announceReady
+            let noteID = noteID
+            let content = AudioMoveContent(title: title, html: html)
+            let dateHeading = dateHeading
+            if let requestedLoad, requestedLoad.noteID == noteID,
+               requestedLoad.content == content, requestedLoad.dateHeading == dateHeading { return }
+            cancelLoad()
+            requestedLoad = (noteID, content, dateHeading)
             loadGeneration += 1
             let generation = loadGeneration
-            let noteID = noteID
-            let title = title
-            let html = html
-            let dateHeading = dateHeading
-            Task { @MainActor in
+            editorLock = nil
+            loadTask = Task { @MainActor [weak self, weak webView] in
+                guard let self, let webView else { return }
+                @MainActor func isCurrent() -> Bool {
+                    !Task.isCancelled && self.noteID == noteID &&
+                        self.loadGeneration == generation && self.bridge.webView === webView
+                }
                 do {
-                    try await bridge.setNote(title: title, html: html, dateHeading: dateHeading, generation: generation, in: webView)
-                    guard self.noteID == noteID, self.loadGeneration == generation else { return }
+                    let editorContent = try await bridge.setNote(title: content.title, html: content.html,
+                        dateHeading: dateHeading, generation: generation, in: webView)
+                    guard isCurrent() else { return }
                     let first = appliedHTML == nil
-                    appliedHTML = html
-                    sync.didLoad(title: title, html: html)
+                    appliedHTML = content.html
+                    loadedContent = content
+                    acknowledgedEditorContent = editorContent
+                    lastDocumentRevision = -1
+                    rejectEditorChanges = false
+                    capturedClosingDraft = false
+                    loadedGeneration = generation
+                    sync.didLoad(title: content.title, html: content.html)
+                    guard try await webView.evaluateJavaScript(
+                        "window.notesEditor.acknowledgeLoad(\(generation))"
+                    ) as? Bool == true else {
+                        throw LibraryError.message("The editor could not activate the note.")
+                    }
+                    guard isCurrent() else { return }
+                    loadTask = nil
+                    requestedLoad = nil
                     sendPlayback(playback.state, to: webView, force: true)
-                    if announceReady || first {
+                    if announceReadyAfterLoad || first {
+                        announceReadyAfterLoad = false
                         onReady()
                     }
+                    guard isCurrent() else { return }
+                    await bridge.restoreFind()
                 } catch {
-                    guard self.noteID == noteID, self.loadGeneration == generation else { return }
+                    guard isCurrent() else { return }
                     sync.didFailToLoad()
                     failEditor(in: webView, reason: "Bundled editor did not initialize")
                 }
@@ -554,7 +835,18 @@ struct NoteEditorWebView: NSViewRepresentable {
 
 /// The page's own find stays out. Command-F opens the note find bar.
 final class NotePageWebView: WKWebView {
+    private var closeObservation: AnyCancellable?
+    private(set) var hostWindowClosed = false
     let fileDrop = AudioImportDropSession()
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        closeObservation = nil
+        guard let window else { return }
+        hostWindowClosed = false
+        closeObservation = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in self?.hostWindowClosed = true }
+    }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard AudioImportDropTarget.containsFiles(sender) else { return super.draggingEntered(sender) }

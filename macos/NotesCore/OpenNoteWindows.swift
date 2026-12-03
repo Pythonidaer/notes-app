@@ -134,3 +134,38 @@ struct NoteEditorSync: Equatable {
         return posted != applied
     }
 }
+
+struct AudioMoveSelection: Decodable {
+    let index: Int
+    let paths: [String]
+    var documentRevision: Int = 0
+    let content: AudioMoveContent
+}
+
+struct AudioMoveRequest: Identifiable {
+    let id = UUID()
+    let noteID: String
+    let editorID: UUID?
+    let generation: Int
+    let selection: AudioMoveSelection
+}
+
+struct AudioMoveEditorSnapshot: Decodable {
+    let loaded: AudioMoveContent
+    let current: AudioMoveContent
+    let documentRevision: Int
+}
+
+@MainActor
+protocol AudioMoveEditor: AnyObject {
+    var editorID: UUID { get }
+    var isMounted: Bool { get }
+    var noteID: String { get }
+    var loadGeneration: Int { get }
+    var moveBaseline: AudioMoveContent? { get }
+    func lockForAudioMove() async throws -> AudioMoveEditorSnapshot
+    func prepareAudioMove(removing index: Int?, paths: [String], figure: String) async throws
+    func finishAudioMove(saved: AudioMoveContent) async throws
+    func invalidateAfterAudioMove()
+    func unlockAudioMove()
+}

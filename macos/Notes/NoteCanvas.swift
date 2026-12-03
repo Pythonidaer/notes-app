@@ -30,7 +30,6 @@ struct NoteCanvas: View {
     var colorSchemeName: String
     /// Moves the caret to the title when the editor first appears. Used for a new note.
     var focusWhenReady: Bool
-    var onSave: (_ id: String, _ title: String, _ bodyHTML: String, _ createdAtSource: String) -> Void
     /// Adds HTML to the end of a stored note. A recording uses it when its note is no longer in this editor.
     var onAppendToNote: (_ html: String, _ noteID: String) -> Void = { _, _ in }
     var onEditStoredAudio: (ReadingHTML.AudioEdit, String, String) -> Bool = { _, _, _ in false }
@@ -39,7 +38,6 @@ struct NoteCanvas: View {
     /// Stays true after the first paint so a note click does not swap in the reading page.
     @State private var editorReady = false
     @State private var editorFailed = false
-    @State private var autosave = NoteAutosave()
     @State private var findBarShown = false
     @State private var findQuery = ""
     @State private var replaceQuery = ""
@@ -84,11 +82,6 @@ struct NoteCanvas: View {
             }
             chooseAudio(for: note.id, in: hostWindow)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .flushAudioImportEdits)) { notification in
-            if let noteID = notification.object as? String {
-                autosave.flush(forNoteID: noteID)
-            }
-        }
         .onDisappear { importTask?.cancel() }
         .sheet(item: $importReport) { AudioImportResults(report: $0) }
     }
@@ -128,7 +121,7 @@ struct NoteCanvas: View {
                 let storage = try LibraryStorage.current()
                 let result = try await AudioImport.run(sources: urls, into: noteID, managedAudio: storage.managedAudio) {
                     html, destinationID in
-                    NotificationCenter.default.post(name: .flushAudioImportEdits, object: destinationID)
+                    try store.flushEditorDrafts(for: destinationID)
                     try store.appendImportedAudio(html, toNoteWithID: destinationID)
                 }
                 importReport = AudioImportReport(result: result, error: result.saveError)
@@ -182,8 +175,7 @@ struct NoteCanvas: View {
         }
         .onDisappear { recorder.releasePreview() }
         .cancelSavedFileTranscription(onClosing: hostWindow) { recorder.cancelSavedFileWork() }
-        .onChange(of: note?.id) { previousID, id in
-            if let previousID { autosave.flush(forNoteID: previousID) }
+        .onChange(of: note?.id) { _, id in
             importDropHighlighted = false
             recorder.noteDidChange(to: id)
             if id == nil {
@@ -251,9 +243,9 @@ struct NoteCanvas: View {
             if let note {
                 ZStack {
                     if editorFailed {
-                        let reader = NativeNoteReader(note: note) { clip in
+                        let reader = NativeNoteReader(note: note, store: store, onAudioSelected: { clip in
                             recorder.presentClip(clip, inNoteID: note.id)
-                        }
+                        })
                         AudioImportReaderDropView(target: audioDropTarget(for: note.id), content: reader)
                     } else {
                         if !editorReady {
@@ -275,6 +267,7 @@ struct NoteCanvas: View {
                         NoteEditorWebView(
                             bridge: editor,
                             noteID: note.id,
+                            store: store,
                             title: note.title,
                             html: note.bodyHTML,
                             dateHeading: NoteCalendar.heading(note.createdAtSource),
@@ -288,16 +281,6 @@ struct NoteCanvas: View {
                                 editorReady = false
                                 editorFailed = true
                                 closeFindBar()
-                            },
-                            onNoteChange: { title, html in
-                                guard let note = self.note else { return }
-                                autosave.editorChanged(
-                                    title: title,
-                                    html: html,
-                                    note: note
-                                ) { id, title, bodyHTML, createdAtSource in
-                                    onSave(id, title, bodyHTML, createdAtSource)
-                                }
                             },
                             onAudioSelected: { clip in
                                 guard let id = self.note?.id else { return }
@@ -668,7 +651,10 @@ private final class HostWindowView: NSView {
 private struct NativeNoteReader: View {
     let note: NoteDetail
     var showsStatus = true
+    var store: LibraryStore? = nil
     var onAudioSelected: (EmbeddedAudioClip) -> Void
+
+    @State private var moveError: String?
 
     var body: some View {
         ScrollView {
@@ -685,18 +671,70 @@ private struct NativeNoteReader: View {
                 Text(OpenNoteWindows.title(for: note.title))
                     .font(.system(size: NoteTypography.editorTitleSize, weight: .bold))
                     .textSelection(.enabled)
-                ForEach(Array(ReadingHTML.readingBlocks(in: note.bodyHTML).enumerated()), id: \.offset) { _, block in
+                let blocks = ReadingHTML.readingBlocks(in: note.bodyHTML)
+                let figures = ReadingHTML.audioFigures(in: note.bodyHTML)
+                let positions = blocks.indices.filter { index in
+                    if case .audio = blocks[index] { return true }
+                    return false
+                }
+                ForEach(Array(blocks.enumerated()), id: \.offset) { offset, block in
                     switch block {
                     case .text(let text):
                         Text(text).textSelection(.enabled)
                     case .audio(let storagePath, let fileName, let uploadedAt):
                         let clip = EmbeddedAudioClip(storagePath: storagePath, fileName: fileName, uploadedAt: uploadedAt)
                         NativeAudioCard(clip: clip) { onAudioSelected(clip) }
+                            .contextMenu {
+                                if let store, let figures, figures.count == positions.count,
+                                   let index = positions.firstIndex(of: offset), figures[index].readerPath == storagePath {
+                                    moveMenu(store: store, request: AudioMoveRequest(
+                                        noteID: note.id, editorID: nil, generation: 0,
+                                        selection: AudioMoveSelection(index: index, paths: figures.map(\.path), content: AudioMoveContent(note))
+                                    ))
+                                }
+                            }
                     }
                 }
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .alert("Couldn’t Move Audio", isPresented: Binding(
+            get: { moveError != nil }, set: { if !$0 { moveError = nil } }
+        )) {
+            Button("OK") { moveError = nil }
+        } message: {
+            Text(moveError ?? "")
+        }
+    }
+
+    private func moveMenu(store: LibraryStore, request: AudioMoveRequest) -> some View {
+        let folders = audioMoveFolderEntries(store.folders)
+        return Menu("Move to", systemImage: "folder") {
+            ForEach(folders, id: \.id) { folder in
+                Menu(String(repeating: "  ", count: folder.depth) + folder.name) {
+                    let notes = audioMoveNoteEntries(store.notes, folderID: folder.id, excluding: request.noteID)
+                    if notes.isEmpty { Button("No other notes") {}.disabled(true) }
+                    ForEach(notes, id: \.id) { note in
+                        Button(note.label) { move(request, to: .existing(note.id), store: store) }
+                    }
+                }
+            }
+            Divider()
+            Menu("New Note") {
+                ForEach(folders, id: \.id) { folder in
+                    Button(String(repeating: "  ", count: folder.depth) + folder.name) {
+                        move(request, to: .newNote(title: "", folderID: folder.id), store: store)
+                    }
+                }
+            }
+        }
+    }
+
+    private func move(_ request: AudioMoveRequest, to destination: AudioMoveDestination, store: LibraryStore) {
+        Task {
+            do { try await store.moveAudio(request, to: destination) }
+            catch { moveError = error.localizedDescription }
         }
     }
 }
