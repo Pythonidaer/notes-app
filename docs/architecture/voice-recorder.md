@@ -11,6 +11,8 @@ Phase 1 playback and recording are implemented and accepted on `feature/voice-re
 - TipTap `noteAudio` preserves its saved figure and path. Play/Pause posts a native toggle. Clicking the card opens the sidebar. The editor gets file identity before duration is loaded and receives whole-second progress while the native waveform keeps finer updates. Stable label nodes and the same hit area support rapid inline clicks.
 - Transcription is on-device only (`requiresOnDeviceRecognition`), and fails with an explanation when no on-device model exists. `LiveTranscriber` transcribes while recording, as Notes does, and the transcript is saved with the recording. A clip without a transcript starts transcribing when its transcript is shown. Transcripts are sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`.
 
+- Modern saved-file recognition retains optional timed text spans in new sidecars. In dark mode, the sidebar dims transcript text to gray and shows the current word in white when one complete word has unambiguous timing. Passage-only transcripts remain gray. Per-passage timestamp labels are hidden, and clicking a passage still seeks to its start. Existing caches are read as saved and gain no word timing automatically.
+
 Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
 
 ## Development fixture
@@ -77,6 +79,10 @@ Split UI: waveform, keyboard-accessible range controls, add split point, preview
 Phase 2 evaluates `SpeechAnalyzer` and `SpeechTranscriber` on supported systems while retaining an on-device legacy path. Investigate decoded format, locale and assets, result finalization, cancellation, and error classification using disposable fixtures. Reserve an empty-transcript message for verified empty results and distinguish recognition failures. Keep timestamped sidecars compatible. Phase 3 owns automatic background jobs, duplicate-work prevention, and searchable transcript indexing. See the [handoff](../SESSION_HANDOFF.md) for the backup gate and first real-world test.
 
 Keep verbatim timestamped text separate from formatting. Start with punctuation/paragraph cleanup, offer a preview/diff, and require Apply before replacing note text. Preserve jokes, profanity, timing markers, and original wording; generative cleanup may change meaning. Capture note revision when the job starts; if it changes, offer insertion or a new revision rather than overwriting it. An LLM formatter is optional and independent of laugh detection. Silence/music can produce transcription hallucinations; review remains necessary.
+
+## Future transcript corrections
+
+Store a correction overlay separately from the original recognized text and timing. Bind it to the clip and the exact recognition revision so edits cannot silently attach to replacement text. Keep timing for unambiguous same-word replacements and punctuation edits. Insertions and ambiguous mappings stay untimed, and deletions leave gaps. Passage-only caches still support passage seeking after edits. Copy Transcript and new manual Add Transcript to Note insertions would use the corrected text. Each insertion is a snapshot and later corrections leave previously inserted note text intact.
 
 ## Acceptance checks
 

@@ -336,6 +336,8 @@ private struct AudioWaveformView: View {
 /// The live transcript while recording, or a clip's saved transcript.
 private struct TranscriptPane: View {
     @ObservedObject var recorder: VoiceRecorderCoordinator
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var wordTiming: TranscriptWordTiming?
 
     var body: some View {
         Group {
@@ -407,6 +409,8 @@ private struct TranscriptPane: View {
 
     private var transcriptList: some View {
         ScrollViewReader { proxy in
+            let activeWord = recorder.isPlaying && colorScheme == .dark
+                ? wordTiming?.word(at: recorder.playbackTime) : nil
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if recorder.isNewRecording {
@@ -416,11 +420,19 @@ private struct TranscriptPane: View {
                         }
                     } else if let transcript = recorder.transcript {
                         ForEach(transcript.sidebarRows) { row in
-                            transcriptRow(row.segment)
+                            transcriptRow(
+                                row.segment,
+                                highlightedWord: activeWord?.passageIndex == row.id ? activeWord?.range : nil
+                            )
                         }
                     }
                 }
                 .padding(.vertical, 4)
+            }
+            .onChange(of: recorder.transcript, initial: true) { _, transcript in
+                wordTiming = transcript.map {
+                    TranscriptWordTiming(segments: $0.segments, locale: Locale(identifier: $0.localeIdentifier))
+                }
             }
             .onChange(of: recorder.liveSegments.count) { _, _ in
                 guard recorder.phase == .recording, let last = recorder.liveSegments.last else { return }
@@ -429,17 +441,16 @@ private struct TranscriptPane: View {
         }
     }
 
-    private func transcriptRow(_ segment: TranscriptSegment) -> some View {
+    private func transcriptRow(
+        _ segment: TranscriptSegment,
+        highlightedWord: NSRange? = nil
+    ) -> some View {
         Button {
             recorder.seek(to: segment.start)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(AudioTimeFormat.short(segment.start))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Text(segment.text)
+                passageText(segment, highlightedWord: highlightedWord)
                     .font(.system(size: 13))
-                    .foregroundStyle(isCurrent(segment) ? Color.accentColor : .primary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -449,11 +460,20 @@ private struct TranscriptPane: View {
         .buttonStyle(.plain)
     }
 
-    private func isCurrent(_ segment: TranscriptSegment) -> Bool {
-        recorder.isPlaying
-            && recorder.playbackTime >= segment.start
-            && recorder.playbackTime < segment.start + max(segment.duration, 0.5)
+    private func passageText(_ segment: TranscriptSegment, highlightedWord: NSRange?) -> Text {
+        let text = segment.text
+        if let highlightedWord, let range = Range(highlightedWord, in: text) {
+            var styled = AttributedString(text)
+            styled.foregroundColor = .secondary
+            if let start = AttributedString.Index(range.lowerBound, within: styled),
+               let end = AttributedString.Index(range.upperBound, within: styled) {
+                styled[start..<end].foregroundColor = .white
+            }
+            return Text(styled)
+        }
+        return Text(text).foregroundColor(.secondary)
     }
+
 }
 
 /// Record (red circle), Pause (wide pill with red bars), and Resume (red pill), as in Notes.

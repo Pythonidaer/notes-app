@@ -5,6 +5,66 @@ import SwiftUI
 import XCTest
 
 final class SavedFileTranscriptionTests: XCTestCase {
+    func testTimedWordsRequireCompleteUnambiguousIntervals() throws {
+        let text = "  👋 Don’t, cafe\u{301}! two words split.  "
+        func span(_ substring: String, start: Double, duration: Double) -> TranscriptTimedSpan {
+            let range = (text as NSString).range(of: substring)
+            return TranscriptTimedSpan(textOffset: range.location, textLength: range.length,
+                                       start: start, duration: duration)
+        }
+        let result = FinalizedSpeechPassages.Passage(
+            start: 0, duration: 7, text: text, isFinal: true,
+            timedSpans: [
+                span("  👋 ", start: 0, duration: 0.1),
+                span("Don’t,", start: 0.2, duration: 0.08),
+                span("cafe\u{301}!", start: 1, duration: 1),
+                span("two words", start: 1.5, duration: 2),
+                span("spl", start: 4, duration: 1),
+                span("it.  ", start: 5, duration: 1)
+            ]
+        )
+        let passage = try XCTUnwrap(result.segment())
+        XCTAssertEqual(passage.text, "👋 Don’t, cafe\u{301}! two words split.")
+        XCTAssertEqual(passage.timedSpans?.first?.textOffset, 0)
+        XCTAssertNil(TranscriptTimedSpan(textOffset: 1, textLength: 1, start: 0, duration: 1)
+            .textRange(in: passage.text))
+        let timing = TranscriptWordTiming(segments: [passage], locale: Locale(identifier: "en_US"))
+        func word(at time: TimeInterval) -> String? {
+            timing.word(at: time).map { (passage.text as NSString).substring(with: $0.range) }
+        }
+        XCTAssertNil(word(at: 0.19))
+        XCTAssertEqual(word(at: 0.21), "Don’t")
+        XCTAssertNil(word(at: 0.29))
+        XCTAssertEqual(word(at: 1.1), "cafe\u{301}")
+        XCTAssertNil(word(at: 1.6))
+        XCTAssertNil(word(at: 2.2))
+        XCTAssertNil(word(at: 4.2))
+        XCTAssertNil(word(at: 5.2))
+        XCTAssertNil(word(at: 7))
+    }
+
+    func testOptionalTimingPreservesPassageAndRoundTrips() throws {
+        let oldJSON = Data(#"{"start":0,"duration":2,"text":"Hello!"}"#.utf8)
+        let malformedJSON = Data(#"{"start":0,"duration":2,"text":"Hello!","timedSpans":"broken"}"#.utf8)
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(TranscriptSegment.self, from: oldJSON)
+        XCTAssertEqual(try decoder.decode(TranscriptSegment.self, from: malformedJSON), old)
+        XCTAssertTrue(old.isUsable)
+        XCTAssertNil(TranscriptWordTiming(segments: [old], locale: .current).word(at: 1))
+
+        var new = old
+        new.timedSpans = [
+            .init(textOffset: 0, textLength: 6, start: 0.5, duration: 0.25),
+            .init(textOffset: Int.max, textLength: 2, start: 0.5, duration: 1),
+            .init(textOffset: 0, textLength: 5, start: 0.25, duration: 3)
+        ]
+        let reopened = try decoder.decode(TranscriptSegment.self, from: JSONEncoder().encode(new))
+        XCTAssertEqual(reopened, new)
+        let timing = TranscriptWordTiming(segments: [reopened], locale: Locale(identifier: "en_US"))
+        XCTAssertEqual(timing.word(at: 0.5)?.range, NSRange(location: 0, length: 5))
+        XCTAssertNil(timing.word(at: 0.75))
+    }
+
     func testSharedPolicySelectsModernWithResolvedLocale() async throws {
         let resolvedLocale = Locale(identifier: "en_US")
         let engine = try await FileTranscriptionEngine.selected(

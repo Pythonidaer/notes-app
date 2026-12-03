@@ -49,8 +49,22 @@ enum ModernFileTranscriber {
         let segments = try await FinalizedSpeechPassages.collect(
             from: transcriber.results,
             passage: { result in
-                .init(start: result.range.start.seconds, duration: result.range.duration.seconds,
-                      text: String(result.text.characters), isFinal: result.isFinal)
+                var passage = FinalizedSpeechPassages.Passage(
+                    start: result.range.start.seconds, duration: result.range.duration.seconds,
+                    text: String(result.text.characters), isFinal: result.isFinal
+                )
+                if result.isFinal {
+                    var offset = 0
+                    passage.timedSpans = result.text.runs.compactMap { run in
+                        let length = String(result.text[run.range].characters).utf16.count
+                        defer { offset += length }
+                        guard let time = run.audioTimeRange, time.start.seconds.isFinite,
+                              time.duration.seconds.isFinite, time.duration.seconds > 0 else { return nil }
+                        return TranscriptTimedSpan(textOffset: offset, textLength: length,
+                                                   start: time.start.seconds, duration: time.duration.seconds)
+                    }
+                }
+                return passage
             },
             analyzeAndFinish: {
                 guard let end = try await analyzer.analyzeSequence(sequence) else {

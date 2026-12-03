@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import NaturalLanguage
 
 /// A recognized word with its place on the clip's timeline.
 struct TranscriptWord: Equatable {
@@ -8,17 +9,115 @@ struct TranscriptWord: Equatable {
     var duration: TimeInterval
 }
 
+/// Clip-relative timing attached to a range in the exact stored passage text.
+struct TranscriptTimedSpan: Codable, Equatable, Sendable {
+    /// Zero-based UTF-16 code-unit offset and length. Both ends must be character boundaries.
+    var textOffset: Int
+    var textLength: Int
+    var start: TimeInterval
+    var duration: TimeInterval
+
+    func textRange(in text: String) -> Range<String.Index>? {
+        guard textOffset >= 0, textLength > 0, textOffset <= text.utf16.count,
+              textLength <= text.utf16.count - textOffset else { return nil }
+        let offsets = NSRange(location: textOffset, length: textLength)
+        guard let range = Range(offsets, in: text), NSRange(range, in: text) == offsets,
+              text.indices.contains(range.lowerBound),
+              range.upperBound == text.endIndex || text.indices.contains(range.upperBound) else { return nil }
+        return range
+    }
+
+    func contains(_ time: TimeInterval) -> Bool {
+        time >= start && time < start + duration
+    }
+}
+
 /// A timestamped run of verbatim text, usually one sentence.
 struct TranscriptSegment: Codable, Equatable, Identifiable, Sendable {
     var start: TimeInterval
     var duration: TimeInterval
     var text: String
 
+    var timedSpans: [TranscriptTimedSpan]? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case start, duration, text, timedSpans
+    }
+
+    init(start: TimeInterval, duration: TimeInterval, text: String, timedSpans: [TranscriptTimedSpan]? = nil) {
+        self.start = start
+        self.duration = duration
+        self.text = text
+        self.timedSpans = timedSpans
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        start = try values.decode(TimeInterval.self, forKey: .start)
+        duration = try values.decode(TimeInterval.self, forKey: .duration)
+        text = try values.decode(String.self, forKey: .text)
+        timedSpans = try? values.decodeIfPresent([TranscriptTimedSpan].self, forKey: .timedSpans)
+    }
+
     var id: TimeInterval { start }
 
     var isUsable: Bool {
         start.isFinite && duration.isFinite && start >= 0 && duration >= 0
             && (start + duration).isFinite && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// Resolves only complete, unambiguous words from supplied timing.
+struct TranscriptWordTiming {
+    struct Word: Equatable {
+        let passageIndex: Int
+        let range: NSRange
+    }
+
+    private struct Entry {
+        let span: TranscriptTimedSpan
+        let word: Word?
+    }
+
+    private let entries: [Entry]
+
+    init(segments: [TranscriptSegment], locale: Locale) {
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.setLanguage(NLLanguage(rawValue: locale.language.languageCode?.identifier ?? "und"))
+
+        entries = segments.enumerated().flatMap { index, segment -> [Entry] in
+            guard let spans = segment.timedSpans else { return [] }
+            let text = segment.text
+            tokenizer.string = text
+            let words = tokenizer.tokens(for: text.startIndex..<text.endIndex)
+            let padding = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+            return spans.compactMap { span in
+                guard span.start.isFinite, span.duration.isFinite, span.duration > 0,
+                      span.start >= segment.start, span.start + span.duration <= segment.start + segment.duration,
+                      let range = span.textRange(in: text) else { return nil }
+                let overlapping = words.filter { $0.overlaps(range) }
+                let word: Word?
+                if overlapping.count == 1, let token = overlapping.first,
+                   range.lowerBound <= token.lowerBound, token.upperBound <= range.upperBound,
+                   text[range.lowerBound..<token.lowerBound].unicodeScalars.allSatisfy(padding.contains),
+                   text[token.upperBound..<range.upperBound].unicodeScalars.allSatisfy(padding.contains) {
+                    word = Word(passageIndex: index, range: NSRange(token, in: text))
+                } else {
+                    word = nil
+                }
+                return Entry(span: span, word: word)
+            }
+        }
+    }
+
+    /// Returns the one active word, or nil during gaps and overlapping intervals.
+    func word(at time: TimeInterval) -> Word? {
+        var active: Entry?
+        for entry in entries where entry.span.contains(time) {
+            guard active == nil else { return nil }
+            active = entry
+        }
+        return active?.word
     }
 }
 

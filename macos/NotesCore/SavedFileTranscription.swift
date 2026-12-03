@@ -191,6 +191,28 @@ enum FinalizedSpeechPassages {
         let duration: TimeInterval
         let text: String
         let isFinal: Bool
+        var timedSpans: [TranscriptTimedSpan]? = nil
+
+        /// Rebases ranges from the recognized text to its whitespace-trimmed storage form.
+        func segment() -> TranscriptSegment? {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let spans = timedSpans.flatMap { spans -> [TranscriptTimedSpan]? in
+                let storedRange = (text as NSString).range(of: trimmed, options: .literal)
+                let mapped = spans.compactMap { span -> TranscriptTimedSpan? in
+                    guard span.textRange(in: text) != nil else { return nil }
+                    let lower = max(span.textOffset, storedRange.location)
+                    let upper = min(span.textOffset + span.textLength, NSMaxRange(storedRange))
+                    guard lower < upper else { return nil }
+                    var rebased = span
+                    rebased.textOffset = lower - storedRange.location
+                    rebased.textLength = upper - lower
+                    return rebased.textRange(in: trimmed) == nil ? nil : rebased
+                }
+                return mapped.isEmpty ? nil : mapped
+            }
+            return TranscriptSegment(start: start, duration: duration, text: trimmed, timedSpans: spans)
+        }
     }
 
     private struct Timing: Hashable {
@@ -235,10 +257,9 @@ enum FinalizedSpeechPassages {
                               (result.start + result.duration).isFinite else {
                             throw SavedFileTranscription.Failure.invalidPassageTiming
                         }
-                        let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !text.isEmpty else { continue }
+                        guard let segment = result.segment() else { continue }
                         let timing = Timing(start: result.start, duration: result.duration)
-                        finalized[timing] = TranscriptSegment(start: timing.start, duration: timing.duration, text: text)
+                        finalized[timing] = segment
                     }
                     return .results(finalized.values.sorted {
                         ($0.start, $0.duration) < ($1.start, $1.duration)
