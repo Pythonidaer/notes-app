@@ -91,18 +91,25 @@ struct VoiceRecorderPanel: View {
                 Label("Rename…", systemImage: "pencil")
             }
             Divider()
-            Button {
-                recorder.saveCopy()
-            } label: {
-                Label("Save Attachment…", systemImage: "folder")
+            if !recorder.isNewRecording, !recorder.transcriptSegments.isEmpty {
+                Button {
+                    Task { await recorder.addTranscriptToNote() }
+                } label: {
+                    Label("Add Transcript to Note", systemImage: "text.insert")
+                }
             }
-            .disabled(recorder.isNewRecording)
             Button {
                 recorder.copyTranscript()
             } label: {
                 Label("Copy Transcript", systemImage: "doc.on.doc")
             }
             .disabled(recorder.transcriptSegments.isEmpty)
+            Button {
+                recorder.saveCopy()
+            } label: {
+                Label("Save Attachment…", systemImage: "folder")
+            }
+            .disabled(recorder.isNewRecording)
             #if NOTES_DEV
             if !recorder.isNewRecording {
                 Button("Transcribe Again…") { replaceTranscriptShown = true }
@@ -399,33 +406,25 @@ private struct TranscriptPane: View {
     }
 
     private var transcriptList: some View {
-        VStack(spacing: 8) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        if recorder.isNewRecording {
-                            ForEach(recorder.liveSegments) { segment in
-                                transcriptRow(segment)
-                                    .id(segment.id)
-                            }
-                        } else if let transcript = recorder.transcript {
-                            ForEach(transcript.sidebarRows) { row in
-                                transcriptRow(row.segment)
-                            }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if recorder.isNewRecording {
+                        ForEach(recorder.liveSegments) { segment in
+                            transcriptRow(segment)
+                                .id(segment.id)
+                        }
+                    } else if let transcript = recorder.transcript {
+                        ForEach(transcript.sidebarRows) { row in
+                            transcriptRow(row.segment)
                         }
                     }
-                    .padding(.vertical, 4)
                 }
-                .onChange(of: recorder.liveSegments.count) { _, _ in
-                    guard recorder.phase == .recording, let last = recorder.liveSegments.last else { return }
-                    proxy.scrollTo(last.id, anchor: .bottom)
-                }
+                .padding(.vertical, 4)
             }
-            if !recorder.isNewRecording {
-                Button("Add Transcript to Note") {
-                    Task { await recorder.addTranscriptToNote() }
-                }
-                .controlSize(.small)
+            .onChange(of: recorder.liveSegments.count) { _, _ in
+                guard recorder.phase == .recording, let last = recorder.liveSegments.last else { return }
+                proxy.scrollTo(last.id, anchor: .bottom)
             }
         }
     }

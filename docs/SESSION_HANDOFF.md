@@ -369,6 +369,30 @@ After a normal quit and relaunch of the same strict-signature-verified bundle, t
 
 The final comparison with backup `20261203T035115Z` matched all 294 preexisting user notes, folders, other tables, and existing audio and sidecars. The only differences were the two authorized test-note edits, the single new untitled speech destination, and the previously documented two synthetic WAVs and speech sidecar. All were left in place. No repeat import, recognition, backup, or restore occurred. Production Notes was left with the synthetic speech transcript visible and playback paused, and Cursor was returned to the foreground. The observed move, Undo/Redo, relaunch, playback, and cache checks passed. Pending-at-commit coverage remains open.
 
+## Audio sidebar transcript insertion and Documents permission
+
+Started on `feature/voice-recorder` at `167cecb07d3cc3385909dcabca3fd6ef2ce05869` with a clean working tree. **Add Transcript to Note** now appears in the audio sidebar’s More menu directly after **Rename…** and before **Copy Transcript** when a saved clip has transcript text. The standalone button was removed. The existing insertion handler still checks the originating note and writes tagged paragraphs below the clip.
+
+`npm run test:dev` passed 145 macOS tests and 12 editor tests. A strictly verified Notes Dev build copy used its own freshly seeded support directory and the usual four sandbox entitlements. The WebKit editor and both sidebar views were checked with the seeded cached transcript. Opening the sidebar and each menu left all five note rows identical. The action appeared in the expected order in both views and was absent on the uncached waveform. Selecting it in transcript view inserted all 11 cached passages in order immediately below the original audio figure with `data-nn-transcript-for`. The rest of the note HTML, other notes, and media and cache hashes matched the baseline. Playback continued across the transcript-to-waveform switch. The disposable app was closed and Cursor returned to the foreground.
+
+The user reopens production with `npm run app`. That command invokes Xcode’s incremental `Notes` build before opening `macos/.derived/Build/Products/Debug/Notes.app`. The latest retained build log records linking the executable and debug dylib and signing the bundle ad hoc. An incremental build can reuse outputs on some invocations. The inspected launch-path bundle and the earlier `production-title-20261203T034611Z` bundle both passed strict signature verification and have identifier `com.pythonidaer.notes.swift`, no Team ID, and only `com.apple.security.get-task-allow`. Their designated requirements are tied to different code hashes, `5f1032906d2b89b517e86d3c831ba4e027594102` and `500a4961a62edc70b128b49f1a5dddd56fa1f3ed`, respectively.
+
+Legacy audio resolves under `~/Documents/notesnursery/notes-export/note-audio/`, which puts those lookups within macOS Files and Folders protection. A changed ad hoc identity is a plausible explanation for the repeat prompt. The bundle and build evidence does not establish which identity macOS recorded at each prompt or whether the prompt recurs when the exact same signed bundle is reopened. With stable signing and a compatible designated requirement, a grant made to that identity should survive ordinary relaunches. A change of identity can require a fresh grant. Packaging and notarization address distribution and do not guarantee permission persistence. [Apple Platform Security on file access](https://support.apple.com/guide/security/controlling-app-access-to-files-secddd1d86a6/web) and [Apple TN3127 on designated requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).
+
+The permission review was read-only and limited to scripts, build records, and app metadata. Production was not launched or modified. Production data, Notes Nursery, backups, and the interactive Dev fixture were outside the runtime checks.
+
+### Production acceptance
+
+On December 3, 2026, the user accepted the Notes Dev menu and authorized production acceptance on the existing synthetic speech note. The project Notes app showed paused playback with no active recording or transcription indicators and quit normally. Apple’s system Notes stayed running. The previous arm64 bundle, CDHash `5f1032906d2b89b517e86d3c831ba4e027594102`, was preserved at `/private/tmp/notes-transcript-production.fYRxzK/prior/Notes.app` and passed strict signature verification.
+
+The fresh backup at `~/NotesBackups/notes-app/20261203T184943Z/` passed the read-only SQLite Online Backup API workflow and independent disposable restore. Verification matched the complete schema and rows, both audio trees and SHA-256 inventories, all 45 attachment references, and all 46 transcript source pairings. Earlier backups were preserved.
+
+The production `Notes` scheme compiled the shared `VoiceRecorderPanel.swift` into the arm64 Debug bundle at `macos/.derived/Build/Products/Debug/Notes.app`. The bundle passed strict signature verification with identifier `com.pythonidaer.notes.swift`, CDHash `1a1fd66dd8d5d2043b563af18e3675ad41550932`, ordinary ad hoc signing, and entitlements identical to the previous bundle. The prior passing suite of 145 macOS and 12 editor tests was reused because the implementation was unchanged.
+
+LaunchServices opened the verified bundle normally. Acceptance used the existing untitled note `b0e0394b-18a4-4563-9cc3-bcd19c3f65fe` in **Sets → Pro Comics Sets**, with **Move Acceptance Speech.wav** and its four cached passages. Both the waveform and transcript menus showed **Add Transcript to Note** directly between **Rename…** and **Copy Transcript**. The transcript view had no standalone button. Opening the sidebar and menus and switching views left all saved rows identical to the backup. Playback advanced from 1 to 2 seconds across the switch to transcript view. One menu selection inserted all four cached passages in order as tagged paragraphs immediately below the original audio figure.
+
+After a normal quit, the executable and debug dylib SHA-256 hashes matched and the same bundle passed strict verification again. Relaunch showed the saved paragraphs, and reopening the sidebar displayed the four cached passages. The production file transcription log had no recognition starts during acceptance. Both live audio inventories and every file hash matched the backup, and the selected sidecar retained its inode, modification time, and size. The only database differences were the synthetic note’s `body_html` and `updated_at`. No permission prompt blocked the checks. The synthetic insertion and fixtures remain in place, production was left open on the synthetic transcript, and Cursor was returned to the foreground. Live recording was outside production acceptance. The Documents permission investigation is deferred.
+
 ## Storage and safety
 
 | Use | Location |
@@ -413,7 +437,7 @@ References are the [SQLite Online Backup API](https://www.sqlite.org/backup.html
 | Stage | Work |
 | --- | --- |
 | Phase 1 · Complete | Shared playback and voice recording. |
-| Production safety checkpoint · Passed | Latest snapshot `20261203T035115Z` and independent restore verified. Earlier snapshots preserved. |
+| Production safety checkpoint · Passed | Latest snapshot `20261203T184943Z` and independent restore verified. Earlier snapshots preserved. |
 | Phase 2 · One-recording production trial completed | Modern recognition and cached reopening verified for the approved recording. |
 | Phase 3 · Production batch completed | One explicit sidecar-only run saved 41 transcripts and reused one cache. Two cached sidebar reopenings were verified. |
 | Production native audio import · Accepted | Picker, Finder drop, playback, explicit recognition, and cached reopening verified with synthetic WAVs. |
