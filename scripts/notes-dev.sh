@@ -21,7 +21,7 @@ case "${1:-}" in
             /usr/bin/plutil -convert json -o - - |
             node -e 'const actual = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
                 const allowed = ["com.apple.security.app-sandbox", "com.apple.security.device.microphone",
-                    "com.apple.security.network.client"];
+                    "com.apple.security.network.client", "com.apple.security.files.user-selected.read-only"];
                 if (Object.keys(actual).length !== allowed.length || !allowed.every(key => actual[key] === true)) {
                     throw new Error("Notes Dev refused to start with unexpected code-signing entitlements.");
                 }'
@@ -41,6 +41,7 @@ case "$1" in
         "$binary" --check-dev-library
         case "${2:-}" in
             "") /usr/bin/open -a "$app" ;;
+            # Compatibility spelling. Ordinary launches now use the same selection policy.
             --modern-file-transcription) /usr/bin/open -a "$app" --args --modern-file-transcription ;;
             *) echo "Unknown Notes Dev launch option: $2" >&2; exit 2 ;;
         esac

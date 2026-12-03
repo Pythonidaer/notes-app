@@ -8,6 +8,10 @@ struct VoiceRecorderPanel: View {
 
     @State private var renameShown = false
     @State private var pendingName = ""
+    #if NOTES_DEV
+    @State private var replaceTranscriptShown = false
+    @ObservedObject private var transcriptionQueue = AudioTranscriptionQueue.shared
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,12 +41,16 @@ struct VoiceRecorderPanel: View {
                 .padding(.top, 12)
                 .padding(.bottom, 14)
         }
-        .frame(width: 300)
         .frame(maxHeight: .infinity)
         .background(NoteChrome.noteFill(for: colorSchemeName))
-        .overlay(alignment: .leading) {
-            Divider()
+        #if NOTES_DEV
+        .alert("Replace Saved Transcript?", isPresented: $replaceTranscriptShown) {
+            Button("Transcribe Again", action: recorder.transcribeAgain)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Notes will replace this recording’s saved transcript after transcription succeeds and the new result is saved.")
         }
+        #endif
         .alert("Rename Recording", isPresented: $renameShown) {
             TextField("Name", text: $pendingName)
             Button("Rename") {
@@ -95,6 +103,12 @@ struct VoiceRecorderPanel: View {
                 Label("Copy Transcript", systemImage: "doc.on.doc")
             }
             .disabled(recorder.transcriptSegments.isEmpty)
+            #if NOTES_DEV
+            if !recorder.isNewRecording {
+                Button("Transcribe Again…") { replaceTranscriptShown = true }
+                    .disabled(!recorder.canTranscribeAgain)
+            }
+            #endif
             Divider()
             Button(role: .destructive) {
                 Task { await recorder.delete() }
@@ -320,6 +334,17 @@ private struct TranscriptPane: View {
         Group {
             if !recorder.transcriptSegments.isEmpty {
                 VStack(spacing: 6) {
+                    #if NOTES_DEV
+                    if recorder.transcription == .running {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Working on transcript…").font(.caption)
+                            Button("Cancel", action: recorder.cancelTranscription)
+                        }
+                    } else if case .failed(let message) = recorder.transcription {
+                        Text(message).font(.caption).foregroundStyle(.secondary)
+                    }
+                    #endif
                     if let message = recorder.transcriptSaveError {
                         Text("Transcript could not be saved. " + message)
                             .font(.caption)
@@ -342,7 +367,7 @@ private struct TranscriptPane: View {
                     VStack(spacing: 10) {
                         ProgressView()
                             .controlSize(.small)
-                        placeholder("Transcribing…")
+                        placeholder("Waiting for transcript…")
                         Button("Cancel", action: recorder.cancelTranscription)
                             .controlSize(.small)
                     }

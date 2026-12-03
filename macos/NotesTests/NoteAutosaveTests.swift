@@ -108,6 +108,30 @@ final class NoteAutosaveTests: XCTestCase {
         }
     }
 
+    func testFlushingDestinationEditAllowsImportedCardsToLoadBeforeDebounce() async throws {
+        try await withDisposableNote(title: "Title", html: "<p>Original</p>") { database, note in
+            let autosave = NoteAutosave()
+            let editedHTML = "<p><strong>Updated</strong></p>"
+            let attachment = RecordedAudio(storagePath: "imported.wav", fileName: "Imported.wav",
+                                           mimeType: "audio/wav", sizeBytes: 10, uploadedAt: Date())
+            var sync = NoteEditorSync()
+            sync.didLoad(title: note.title, html: note.bodyHTML)
+            sync.didEdit(title: note.title, html: editedHTML)
+            autosave.editorChanged(title: note.title, html: editedHTML, note: note, save: persist(database))
+            autosave.flush(forNoteID: "another-note")
+            XCTAssertEqual(try database.note(id: note.id).bodyHTML, note.bodyHTML)
+
+            autosave.flush(forNoteID: note.id)
+            try database.appendImportedAudio(attachment.figureHTML, toNoteWithID: note.id)
+            let committed = try database.note(id: note.id)
+            XCTAssertEqual(committed.bodyHTML, editedHTML + attachment.figureHTML)
+            XCTAssertEqual(sync.noteToApply(storedTitle: committed.title, storedHTML: committed.bodyHTML)?.html,
+                           committed.bodyHTML)
+            autosave.flush(forNoteID: note.id)
+            XCTAssertEqual(try database.note(id: note.id), committed)
+        }
+    }
+
     /// Opens a disposable library, runs `body`, closes the database, then deletes the file.
     private func withDisposableNote(
         title: String,

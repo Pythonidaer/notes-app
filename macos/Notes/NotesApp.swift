@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct NotesApp: App {
+    @StateObject private var store = LibraryStore()
     #if NOTES_DEV
     private static let developmentStartup = Result {
         try DevelopmentLibrary.runtime().lock(exclusive: false)
@@ -37,11 +38,11 @@ struct NotesApp: App {
                         ContentUnavailableView("Notes Dev", systemImage: "lock.shield",
                                                description: Text(error.localizedDescription))
                     } else {
-                        ContentView()
+                        ContentView(store: store)
                     }
                 }
                 #else
-                ContentView()
+                ContentView(store: store)
                 #endif
             }
             .frame(minWidth: 880, minHeight: 560)
@@ -55,6 +56,10 @@ struct NotesApp: App {
                 } label: {
                     Label("Record Audio…", systemImage: "waveform")
                 }
+                Button("Import Audio…") {
+                    NotificationCenter.default.post(name: .importAudio, object: NSApp.keyWindow)
+                }
+                BatchTranscriptionMenu(store: store)
                 Divider()
                 Button("Find") {
                     NotificationCenter.default.post(name: .showNoteFind, object: NSApp.keyWindow)
@@ -106,4 +111,26 @@ struct NotesApp: App {
         }
     }
     #endif
+}
+
+private struct BatchTranscriptionMenu: View {
+    @ObservedObject var store: LibraryStore
+    @ObservedObject private var queue = AudioTranscriptionQueue.shared
+
+    var body: some View {
+        Button("Transcribe Missing Audio") {
+            queue.start(readNoteBodies: store.savedNoteBodies, storage: { try LibraryStorage.current() })
+        }
+        .disabled(store.snapshot == nil || queue.isBatchActive || queue.hasReplacementWork)
+
+        if queue.isBatchActive {
+            Button("Stop Audio Transcription", action: queue.stop)
+                .disabled(queue.state == .stopping)
+        }
+
+        Button("Audio Transcription Results…") {
+            NotificationCenter.default.post(name: .showAudioTranscriptionResults, object: nil)
+        }
+        .disabled(queue.state != .finished && queue.state != .stopped)
+    }
 }

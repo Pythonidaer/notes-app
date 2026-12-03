@@ -24,6 +24,7 @@ enum NoteChrome {
 /// The note page shared by the detail column and a note window: editor, date heading, and find.
 struct NoteCanvas: View {
     @ObservedObject var editor: EditorBridge
+    var store: LibraryStore
     var note: NoteDetail?
     var isLoading: Bool
     var colorSchemeName: String
@@ -50,25 +51,140 @@ struct NoteCanvas: View {
     @State private var hostWindow: NSWindow?
     @StateObject private var recorder = VoiceRecorderCoordinator()
 
+    @State private var importTask: Task<Void, Never>?
+    @State private var importIsStopping = false
+    @State private var importDestinationID: String?
+    @State private var importDropHighlighted = false
+    @State private var importReport: AudioImportReport?
+
+    @ViewBuilder
     var body: some View {
-        HStack(spacing: 0) {
-            notePage
-            if recorder.isPresented {
-                VoiceRecorderPanel(recorder: recorder, colorSchemeName: colorSchemeName)
-                    .transition(.move(edge: .trailing))
+        VStack(spacing: 0) {
+            canvas
+            if let importTask {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(importIsStopping ? "Canceling audio import…" : "Importing audio…")
+                    Spacer()
+                    Button("Cancel") {
+                        importIsStopping = true
+                        importTask.cancel()
+                    }
+                    .disabled(importIsStopping)
+                }
+                .padding(8)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .importAudio)) { notification in
+            guard let hostWindow, (notification.object as? NSWindow) === hostWindow,
+                  importDestinationID == nil, importTask == nil, importReport == nil else { return }
+            guard let note else {
+                importReport = AudioImportReport(error: "Create or select the destination note first.")
+                return
+            }
+            chooseAudio(for: note.id, in: hostWindow)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .flushAudioImportEdits)) { notification in
+            if let noteID = notification.object as? String {
+                autosave.flush(forNoteID: noteID)
+            }
+        }
+        .onDisappear { importTask?.cancel() }
+        .sheet(item: $importReport) { AudioImportResults(report: $0) }
+    }
+
+    private func chooseAudio(for noteID: String, in window: NSWindow) {
+        importDestinationID = noteID
+        Task {
+            let urls = await AudioImportPanel.chooseFiles(in: window)
+            importDestinationID = nil
+            startImport(urls, into: noteID)
+        }
+    }
+
+    private func audioDropTarget(for noteID: String) -> AudioImportDropTarget {
+        AudioImportDropTarget(
+            noteID: noteID,
+            canImport: importDestinationID == nil && importTask == nil && importReport == nil,
+            setHighlighted: { importDropHighlighted = $0 },
+            importFiles: { startImport($0, into: $1) }
+        )
+    }
+
+    private func startImport(_ urls: [URL], into noteID: String) {
+        guard !urls.isEmpty else { return }
+        guard importTask == nil, importReport == nil else {
+            urls.forEach { $0.stopAccessingSecurityScopedResource() }
+            return
+        }
+        importTask = Task {
+            defer {
+                // AppKit can start access when it delivers the selected or dropped URLs.
+                urls.forEach { $0.stopAccessingSecurityScopedResource() }
+                importTask = nil
+                importIsStopping = false
+            }
+            do {
+                let storage = try LibraryStorage.current()
+                let result = try await AudioImport.run(sources: urls, into: noteID, managedAudio: storage.managedAudio) {
+                    html, destinationID in
+                    NotificationCenter.default.post(name: .flushAudioImportEdits, object: destinationID)
+                    try store.appendImportedAudio(html, toNoteWithID: destinationID)
+                }
+                importReport = AudioImportReport(result: result, error: result.saveError)
+            } catch is CancellationError {
+                importReport = AudioImportReport(canceled: true)
+            } catch {
+                importReport = AudioImportReport(error: error.localizedDescription)
+            }
+        }
+    }
+
+    private var canvas: some View {
+        GeometryReader { geometry in
+            let panelWidth: CGFloat = 300
+            let minimumNoteWidth: CGFloat = 220
+            // Keep the editor readable when the library columns leave a narrow detail column.
+            let panelBelowNote = geometry.size.width < panelWidth + minimumNoteWidth
+            let layout = panelBelowNote
+                ? AnyLayout(VStackLayout(spacing: 0))
+                : AnyLayout(HStackLayout(spacing: 0))
+
+            layout {
+                notePage
+                if recorder.isPresented {
+                    VoiceRecorderPanel(recorder: recorder, colorSchemeName: colorSchemeName)
+                        .frame(
+                            width: panelBelowNote ? geometry.size.width : panelWidth,
+                            height: panelBelowNote ? geometry.size.height * 0.55 : nil
+                        )
+                        .overlay(alignment: panelBelowNote ? .top : .leading) {
+                            Rectangle()
+                                .fill(Color(nsColor: .separatorColor))
+                                .frame(width: panelBelowNote ? nil : 1, height: panelBelowNote ? 1 : nil)
+                        }
+                        .transition(.move(edge: panelBelowNote ? .bottom : .trailing))
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .onAppear {
             recorder.destination = VoiceRecorderDestination(
-                editor: editor, appendToStoredNote: onAppendToNote, editStoredAudio: onEditStoredAudio
+                editor: editor, appendToStoredNote: onAppendToNote,
+                containsAudio: { storagePath, noteID in
+                    guard let note = store.note(id: noteID) else { return false }
+                    return ReadingHTML.embeddedAudio(in: note.bodyHTML).contains { $0.storagePath == storagePath }
+                },
+                editStoredAudio: onEditStoredAudio
             )
             recorder.noteDidChange(to: note?.id)
         }
         .onDisappear { recorder.releasePreview() }
         .cancelSavedFileTranscription(onClosing: hostWindow) { recorder.cancelSavedFileWork() }
-        .onChange(of: note?.id) { _, id in
+        .onChange(of: note?.id) { previousID, id in
+            if let previousID { autosave.flush(forNoteID: previousID) }
+            importDropHighlighted = false
             recorder.noteDidChange(to: id)
             if id == nil {
                 editorReady = false
@@ -105,6 +221,21 @@ struct NoteCanvas: View {
                     findPanel
                 }
             }
+            .overlay {
+                if importDropHighlighted {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(.tint.opacity(0.10))
+                        .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .overlay(alignment: .bottom) {
+                            Text("Drop files to import audio")
+                                .padding(8)
+                                .background(.regularMaterial, in: Capsule())
+                                .padding(.bottom, 12)
+                        }
+                        .padding(4)
+                        .allowsHitTesting(false)
+                }
+            }
             .onPreferenceChange(FindPanelHeightKey.self) { findPanelHeight = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -120,9 +251,10 @@ struct NoteCanvas: View {
             if let note {
                 ZStack {
                     if editorFailed {
-                        NativeNoteReader(note: note) { clip in
+                        let reader = NativeNoteReader(note: note) { clip in
                             recorder.presentClip(clip, inNoteID: note.id)
                         }
+                        AudioImportReaderDropView(target: audioDropTarget(for: note.id), content: reader)
                     } else {
                         if !editorReady {
                             #if NOTES_DEV
@@ -172,6 +304,7 @@ struct NoteCanvas: View {
                                 recorder.presentClip(clip, inNoteID: id)
                             }
                         )
+                        .audioImportDropTarget(audioDropTarget(for: note.id))
                         .opacity(editorReady ? 1 : 0)
                         .allowsHitTesting(editorReady)
                         .animation(nil, value: editorReady)
@@ -371,6 +504,11 @@ struct NoteFormatControls: View {
             }
             Button(action: recordAudio) {
                 Label("Record Audio", systemImage: "waveform")
+            }
+            Button {
+                NotificationCenter.default.post(name: .importAudio, object: NSApp.keyWindow)
+            } label: {
+                Label("Import Audio…", systemImage: "waveform.badge.plus")
             }
             Button(action: attachFile) {
                 Label("Attach File", systemImage: "doc")

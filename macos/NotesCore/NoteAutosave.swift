@@ -8,6 +8,7 @@ final class NoteAutosave {
 
     private var task: Task<Void, Never>?
     private var pendingNoteID: String?
+    private var pendingSave: (@MainActor () -> Void)?
 
     /// Records the editor's latest title and HTML for `note`.
     ///
@@ -32,16 +33,25 @@ final class NoteAutosave {
         let created = note.createdAtSource
         let delay = delay
         pendingNoteID = id
+        pendingSave = { save(id, titleNow, body, created) }
         task = Task {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            save(id, titleNow, body, created)
+            flush(forNoteID: id)
         }
+    }
+
+    /// Saves the latest pending edit to this note before a separate attachment update.
+    func flush(forNoteID id: String) {
+        guard pendingNoteID == id, let save = pendingSave else { return }
+        cancelPendingSave()
+        save()
     }
 
     private func cancelPendingSave() {
         task?.cancel()
         task = nil
         pendingNoteID = nil
+        pendingSave = nil
     }
 }

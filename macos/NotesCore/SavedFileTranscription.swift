@@ -9,12 +9,11 @@ enum FileTranscriptionEngine: Equatable {
 
     /// Chooses an engine before recognition or model preparation starts.
     static func selected(
-        prefersModern: Bool = true,
         isModernAvailable: () -> Bool,
         resolveModernLocale: () async -> Locale?
     ) async throws -> Self {
         try Task.checkCancellation()
-        guard prefersModern, isModernAvailable() else { return .legacy }
+        guard isModernAvailable() else { return .legacy }
         let locale = await resolveModernLocale()
         try Task.checkCancellation()
         guard let locale else { return .legacy }

@@ -11,7 +11,7 @@ Phase 1 playback and recording are implemented and accepted on `feature/voice-re
 - TipTap `noteAudio` preserves its saved figure and path. Play/Pause posts a native toggle. Clicking the card opens the sidebar. The editor gets file identity before duration is loaded and receives whole-second progress while the native waveform keeps finer updates. Stable label nodes and the same hit area support rapid inline clicks.
 - Transcription is on-device only (`requiresOnDeviceRecognition`), and fails with an explanation when no on-device model exists. `LiveTranscriber` transcribes while recording, as Notes does, and the transcript is saved with the recording. A clip without a transcript starts transcribing when its transcript is shown. Transcripts are sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`.
 
-Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Import Audio, Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
+Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
 
 ## Development fixture
 
@@ -21,9 +21,13 @@ Use the sandboxed Notes Dev library for playback and recorder acceptance. Its ma
 
 Attachment menu → Record Audio opens a native recording panel with Record, elapsed time, input level, and Stop. Record starts capture only after permission. Stop finalizes a playable file. The user can insert it into the original note, keep it in the audio library, or discard it. Switching notes must not attach the result to a different note.
 
-Import Audio copies a selected WAV/MP3/M4A into managed storage; insert an existing item without making another unnecessary copy. An embedded component shows name, duration, play/pause, seek, and a menu for transcription, split, export, and removal. A separate Audio Library lists managed items and their note references.
+**Import Audio…** accepts multiple WAV, MP3, and M4A files and captures the selected destination before opening the native picker. Finder file drops over the note are handled by AppKit before WebKit can process them. A drop captures the note under the pointer, and the reader fallback uses the same drop session. Core Audio identifies the actual container and AVFoundation decodes the copied audio in bounded buffers. The managed copy uses a UUID basename and a content-derived extension, and the existing figure keeps the source filename. A single SQLite update appends successful figures in selection order. Cancellation or a failed append discards the new copies. Imports use the existing playback and transcript identities. The transcript icon and **Transcribe Missing Audio** remain explicit entry points, and **Add Transcript to Note** remains manual.
 
-Removing a component detaches it from that note. Deleting the underlying managed file is a distinct action showing all affected references; offer trash/restore. Never delete imported legacy originals automatically.
+**Move Audio…** is planned for the card context menu. Move only the selected card to an existing note, including notes in nested folders, or create a note in a chosen folder. Preserve its managed audio and transcript identity. The source note and destination note updates will need to commit together.
+
+**Create Clip…** is planned as a separate action for previewing a selected time range and saving a derived clip to an existing note or a new note in a chosen folder. Retain the complete original recording. Each derived clip needs an independent transcript identity and timestamps relative to its own playback timeline.
+
+A future read-only Audio Library should show recordings referenced by notes, recordings with no note references, and missing files that notes still reference. Removing a card detaches that reference. Any future explicit deletion of a managed file must account for every reference and preserve external originals.
 
 ## Services and state
 

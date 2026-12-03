@@ -28,9 +28,13 @@ Use the **Notes Dev** scheme for development and recorder testing. The app has i
 | `npm run dev:reset` | Quit Notes Dev first. From an interactive terminal, type `RESET NOTES DEV` when prompted to replace its synthetic library. This discards notes and recordings made in the fixture. |
 | `npm run test:dev` | Run editor and macOS tests with temporary fixtures. Seeding the interactive library is unnecessary. |
 
-Notes Dev signs with exactly App Sandbox, microphone, and outgoing-network client entitlements. The launcher checks the signature and entitlement allowlist. The network entitlement is process-wide. The editor separately allows only its bundled page and local resources. No filesystem entitlements are granted.
+Ordinary `npm run app:dev` uses the same saved-file transcription policy as production. For an uncached recording, Notes uses on-device SpeechTranscriber on macOS 26 or later when available for the requested locale, and selects the legacy on-device recognizer on unsupported systems, devices, or locales. The existing `npm run app:dev -- --modern-file-transcription` spelling remains accepted and follows the same policy. Valid cached transcripts and live microphone transcription keep their existing behavior.
+
+Notes Dev signs with exactly App Sandbox, microphone, outgoing-network client, and user-selected read-only file access. The launcher checks the signature and exact entitlement allowlist. The network entitlement is process-wide. The editor separately allows only its bundled page and local resources.
 
 The dev fixture lives under `~/Library/Containers/com.pythonidaer.notes.swift.dev/Data/Library/Application Support/Notes Dev/fixture`. An invalid or missing fixture stops startup. Notes Dev uses its own App Sandbox container for SQLite, recordings, legacy-style playback, duplicate audio, and transcript sidecars. It has microphone access for recording and scoped fixture exports. Production and Notes Nursery paths are unavailable to the dev build. Production backups use a separate, explicitly approved workflow.
+
+Select or create a destination note, then choose **Edit → Import Audio…** or **Attachment → Import Audio…**. Browse to a folder and select one or more files in the macOS Open panel. You can also drag files from Finder onto the note’s editor area, including an empty note. The importer validates the audio content, copies supported M4A, WAV, and MP3 files into managed storage, and reports individual failures. Transcription remains an explicit action.
 
 If system WebKit cannot start inside the development sandbox, the note opens in a native reading view. Audio cards, the recorder, and the playback sidebar work in this view. Rich-text editing and in-note Find require the WebKit editor.
 

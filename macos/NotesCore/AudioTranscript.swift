@@ -122,6 +122,19 @@ enum TranscriptStorage {
         return completed
     }
 
+    static func checkReplacement(at url: URL?, previousBytes: Data) throws {
+        guard let url, try Data(contentsOf: url) == previousBytes else {
+            throw LibraryError.message("The saved transcript changed. Reopen the audio card before trying again.")
+        }
+    }
+
+    /// Atomically replaces the sidecar the caller explicitly agreed to replace.
+    static func replace(_ transcript: AudioTranscript, in root: URL, previousBytes: Data) throws {
+        guard transcript.isUsable else { throw SavedFileTranscription.Failure.emptyFinalResult }
+        try checkReplacement(at: url(forStoragePath: transcript.storagePath, in: root), previousBytes: previousBytes)
+        try save(transcript, in: root)
+    }
+
     /// Writes `transcript` atomically, replacing an earlier transcript of the same clip.
     static func save(_ transcript: AudioTranscript, in root: URL) throws {
         guard let url = url(forStoragePath: transcript.storagePath, in: root) else {

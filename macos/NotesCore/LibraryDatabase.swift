@@ -196,6 +196,18 @@ final class LibraryDatabase {
         return try note(id: id)
     }
 
+    /// Appends figures to the current body without rewriting its existing HTML or other fields.
+    func appendImportedAudio(_ html: String, toNoteWithID id: String) throws {
+        let updated = Self.timestamp(Date(), timeZone: TimeZone(secondsFromGMT: 0) ?? .current)
+        let changed = try execute(
+            "UPDATE notes SET body_html = COALESCE(body_html, '') || ?1, updated_at = ?2 WHERE id = ?3",
+            [.text(html), .text(updated), .text(id)]
+        )
+        guard changed == 1 else {
+            throw LibraryError.message("The destination note is no longer in the library.")
+        }
+    }
+
     func deleteNote(id: String) throws {
         let changed = try execute("DELETE FROM notes WHERE id = ?1", [.text(id)])
         guard changed > 0 else {

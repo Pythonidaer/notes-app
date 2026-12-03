@@ -166,6 +166,7 @@ private struct NoteWindowView: View {
     var body: some View {
         NoteCanvas(
             editor: editor,
+            store: store,
             note: detail,
             isLoading: detail == nil,
             colorSchemeName: store.colorSchemeName,

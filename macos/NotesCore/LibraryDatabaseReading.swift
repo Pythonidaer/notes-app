@@ -14,6 +14,11 @@ extension LibraryDatabase {
         }
     }
 
+    /// Reads the saved note bodies in stable order for attachment discovery.
+    func savedNoteBodies() throws -> [String] {
+        try texts("SELECT body_html FROM notes ORDER BY id", [])
+    }
+
     func profile() throws -> Profile {
         let rows = try query(
             "SELECT id, username, color_scheme, default_folder_id FROM profile LIMIT 1"

@@ -18,6 +18,7 @@ struct VoiceRecorderDestination {
     var editor: EditorBridge
     /// Adds figure HTML to the end of a stored note that is not in this editor.
     var appendToStoredNote: (_ html: String, _ noteID: String) -> Void
+    var containsAudio: (_ storagePath: String, _ noteID: String) -> Bool = { _, _ in false }
     var editStoredAudio: (_ edit: ReadingHTML.AudioEdit, _ storagePath: String, _ noteID: String) -> Bool
 }
 
@@ -72,6 +73,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
     private var previewID = UUID()
     private var previewRequest = 0
     private var ticker: Timer?
+    private var transcriptionObserver: (source: AudioTranscriptionQueue.SourceKey, token: UUID)?
     private let transcriptRequest = SavedFileTranscriptRequest()
     private var loadTask: Task<Void, Never>?
     private var clipDetailsLoaded = false
@@ -478,32 +480,111 @@ final class VoiceRecorderCoordinator: ObservableObject {
         guard let clip, let clipURL, clipDetailsLoaded, transcript == nil, transcription != .running else { return }
         let storagePath = clip.storagePath
         do {
-            let storage = try LibraryStorage.current()
-            let source = try AudioLocator.fileURL(storagePath: storagePath, roots: storage.audioRoots)
-            guard source == clipURL else { throw AudioPathError.invalid }
+            #if NOTES_DEV
+            // The queue validates the fixture and resolved source off the main actor before reading.
+            let root = try DevelopmentLibrary.runtime().storage.managedAudio
+            #else
+            let root = try LibraryStorage.current().managedAudio
+            #endif
             transcription = .running
-            transcriptRequest.start {
-                try await TranscriptionService.transcribe(
-                    fileAt: source, storagePath: storagePath, cacheRoot: storage.managedAudio
-                )
-            } completion: { [weak self] result in
+            let source = AudioTranscriptionQueue.Source(url: clipURL, storagePath: storagePath, name: clip.fileName)
+            let token = AudioTranscriptionQueue.shared.observe(source, in: root) { [weak self] result in
                 guard let self else { return }
+                transcriptionObserver = nil
                 switch result {
-                case .success(let completed):
-                    persistTranscript(completed, in: storage.managedAudio)
+                case .success(let outcome):
+                    var completed = outcome.transcript
+                    completed.storagePath = storagePath
+                    transcript = completed
+                    transcriptSaveError = outcome.saveError
                     transcription = .idle
                 case .failure(let error):
                     transcription = error is CancellationError ? .idle : .failed(error.localizedDescription)
                 }
             }
+            transcriptionObserver = (source.key(in: root), token)
         } catch {
             transcription = .failed(error.localizedDescription)
         }
     }
 
+    #if NOTES_DEV
+    private var pendingReplacement: AudioTranscriptionQueue.Replacement?
+
+    var canTranscribeAgain: Bool {
+        guard clipDetailsLoaded, let clip, let clipURL, transcript != nil,
+              transcriptSaveError == nil, transcription != .running,
+              let root = try? DevelopmentLibrary.runtime().storage.managedAudio else { return false }
+        return AudioTranscriptionQueue.shared.canReplace(
+            .init(url: clipURL, storagePath: clip.storagePath, name: clip.fileName), in: root
+        )
+    }
+
+    func transcribeAgain() {
+        guard clipDetailsLoaded, transcriptSaveError == nil, transcription != .running,
+              let clip, let clipURL, let transcript, let originNoteID,
+              let destination else { return }
+        showsTranscript = true
+        do {
+            let root = try DevelopmentLibrary.runtime().storage.managedAudio
+            guard let sidecar = TranscriptStorage.url(forStoragePath: clip.storagePath, in: root),
+                  transcript == TranscriptStorage.transcript(
+                    forStoragePath: clip.storagePath, sourceHash: transcript.sourceHash, in: root
+                  ) else { throw SavedFileTranscription.Failure.sourceChanged }
+            let replacement = AudioTranscriptionQueue.Replacement(
+                previousBytes: try Data(contentsOf: sidecar), sourceHash: transcript.sourceHash,
+                attachmentExists: { [weak self] in
+                    self?.isPresented == true && self?.originNoteID == originNoteID &&
+                        self?.clip?.storagePath == clip.storagePath &&
+                        destination.containsAudio(clip.storagePath, originNoteID)
+                }
+            )
+            try replaceTranscript(clip, at: clipURL, in: root, replacement: replacement)
+        } catch {
+            transcription = .failed(error.localizedDescription)
+        }
+    }
+
+    private func replaceTranscript(
+        _ clip: EmbeddedAudioClip, at url: URL, in root: URL,
+        replacement: AudioTranscriptionQueue.Replacement, retry: AudioTranscript? = nil
+    ) throws {
+        let source = AudioTranscriptionQueue.Source(url: url, storagePath: clip.storagePath, name: clip.fileName)
+        let token = try AudioTranscriptionQueue.shared.replaceTranscript(
+            for: source, in: root, replacement: replacement, retry: retry
+        ) { [weak self] result in
+            guard let self else { return }
+            transcriptionObserver = nil
+            switch result {
+            case .success(let outcome):
+                transcript = outcome.transcript
+                transcriptSaveError = outcome.saveError
+                pendingReplacement = outcome.saveError == nil ? nil : replacement
+                transcription = .idle
+            case .failure(let error):
+                if retry != nil, !(error is CancellationError) { transcriptSaveError = error.localizedDescription }
+                transcription = error is CancellationError || retry != nil ? .idle : .failed(error.localizedDescription)
+            }
+        }
+        transcriptionObserver = (source.key(in: root), token)
+        transcription = .running
+    }
+    #endif
+
     func retryTranscriptSave() {
         guard transcription != .running, let completed = transcript, transcriptSaveError != nil,
               let clip, clip.storagePath == completed.storagePath, let clipURL else { return }
+        #if NOTES_DEV
+        if let pendingReplacement {
+            do {
+                let root = try DevelopmentLibrary.runtime().storage.managedAudio
+                try replaceTranscript(clip, at: clipURL, in: root, replacement: pendingReplacement, retry: completed)
+            } catch {
+                transcriptSaveError = error.localizedDescription
+            }
+            return
+        }
+        #endif
         do {
             let storage = try LibraryStorage.current()
             let source = try AudioLocator.fileURL(storagePath: clip.storagePath, roots: storage.audioRoots)
@@ -539,8 +620,16 @@ final class VoiceRecorderCoordinator: ObservableObject {
     }
 
     func cancelTranscription() {
-        transcriptRequest.cancel()
+        cancelTranscriptRequest()
         transcription = .idle
+    }
+
+    private func cancelTranscriptRequest() {
+        if let observer = transcriptionObserver {
+            AudioTranscriptionQueue.shared.removeObserver(observer.token, for: observer.source)
+            transcriptionObserver = nil
+        }
+        transcriptRequest.cancel()
     }
 
     /// Ends saved-file work owned by a canvas that is disappearing.
@@ -660,7 +749,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
     private func close() {
         releasePreview()
         stopTicker()
-        transcriptRequest.cancel()
+        cancelTranscriptRequest()
         loadTask?.cancel()
         withAnimation(panelAnimation) { isPresented = false }
     }
@@ -668,7 +757,7 @@ final class VoiceRecorderCoordinator: ObservableObject {
     private func reset() {
         releasePreview()
         stopTicker()
-        transcriptRequest.cancel()
+        cancelTranscriptRequest()
         loadTask?.cancel()
         loadTask = nil
         stopLiveTranscript()
@@ -683,6 +772,9 @@ final class VoiceRecorderCoordinator: ObservableObject {
         levels = []
         transcript = nil
         transcriptSaveError = nil
+        #if NOTES_DEV
+        pendingReplacement = nil
+        #endif
         liveSegments = []
         liveTranscriptMessage = nil
         transcription = .idle

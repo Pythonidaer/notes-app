@@ -107,7 +107,13 @@ struct NoteEditorSync: Equatable {
             pendingHTML = nil
             return nil
         }
-        if hasUnsavedEdit { return nil }
+        if hasUnsavedEdit {
+            // An import can flush the edit and append to it before SwiftUI delivers either update.
+            guard let postedHTML, let postedTitle,
+                  storedHTML.hasPrefix(postedHTML + #"<figure class="nn-audio-embed""#),
+                  storedTitle == postedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            else { return nil }
+        }
         if pendingTitle == storedTitle && pendingHTML == storedHTML { return nil }
         pendingTitle = storedTitle
         pendingHTML = storedHTML

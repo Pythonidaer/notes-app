@@ -77,6 +77,11 @@ final class LibraryStore: ObservableObject {
         return try? database?.note(id: id)
     }
 
+    func savedNoteBodies() throws -> [String] {
+        guard let database else { throw LibraryError.missingDatabase }
+        return try database.savedNoteBodies()
+    }
+
     func notesInSelectedFolder() -> [NoteSummary] {
         guard let folderID else { return notes }
         return notes.filter { $0.folderID == folderID }
@@ -158,6 +163,19 @@ final class LibraryStore: ObservableObject {
             bodyHTML: stored.bodyHTML + html,
             createdAtSource: stored.createdAtSource
         )
+    }
+
+    /// Throws only before an import has committed, so the importer can safely discard its copies.
+    func appendImportedAudio(_ html: String, toNoteWithID id: String) throws {
+        guard let database else { throw LibraryError.missingDatabase }
+        _ = try LibraryStorage.current()
+        try database.appendImportedAudio(html, toNoteWithID: id)
+        do {
+            if note?.id == id { note = try database.note(id: id) }
+            try refreshSavedNote(id: id, in: database)
+        } catch {
+            status = error.localizedDescription
+        }
     }
 
     /// Edits an attachment when the native reading view is in use.

@@ -220,6 +220,14 @@ struct NoteEditorWebView: NSViewRepresentable {
     /// The user clicked an audio card in the note.
     var onAudioSelected: (EmbeddedAudioClip) -> Void = { _ in }
 
+    var dropTarget: AudioImportDropTarget? = nil
+
+    func audioImportDropTarget(_ target: AudioImportDropTarget) -> Self {
+        var editor = self
+        editor.dropTarget = target
+        return editor
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(
             bridge: bridge,
@@ -251,6 +259,10 @@ struct NoteEditorWebView: NSViewRepresentable {
             configuration.setURLSchemeHandler(server, forURLScheme: "notes-editor")
         }
         let webView = NotePageWebView(frame: .zero, configuration: configuration)
+        webView.fileDrop.target = dropTarget
+        if !webView.registeredDraggedTypes.contains(.fileURL) {
+            webView.registerForDraggedTypes(webView.registeredDraggedTypes + [.fileURL])
+        }
         webView.setValue(false, forKey: "drawsBackground")
         webView.underPageBackgroundColor = .clear
         webView.appearance = NSAppearance(named: colorScheme == "dark" ? .darkAqua : .aqua)
@@ -267,6 +279,7 @@ struct NoteEditorWebView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         bridge.webView = webView
+        (webView as? NotePageWebView)?.fileDrop.target = dropTarget
         webView.appearance = NSAppearance(named: colorScheme == "dark" ? .darkAqua : .aqua)
         confineScrollingToVertical(webView)
         context.coordinator.onReady = onReady
@@ -541,6 +554,44 @@ struct NoteEditorWebView: NSViewRepresentable {
 
 /// The page's own find stays out. Command-F opens the note find bar.
 final class NotePageWebView: WKWebView {
+    let fileDrop = AudioImportDropSession()
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard AudioImportDropTarget.containsFiles(sender) else { return super.draggingEntered(sender) }
+        return fileDrop.enter(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard AudioImportDropTarget.containsFiles(sender) else { return super.draggingUpdated(sender) }
+        return fileDrop.update(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        if let sender, !AudioImportDropTarget.containsFiles(sender) {
+            super.draggingExited(sender)
+            return
+        }
+        fileDrop.leave()
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard AudioImportDropTarget.containsFiles(sender) else { return super.prepareForDragOperation(sender) }
+        return !fileDrop.operation(for: sender).isEmpty
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard AudioImportDropTarget.containsFiles(sender) else { return super.performDragOperation(sender) }
+        return fileDrop.accept(sender)
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        guard let sender, AudioImportDropTarget.containsFiles(sender) else {
+            super.concludeDragOperation(sender)
+            return
+        }
+        fileDrop.leave()
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if noteFindKeyEquivalent(event) { return true }
         return super.performKeyEquivalent(with: event)

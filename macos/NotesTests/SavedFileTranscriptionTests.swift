@@ -5,31 +5,34 @@ import SwiftUI
 import XCTest
 
 final class SavedFileTranscriptionTests: XCTestCase {
-    func testAutomaticAndDevelopmentOptInSelectModernWithResolvedLocale() async throws {
-        let locale = Locale(identifier: "en_US")
-        let automatic = try await FileTranscriptionEngine.selected(
-            isModernAvailable: { true }, resolveModernLocale: { locale }
+    func testSharedPolicySelectsModernWithResolvedLocale() async throws {
+        let resolvedLocale = Locale(identifier: "en_US")
+        let engine = try await FileTranscriptionEngine.selected(
+            isModernAvailable: { true }, resolveModernLocale: { resolvedLocale }
         )
-        let optedIn = try await FileTranscriptionEngine.selected(
-            prefersModern: true, isModernAvailable: { true }, resolveModernLocale: { locale }
-        )
-        XCTAssertEqual(automatic, .modern(locale))
-        XCTAssertEqual(optedIn, automatic)
+        XCTAssertEqual(engine, .modern(resolvedLocale))
     }
 
-    func testDevelopmentDefaultSkipsModernCapabilityChecks() async throws {
-        let selected = try await FileTranscriptionEngine.selected(
-            prefersModern: false,
-            isModernAvailable: {
-                XCTFail("Development without opt-in should skip the capability check")
-                return true
-            },
-            resolveModernLocale: {
-                XCTFail("Development without opt-in should skip locale resolution")
-                return nil
-            }
-        )
-        XCTAssertEqual(selected, .legacy)
+    func testCanceledSelectionStopsBeforeCheckingCapabilities() async {
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await FileTranscriptionEngine.selected(
+                isModernAvailable: {
+                    XCTFail("A canceled selection should skip the capability check")
+                    return true
+                },
+                resolveModernLocale: {
+                    XCTFail("A canceled selection should skip locale resolution")
+                    return nil
+                }
+            )
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
     }
 
     func testUnavailableModernDeviceSkipsLocaleResolution() async throws {

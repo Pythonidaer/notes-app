@@ -5,7 +5,19 @@
 	};
 	objectVersion = 56;
 	objects = {
+		A30000000000000000000003 /* AudioImportControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportControls.swift; sourceTree = "<group>"; };
+		B30000000000000000000004 /* AudioImportControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000003; };
+		A30000000000000000000002 /* AudioImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportTests.swift; sourceTree = "<group>"; };
+		B30000000000000000000003 /* AudioImportTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A30000000000000000000002; };
+		A30000000000000000000001 /* AudioImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImport.swift; sourceTree = "<group>"; };
+		B30000000000000000000001 /* AudioImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001; };
+		B30000000000000000000002 /* AudioImport.swift in Tests */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001; };
 
+		A20000000000000000000016 /* AudioTranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscriptionQueue.swift; sourceTree = "<group>"; };
+		B20000000000000000000016 /* AudioTranscriptionQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016; };
+		B20000000000000000000017 /* AudioTranscriptionQueue.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016; };
+		A20000000000000000000017 /* AudioTranscriptionQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscriptionQueueTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000018 /* AudioTranscriptionQueueTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017; };
 		A20000000000000000000014 /* SavedFileTranscriptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedFileTranscriptionTests.swift; sourceTree = "<group>"; };
 		B20000000000000000000014 /* SavedFileTranscriptionTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014; };
 		A20000000000000000000013 /* ModernFileTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModernFileTranscriber.swift; sourceTree = "<group>"; };
@@ -173,6 +185,7 @@
 				A10000000000000000000018 /* SelectionRow.swift */,
 				A10000000000000000000005 /* NoteDetailColumn.swift */,
 				A10000000000000000000053 /* NoteCanvas.swift */,
+				A30000000000000000000003 /* AudioImportControls.swift */,
 				A10000000000000000000054 /* NoteWindow.swift */,
 				A10000000000000000000024 /* NoteFindBar.swift */,
 				A10000000000000000000025 /* NoteSearchField.swift */,
@@ -205,8 +218,10 @@
 				A20000000000000000000003 /* SyntheticLibrary.swift */,
 				A10000000000000000000014 /* AudioLocator.swift */,
 				A10000000000000000000059 /* VoiceRecording.swift */,
+				A30000000000000000000001 /* AudioImport.swift */,
 				A10000000000000000000060 /* AudioTranscript.swift */,
 				A20000000000000000000011 /* SavedFileTranscription.swift */,
+				A20000000000000000000016 /* AudioTranscriptionQueue.swift */,
 				A10000000000000000000015 /* ReadingHTML.swift */,
 				A10000000000000000000023 /* NoteTypography.swift */,
 				A10000000000000000000046 /* NoteAutosave.swift */,
@@ -221,6 +236,8 @@
 			children = (
 				A20000000000000000000004 /* DevelopmentLibraryTests.swift */,
 				A20000000000000000000014 /* SavedFileTranscriptionTests.swift */,
+				A20000000000000000000017 /* AudioTranscriptionQueueTests.swift */,
+				A30000000000000000000002 /* AudioImportTests.swift */,
 				A10000000000000000000031 /* Fixture.swift */,
 				A10000000000000000000032 /* LibraryDatabaseTests.swift */,
 				A10000000000000000000057 /* LibraryStoreTests.swift */,
@@ -342,6 +359,7 @@
 				B10000000000000000000018 /* SelectionRow.swift in Sources */,
 				B10000000000000000000005 /* NoteDetailColumn.swift in Sources */,
 				B10000000000000000000053 /* NoteCanvas.swift in Sources */,
+				B30000000000000000000004 /* AudioImportControls.swift in Sources */,
 				B10000000000000000000054 /* NoteWindow.swift in Sources */,
 				B10000000000000000000040 /* NoteFindBar.swift in Sources */,
 				B10000000000000000000042 /* NoteSearchField.swift in Sources */,
@@ -356,8 +374,10 @@
 				B10000000000000000000013 /* NoteCalendar.swift in Sources */,
 				B10000000000000000000014 /* AudioLocator.swift in Sources */,
 				B10000000000000000000064 /* VoiceRecording.swift in Sources */,
+				B30000000000000000000001 /* AudioImport.swift in Sources */,
 				B10000000000000000000066 /* AudioTranscript.swift in Sources */,
 				B20000000000000000000011 /* SavedFileTranscription.swift in Sources */,
+				B20000000000000000000016 /* AudioTranscriptionQueue.swift in Sources */,
 				B10000000000000000000068 /* AudioRecordingService.swift in Sources */,
 				B10000000000000000000069 /* TranscriptionService.swift in Sources */,
 				B20000000000000000000013 /* ModernFileTranscriber.swift in Sources */,
@@ -409,6 +429,8 @@
 				B200000000000000000000B3 /* SyntheticLibrary.swift in Tests */,
 				B200000000000000000000B4 /* DevelopmentLibraryTests.swift in Tests */,
 				B20000000000000000000014 /* SavedFileTranscriptionTests.swift in Tests */,
+				B20000000000000000000018 /* AudioTranscriptionQueueTests.swift in Tests */,
+				B30000000000000000000003 /* AudioImportTests.swift in Tests */,
 				B10000000000000000000077 /* AudioPlaybackCoordinator.swift in Sources */,
 				B10000000000000000000021 /* LibraryModels.swift in Tests */,
 				B10000000000000000000022 /* LibraryDatabase.swift in Tests */,
@@ -417,8 +439,10 @@
 				B10000000000000000000023 /* NoteCalendar.swift in Tests */,
 				B10000000000000000000024 /* AudioLocator.swift in Tests */,
 				B10000000000000000000065 /* VoiceRecording.swift in Tests */,
+				B30000000000000000000002 /* AudioImport.swift in Tests */,
 				B10000000000000000000067 /* AudioTranscript.swift in Tests */,
 				B20000000000000000000012 /* SavedFileTranscription.swift in Tests */,
+				B20000000000000000000017 /* AudioTranscriptionQueue.swift in Tests */,
 				B20000000000000000000015 /* ModernFileTranscriber.swift in Tests */,
 				B10000000000000000000025 /* ReadingHTML.swift in Tests */,
 				B10000000000000000000037 /* NoteTypography.swift in Tests */,
