@@ -1,4 +1,3 @@
-#if NOTES_DEV
 import AppKit
 import AVFoundation
 import Combine
@@ -450,4 +449,3 @@ private struct ClipWaveform: View {
         AudioWaveformStyle.drawPlayhead(in: &context, x: inset + width * playhead / editor.duration, height: size.height - 4)
     }
 }
-#endif

@@ -99,7 +99,6 @@ final class LibraryDatabase {
         try insertNote(title: "", html: "<p></p>", folderID: resolveCreateFolder(folderID))
     }
 
-    #if NOTES_DEV || NOTES_DEV_TESTS
     /// Validates the saved source and exact destination before inserting the new note and figure.
     func createClipNote(
         audio: RecordedAudio, from sourceNoteID: String, storagePath: String, in folderID: String?
@@ -118,7 +117,6 @@ final class LibraryDatabase {
         guard let created else { throw LibraryError.message("The clip note was not created.") }
         return created
     }
-    #endif
 
     private func insertNote(title: String, html: String, folderID: String?) throws -> NoteDetail {
         let id = UUID().uuidString.lowercased()

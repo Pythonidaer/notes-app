@@ -163,14 +163,11 @@ struct NoteCanvas: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .onAppear {
-            #if NOTES_DEV
             recorder.clipLibrary = store
-            #endif
             recorder.destination = VoiceRecorderDestination(
                 editor: editor, appendToStoredNote: onAppendToNote,
                 containsAudio: { storagePath, noteID in
-                    guard let note = store.note(id: noteID) else { return false }
-                    return ReadingHTML.embeddedAudio(in: note.bodyHTML).contains { $0.storagePath == storagePath }
+                    store.containsSavedAudio(at: storagePath, in: noteID)
                 },
                 editStoredAudio: onEditStoredAudio
             )
@@ -179,9 +176,7 @@ struct NoteCanvas: View {
         .onDisappear { recorder.releasePreview() }
         .cancelSavedFileTranscription(onClosing: hostWindow) {
             recorder.cancelSavedFileWork()
-            #if NOTES_DEV
             recorder.closeClipEditor()
-            #endif
         }
         .onChange(of: note?.id) { _, id in
             importDropHighlighted = false

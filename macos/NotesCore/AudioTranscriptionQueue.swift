@@ -63,6 +63,11 @@ final class AudioTranscriptionQueue: ObservableObject {
         let attachmentExists: () -> Bool
     }
 
+    enum ReplacementOutcome {
+        case saved(AudioTranscript)
+        case unsaved(candidate: AudioTranscript, error: String)
+    }
+
     private final class Job {
         let source: Source
         let root: URL
@@ -200,7 +205,6 @@ final class AudioTranscriptionQueue: ObservableObject {
         return token
     }
 
-    #if NOTES_DEV || NOTES_DEV_TESTS
     func canReplace(_ source: Source, in root: URL) -> Bool {
         let key = source.key(in: root)
         let conflicts: (Job) -> Bool = { $0.source.url == source.url || $0.key.sidecar == key.sidecar }
@@ -210,22 +214,29 @@ final class AudioTranscriptionQueue: ObservableObject {
     /// Queues an explicit replacement with a single window owner. A retry only saves its retained result.
     func replaceTranscript(
         for source: Source, in root: URL, replacement: Replacement, retry: AudioTranscript? = nil,
-        completion: @escaping (Result<Outcome, Error>) -> Void
+        completion: @escaping (Result<ReplacementOutcome, Error>) -> Void
     ) throws -> UUID {
         guard canReplace(source, in: root) else {
             throw LibraryError.message("Transcription is already in progress. Try again when it finishes.")
         }
         guard replacement.attachmentExists() else { throw SavedFileTranscription.Failure.sourceChanged }
+        try TranscriptStorage.checkReplacement(at: source.key(in: root).sidecar, previousBytes: replacement.previousBytes)
         let job = job(for: source, root: root)
         let token = UUID()
         job.replacement = replacement
         job.replacementOwner = token
         job.retry = retry
-        job.observers[token] = completion
+        job.observers[token] = { result in
+            completion(result.map { outcome in
+                if let error = outcome.saveError {
+                    return .unsaved(candidate: outcome.transcript, error: error)
+                }
+                return .saved(outcome.transcript)
+            })
+        }
         advance()
         return token
     }
-    #endif
 
     func removeObserver(_ token: UUID, for source: SourceKey) {
         guard let job = jobs[source], job.observers.removeValue(forKey: token) != nil else { return }
@@ -366,7 +377,15 @@ final class AudioTranscriptionQueue: ObservableObject {
             for completion in job.observers.values { completion(.failure(underlying)) }
             return
         }
-        for completion in job.observers.values { completion(outcome) }
+        for (token, completion) in job.observers {
+            // A window that joined during replacement must never receive an unsaved candidate.
+            if let owner = job.replacementOwner, owner != token,
+               case .success(let result) = outcome, let error = result.saveError {
+                completion(.failure(LibraryError.message(error)))
+            } else {
+                completion(outcome)
+            }
+        }
     }
 
     private nonisolated static func discover(

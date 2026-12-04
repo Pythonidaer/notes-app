@@ -227,6 +227,24 @@ enum TranscriptStorage {
         }
     }
 
+    /// Captures exactly the bytes of the displayed transcript for a later compare-and-replace.
+    static func replacementBytes(
+        matching displayed: AudioTranscript, storagePath: String, in root: URL
+    ) throws -> Data {
+        guard let url = url(forStoragePath: storagePath, in: root),
+              url == self.url(forStoragePath: displayed.storagePath, in: root) else {
+            throw SavedFileTranscription.Failure.sourceChanged
+        }
+        let bytes = try Data(contentsOf: url)
+        // The cache stores dates at whole-second precision. A result just saved
+        // in this window may still have its original subsecond timestamp.
+        let persistedDisplay = try decoder.decode(AudioTranscript.self, from: encoder.encode(displayed))
+        guard try decoder.decode(AudioTranscript.self, from: bytes) == persistedDisplay else {
+            throw SavedFileTranscription.Failure.sourceChanged
+        }
+        return bytes
+    }
+
     /// Atomically replaces the sidecar the caller explicitly agreed to replace.
     static func replace(_ transcript: AudioTranscript, in root: URL, previousBytes: Data) throws {
         guard transcript.isUsable else { throw SavedFileTranscription.Failure.emptyFinalResult }

@@ -48,7 +48,7 @@ final class LibraryStore: ObservableObject {
 
     private var database: LibraryDatabase?
 
-    #if NOTES_DEV
+    #if !NOTES_DEV_TESTS
     weak var noteWindowPresenter: NoteWindowPresenter?
     #endif
 
@@ -188,7 +188,6 @@ final class LibraryStore: ObservableObject {
         )
     }
 
-    #if NOTES_DEV || NOTES_DEV_TESTS
     func createClipNote(
         audio: RecordedAudio, from sourceNoteID: String, storagePath: String, sourceURL: URL,
         in folderID: String?, using storage: LibraryStorage
@@ -196,12 +195,22 @@ final class LibraryStore: ObservableObject {
         guard let database else { throw LibraryError.missingDatabase }
         let resolved = try AudioLocator.fileURL(storagePath: storagePath, roots: storage.audioRoots)
         guard resolved == sourceURL, !isMovingAudio(in: sourceNoteID),
-              editorDrafts.filter({ $0.key.noteID == sourceNoteID }).values.allSatisfy({ draft in
-                  ReadingHTML.containsAudio(at: storagePath, in: draft.content.html)
-              }) else {
+              draftsContainAudio(at: storagePath, in: sourceNoteID) else {
             throw LibraryError.message("The source attachment changed. Open Trim Clip again.")
         }
         return try database.createClipNote(audio: audio, from: sourceNoteID, storagePath: storagePath, in: folderID)
+    }
+
+    func containsSavedAudio(at storagePath: String, in noteID: String) -> Bool {
+        guard !isMovingAudio(in: noteID), let stored = note(id: noteID) else { return false }
+        return ReadingHTML.containsAudio(at: storagePath, in: stored.bodyHTML)
+            && draftsContainAudio(at: storagePath, in: noteID)
+    }
+
+    private func draftsContainAudio(at storagePath: String, in noteID: String) -> Bool {
+        editorDrafts.allSatisfy { key, draft in
+            key.noteID != noteID || ReadingHTML.containsAudio(at: storagePath, in: draft.content.html)
+        }
     }
 
     /// Refreshes the library after commit, without changing any existing window's selection.
@@ -209,7 +218,6 @@ final class LibraryStore: ObservableObject {
         guard let database else { throw LibraryError.missingDatabase }
         try refreshSavedNote(id: noteID, in: database)
     }
-    #endif
 
     /// Throws only before an import has committed, so the importer can safely discard its copies.
     func appendImportedAudio(_ html: String, toNoteWithID id: String) throws {

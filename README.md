@@ -10,7 +10,7 @@ Record Audio opens the recorder from the attachment menu or Edit menu. Record, P
 
 Right-click an inline audio card and choose **Move to**. Choose a folder and an existing note, or choose **New Note** and a folder to create an untitled destination. The move keeps the audio file and its cached transcript together. The source note stays in place, including any transcript text previously inserted into it. Typing Undo and Redo still apply to text edits after the move. The move itself has no Undo.
 
-The current Apple Speech integration runs on-device. It attempts live recognition during recording and starts file recognition when an uncached clip's transcript is opened. A matching sidecar wins on reopen. Reliable recognition of existing audio, background processing, and searching spoken content are future work.
+Apple Speech runs on-device. Notes attempts live recognition while recording. Opening a saved recording's transcript reads its matching cache. Choose **Transcribe** to recognize uncached audio or **Transcribe Again…** to request a replacement. Notes switches to the replacement after saving it. **Add Transcript to Note** inserts the displayed text on request.
 
 ## Build
 

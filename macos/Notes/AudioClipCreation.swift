@@ -1,4 +1,3 @@
-#if NOTES_DEV || NOTES_DEV_TESTS
 import AVFoundation
 import Foundation
 
@@ -141,4 +140,3 @@ final class AudioClipCreation {
         }
     }
 }
-#endif

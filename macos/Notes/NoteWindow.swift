@@ -15,9 +15,7 @@ final class NoteWindowPresenter: ObservableObject {
     func connect(_ store: LibraryStore) {
         guard self.store !== store else { return }
         self.store = store
-        #if NOTES_DEV
         store.noteWindowPresenter = self
-        #endif
         snapshotObserver = store.$snapshot.sink { [weak self] snapshot in
             MainActor.assumeIsolated {
                 self?.closeMissingNotes(in: snapshot)
@@ -53,7 +51,6 @@ final class NoteWindowPresenter: ObservableObject {
         }
     }
 
-    #if NOTES_DEV
     func showCreatedClip(_ noteID: String) throws {
         guard let store else { throw LibraryError.message("The note library is unavailable.") }
         try store.refreshAfterClipSave(noteID)
@@ -62,7 +59,6 @@ final class NoteWindowPresenter: ObservableObject {
             throw LibraryError.message("The new note could not open.")
         }
     }
-    #endif
 
     private func didClose(_ noteID: String) {
         openNotes.close(noteID: noteID)

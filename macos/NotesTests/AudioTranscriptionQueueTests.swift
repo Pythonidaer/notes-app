@@ -299,6 +299,8 @@ final class AudioTranscriptionQueueTests: XCTestCase {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let (source, sidecar, cached, replacement) = try await makeReplacement(in: fixture)
+        let note = try fixture.insertNote(title: "Synthetic note", html: figure(source.storagePath)
+            + "<p data-nn-transcript-for=\"replace.wav\">Manually edited transcript text</p><p>Other edits</p>")
         let root = fixture.storage.managedAudio
         let fake = Recognizer()
         let queue = AudioTranscriptionQueue(recognize: { _, _ in
@@ -311,21 +313,22 @@ final class AudioTranscriptionQueueTests: XCTestCase {
         XCTAssertEqual(reopened?.transcript, cached)
         XCTAssertTrue(reopened?.wasCached == true)
 
-        var result: Result<AudioTranscriptionQueue.Outcome, Error>?
+        var result: Result<AudioTranscriptionQueue.ReplacementOutcome, Error>?
         _ = try queue.replaceTranscript(for: source, in: root, replacement: replacement) { result = $0 }
         try await waitUntil { result != nil }
-        let outcome = try XCTUnwrap(result).get()
-        XCTAssertFalse(outcome.wasCached)
-        XCTAssertNil(outcome.saveError)
+        guard case .saved(let saved) = try XCTUnwrap(result).get() else {
+            return XCTFail("Expected a persisted replacement")
+        }
         XCTAssertNotEqual(try Data(contentsOf: sidecar), replacement.previousBytes)
 
         reopened = nil
         _ = queue.observe(source, in: root) { reopened = try? $0.get() }
         try await waitUntil { reopened != nil }
-        XCTAssertEqual(reopened?.transcript, outcome.transcript)
+        XCTAssertEqual(reopened?.transcript, saved)
         XCTAssertTrue(reopened?.wasCached == true)
         let stats = await fake.stats()
         XCTAssertEqual(stats.paths, [source.storagePath])
+        XCTAssertEqual(try fixture.database.note(id: note.id), note)
     }
 
     func testFailedAndCanceledReplacementPreserveSidecar() async throws {
@@ -369,30 +372,82 @@ final class AudioTranscriptionQueueTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let (source, sidecar, _, replacement) = try await makeReplacement(in: fixture)
         let root = fixture.storage.managedAudio
-        let fake = Recognizer()
+        let fake = Recognizer(holdFirst: true)
         let failingQueue = AudioTranscriptionQueue(recognize: { _, _ in throw TestError.recognitionFailed },
             recognizeFresh: { try await fake.recognize($0) },
             replace: { _, _, _ in throw CocoaError(.fileWriteNoPermission) })
-        var completed: AudioTranscriptionQueue.Outcome?
+        var completed: AudioTranscriptionQueue.ReplacementOutcome?
         _ = try failingQueue.replaceTranscript(for: source, in: root, replacement: replacement) {
             completed = try? $0.get()
         }
+        try await fake.waitForHold()
+        var joined: Result<AudioTranscriptionQueue.Outcome, Error>?
+        _ = failingQueue.observe(source, in: root) { joined = $0 }
+        await fake.release()
         try await waitUntil { completed != nil }
-        let unsaved = try XCTUnwrap(completed)
-        XCTAssertNotNil(unsaved.saveError)
+        guard case .unsaved(let candidate, _) = try XCTUnwrap(completed) else {
+            return XCTFail("Expected a separately retained candidate")
+        }
+        guard case .failure = try XCTUnwrap(joined) else {
+            return XCTFail("A joining observer must not receive an unsaved replacement")
+        }
         XCTAssertEqual(try Data(contentsOf: sidecar), replacement.previousBytes)
 
         let queue = AudioTranscriptionQueue(recognize: { _, _ in throw TestError.recognitionFailed },
                                            recognizeFresh: { try await fake.recognize($0) })
         completed = nil
-        _ = try queue.replaceTranscript(for: source, in: root, replacement: replacement, retry: unsaved.transcript) {
+        _ = try queue.replaceTranscript(for: source, in: root, replacement: replacement, retry: candidate) {
             completed = try? $0.get()
         }
         try await waitUntil { completed != nil }
-        XCTAssertNil(completed?.saveError)
+        guard case .saved(let saved) = try XCTUnwrap(completed) else {
+            return XCTFail("Expected the retry to persist the candidate")
+        }
+        XCTAssertEqual(saved, candidate)
         XCTAssertNotEqual(try Data(contentsOf: sidecar), replacement.previousBytes)
         let stats = await fake.stats()
         XCTAssertEqual(stats.paths, [source.storagePath])
+    }
+
+    func testReplacementRetryRejectsChangedSidecarAndAudio() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let (source, sidecar, prior, replacement) = try await makeReplacement(in: fixture)
+        let root = fixture.storage.managedAudio
+        let candidate = try await makeTranscript(source)
+        XCTAssertEqual(try TranscriptStorage.replacementBytes(matching: prior, storagePath: source.storagePath, in: root),
+                       replacement.previousBytes)
+        let queue = AudioTranscriptionQueue(
+            recognize: { _, _ in throw TestError.recognitionFailed },
+            recognizeFresh: { _ in XCTFail("Retry must never recognize"); throw TestError.recognitionFailed }
+        )
+        let changedBytes = Data("changed synthetic sidecar".utf8)
+        try changedBytes.write(to: sidecar, options: .atomic)
+        XCTAssertThrowsError(try queue.replaceTranscript(for: source, in: root, replacement: replacement, retry: candidate) { _ in
+            XCTFail("A stale sidecar should fail before queueing")
+        })
+        XCTAssertEqual(try Data(contentsOf: sidecar), changedBytes)
+
+        try replacement.previousBytes.write(to: sidecar, options: .atomic)
+        try Data("changed synthetic source".utf8).write(to: source.url, options: .atomic)
+        var result: Result<AudioTranscriptionQueue.ReplacementOutcome, Error>?
+        _ = try queue.replaceTranscript(for: source, in: root, replacement: replacement, retry: candidate) { result = $0 }
+        try await waitUntil { result != nil }
+        XCTAssertThrowsError(try XCTUnwrap(result).get())
+        XCTAssertEqual(try Data(contentsOf: sidecar), replacement.previousBytes)
+    }
+
+    func testReplacementCaptureMatchesJustSavedSubsecondTimestamp() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let (source, sidecar, prior, _) = try await makeReplacement(in: fixture)
+        var displayed = prior
+        displayed.createdAt = Date(timeIntervalSince1970: 1_700_000_000.375)
+        try TranscriptStorage.save(displayed, in: fixture.storage.managedAudio)
+        let bytes = try TranscriptStorage.replacementBytes(
+            matching: displayed, storagePath: source.storagePath, in: fixture.storage.managedAudio
+        )
+        XCTAssertEqual(bytes, try Data(contentsOf: sidecar))
     }
 
     private func makeReplacement(in fixture: Fixture) async throws

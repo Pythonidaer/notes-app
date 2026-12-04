@@ -8,10 +8,8 @@ struct VoiceRecorderPanel: View {
 
     @State private var renameShown = false
     @State private var pendingName = ""
-    #if NOTES_DEV
     @State private var replaceTranscriptShown = false
     @ObservedObject private var transcriptionQueue = AudioTranscriptionQueue.shared
-    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,9 +22,7 @@ struct VoiceRecorderPanel: View {
                     TranscriptPane(recorder: recorder)
                 } else {
                     AudioWaveformView(recorder: recorder)
-                        #if NOTES_DEV
                         .background(AudioAppearance.waveformFill(isDark: colorSchemeName == "dark"))
-                        #endif
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -46,14 +42,12 @@ struct VoiceRecorderPanel: View {
         }
         .frame(maxHeight: .infinity)
         .background(AudioAppearance.panelFill(for: colorSchemeName))
-        #if NOTES_DEV
         .alert("Replace Saved Transcript?", isPresented: $replaceTranscriptShown) {
             Button("Transcribe Again", action: recorder.transcribeAgain)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Notes will replace this recording’s saved transcript after transcription succeeds and the new result is saved.")
         }
-        #endif
         .alert("Rename Recording", isPresented: $renameShown) {
             TextField("Name", text: $pendingName)
             Button("Rename") {
@@ -78,7 +72,6 @@ struct VoiceRecorderPanel: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            #if NOTES_DEV
             moreMenu
                 .modifier(AudioHeaderControl())
             Button {
@@ -93,12 +86,6 @@ struct VoiceRecorderPanel: View {
             .modifier(AudioHeaderControl())
             .help("Close")
             .accessibilityLabel("Close")
-            #else
-            moreMenu
-            CircleIconButton(symbol: "xmark", help: "Close") {
-                Task { await recorder.finish() }
-            }
-            #endif
         }
     }
 
@@ -124,26 +111,33 @@ struct VoiceRecorderPanel: View {
                 Label("Copy Transcript", systemImage: "doc.on.doc")
             }
             .disabled(recorder.transcriptSegments.isEmpty)
+            if !recorder.isNewRecording {
+                if recorder.hasSavedTranscript {
+                    Button {
+                        replaceTranscriptShown = true
+                    } label: {
+                        Label("Transcribe Again…", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(!recorder.canTranscribeAgain)
+                } else {
+                    Button(action: recorder.transcribe) {
+                        Label("Transcribe", systemImage: "quote.bubble")
+                    }
+                    .disabled(!recorder.canTranscribe)
+                }
+            }
             Button {
                 recorder.saveCopy()
             } label: {
                 Label("Save Attachment…", systemImage: "folder")
             }
             .disabled(recorder.isNewRecording)
-            #if NOTES_DEV
             if !recorder.isNewRecording {
                 Button(action: recorder.trimClip) {
                     Label("Trim Clip", systemImage: "scissors")
                 }
                 .disabled(!recorder.canTrimClip)
-                Button {
-                    replaceTranscriptShown = true
-                } label: {
-                    Label("Transcribe Again…", systemImage: "arrow.clockwise")
-                }
-                .disabled(!recorder.canTranscribeAgain)
             }
-            #endif
             Divider()
             Button(role: .destructive) {
                 Task { await recorder.delete() }
@@ -151,14 +145,7 @@ struct VoiceRecorderPanel: View {
                 Label(recorder.isNewRecording ? "Delete" : "Remove from Note", systemImage: "trash")
             }
         } label: {
-            #if NOTES_DEV
             Image(nsImage: AudioHeaderControl.menuSymbol)
-            #else
-            Image(systemName: "ellipsis")
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.primary.opacity(0.12)))
-            #endif
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -259,20 +246,15 @@ struct VoiceRecorderPanel: View {
 
 enum AudioAppearance {
     static func panelFill(for colorSchemeName: String) -> Color {
-        #if NOTES_DEV
         if colorSchemeName == "dark" { return Color(white: 20.0 / 255) }
-        #endif
         return NoteChrome.noteFill(for: colorSchemeName)
     }
 
-    #if NOTES_DEV
     static func waveformFill(isDark: Bool) -> Color {
         isDark ? Color(white: 24.0 / 255) : .clear
     }
-    #endif
 }
 
-#if NOTES_DEV
 private struct AudioHeaderControl: ViewModifier {
     static let diameter: CGFloat = 22
     @State private var hovered = false
@@ -302,7 +284,6 @@ private struct AudioHeaderControl: ViewModifier {
             .onHover { hovered = $0 }
     }
 }
-#endif
 
 /// Recorded audio scrolling past a fixed playhead, as in Notes. Dragging scrubs when the audio can be played.
 private struct AudioWaveformView: View {
@@ -440,7 +421,6 @@ private struct TranscriptPane: View {
         Group {
             if !recorder.transcriptSegments.isEmpty {
                 VStack(spacing: 6) {
-                    #if NOTES_DEV
                     if recorder.transcription == .running {
                         HStack {
                             ProgressView().controlSize(.small)
@@ -450,7 +430,6 @@ private struct TranscriptPane: View {
                     } else if case .failed(let message) = recorder.transcription {
                         Text(message).font(.caption).foregroundStyle(.secondary)
                     }
-                    #endif
                     if let message = recorder.transcriptSaveError {
                         Text("Transcript could not be saved. " + message)
                             .font(.caption)
@@ -468,6 +447,7 @@ private struct TranscriptPane: View {
                     VStack(spacing: 10) {
                         placeholder("Transcription runs on this Mac. Audio is not sent anywhere.")
                         Button("Transcribe", action: recorder.transcribe)
+                            .disabled(!recorder.canTranscribe)
                     }
                 case .running:
                     VStack(spacing: 10) {

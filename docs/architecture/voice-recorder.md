@@ -9,11 +9,11 @@ Phase 1 playback and recording are implemented and accepted on `feature/voice-re
 - `AudioRecordingService` uses `AVAudioEngine`, because live transcription needs the buffers. Each stretch between Record and Pause is a closed AAC/M4A segment, so a paused recording plays through an `AVMutableComposition`. Done merges segments with `AudioSegments.merge` (AppleM4A export; one segment is renamed as is). Capture refuses to start below 50 MB free, pauses when the input device changes, and stops on a write failure.
 - `AudioPlaybackCoordinator` owns one app-wide `AVPlayer`. Attachments are keyed by resolved file URL and an unfinished preview uses a session UUID. The native panel and TipTap both control that session. Panel close and view switches leave attachment playback running.
 - TipTap `noteAudio` preserves its saved figure and path. Play/Pause posts a native toggle. Clicking the card opens the sidebar. The editor gets file identity before duration is loaded and receives whole-second progress while the native waveform keeps finer updates. Stable label nodes and the same hit area support rapid inline clicks.
-- Transcription is on-device only (`requiresOnDeviceRecognition`), and fails with an explanation when no on-device model exists. `LiveTranscriber` transcribes while recording, as Notes does, and the transcript is saved with the recording. A clip without a transcript starts transcribing when its transcript is shown. Transcripts are sidecar JSON keyed by file name and source SHA-256. Add Transcript to Note inserts paragraphs tagged `data-nn-transcript-for`.
+- Transcription is on-device only (`requiresOnDeviceRecognition`), and fails with an explanation when no on-device model exists. `LiveTranscriber` transcribes while recording, and the transcript is saved with the recording. Opening a saved recording's transcript reads its cache. **Transcribe** and **Transcribe Again…** explicitly request file recognition. Transcripts are sidecar JSON keyed by file name and source SHA-256. **Add Transcript to Note** inserts paragraphs tagged `data-nn-transcript-for` on request.
 
 - Modern saved-file recognition retains optional timed text spans in new sidecars. In dark mode, the sidebar dims transcript text to gray and shows the current word in white when one complete word has unambiguous timing. Passage-only transcripts remain gray. Per-passage timestamp labels are hidden, and clicking a passage still seeks to its start. Existing caches are read as saved and gain no word timing automatically.
 
-Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Audio Library, AudioAsset/AudioAttachment IDs, split/export, and formatted transcript revisions.
+Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), Audio Library, AudioAsset/AudioAttachment IDs, multiple retained ranges, and formatted transcript revisions.
 
 ## Development fixture
 
@@ -27,7 +27,7 @@ Attachment menu → Record Audio opens a native recording panel with Record, ela
 
 **Move Audio…** is planned for the card context menu. Move only the selected card to an existing note, including notes in nested folders, or create a note in a chosen folder. Preserve its managed audio and transcript identity. The source note and destination note updates will need to commit together.
 
-**Create Clip…** is planned as a separate action for previewing a selected time range and saving a derived clip to an existing note or a new note in a chosen folder. Retain the complete original recording. Each derived clip needs an independent transcript identity and timestamps relative to its own playback timeline.
+**Trim Clip** previews a selected time range and saves an independent M4A in a new note in the chosen folder. The complete original and its transcript are retained. The derived clip has a separate transcript identity and a zero-based playback timeline. Multiple ranges and existing-note destinations remain planned.
 
 A future read-only Audio Library should show recordings referenced by notes, recordings with no note references, and missing files that notes still reference. Removing a card detaches that reference. Any future explicit deletion of a managed file must account for every reference and preserve external originals.
 
