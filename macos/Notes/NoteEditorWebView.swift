@@ -35,14 +35,12 @@ final class EditorBridge: ObservableObject {
         ready = false
     }
 
-    #if NOTES_DEV || NOTES_DEV_TESTS
     func practiceContent(forNoteID noteID: String, in window: NSWindow) async throws -> AudioMoveContent {
         guard let coordinator = webView?.navigationDelegate as? NoteEditorWebView.Coordinator else {
             throw LibraryError.message("The editor is loading. Try Start again.")
         }
         return try await coordinator.capturePracticeContent(forNoteID: noteID, in: window)
     }
-    #endif
 
     func html() async throws -> String {
         guard let webView else {
@@ -401,7 +399,6 @@ struct NoteEditorWebView: NSViewRepresentable {
             loadedGeneration == loadGeneration ? loadedContent : nil
         }
 
-        #if NOTES_DEV || NOTES_DEV_TESTS
         func capturePracticeContent(forNoteID id: String, in window: NSWindow) async throws -> AudioMoveContent {
             guard isMounted, let webView = bridge.webView, webView.window === window, noteID == id,
                   moveBaseline != nil, !isLoadingNote else {
@@ -429,7 +426,6 @@ struct NoteEditorWebView: NSViewRepresentable {
             return AudioMoveContent(title: title == baseline.title ? saved.title : title,
                                     html: html == baseline.html ? saved.html : html)
         }
-        #endif
 
         func lockForAudioMove() async throws -> AudioMoveEditorSnapshot {
             guard isMounted, let webView = bridge.webView, moveBaseline != nil, !isLoadingNote else {

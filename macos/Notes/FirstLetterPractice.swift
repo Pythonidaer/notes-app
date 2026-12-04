@@ -1,9 +1,8 @@
-#if NOTES_DEV || NOTES_DEV_TESTS
 import AppKit
 import Combine
 import SwiftUI
 
-#if NOTES_DEV
+#if !NOTES_DEV_TESTS
 struct FirstLetterCommands: Commands {
     @ObservedObject var presenter: FirstLetterPresenter
 
@@ -147,7 +146,11 @@ private final class FirstLetterWindow: NSWindowController, NSWindowDelegate {
                                  width: min(desiredSize.width, available?.width ?? desiredSize.width),
                                  height: min(desiredSize.height, available?.height ?? desiredSize.height))
         let window = NSWindow(contentRect: contentRect, styleMask: style, backing: .buffered, defer: false)
+        #if NOTES_DEV
         window.title = "Notes Dev — First Letter"
+        #else
+        window.title = "Notes — First Letter"
+        #endif
         window.appearance = origin.effectiveAppearance
         window.contentMinSize = NSSize(width: min(360, contentRect.width), height: min(300, contentRect.height))
         window.isReleasedWhenClosed = false
@@ -300,4 +303,3 @@ final class FirstLetterModel: ObservableObject {
         return FirstLetterSource(title: content.title, body: try ReadingHTML.practiceBody(in: content.html))
     }
 }
-#endif

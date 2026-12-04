@@ -1,5 +1,5 @@
-#if NOTES_DEV || NOTES_DEV_TESTS
 import CryptoKit
+import Darwin
 import Foundation
 
 struct FirstLetterRevision: Codable, Equatable {
@@ -31,7 +31,7 @@ actor FirstLetterResults {
         let file: URL
 
         func checkFile() throws -> Bool {
-            guard let info = try DevelopmentLibrary.entry(at: file) else { return false }
+            guard let info = try FirstLetterResults.entry(at: file) else { return false }
             guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_nlink == 1 else {
                 throw LibraryError.message("The practice result is not a regular library file.")
             }
@@ -61,21 +61,50 @@ actor FirstLetterResults {
         let location = try location(forNoteID: noteID)
         if let best = try read(at: location), !result.score.exceeds(best.score) { return best }
         onWrite()
-        try DevelopmentLibrary.checkDirectory(location.directory, create: true)
+        if try Self.entry(at: location.directory) == nil {
+            try FileManager.default.createDirectory(at: location.directory, withIntermediateDirectories: false)
+        }
+        try Self.checkResultsDirectory(location.directory)
         _ = try location.checkFile()
         try write(JSONEncoder().encode(result), location.file)
         return result
     }
 
     private func location(forNoteID noteID: String) throws -> Location {
-        let root = try storage().database.deletingLastPathComponent()
-        try DevelopmentLibrary.checkDirectory(root)
-        let directory = root.appendingPathComponent("practice", isDirectory: true)
-        if try DevelopmentLibrary.entry(at: directory) != nil {
-            try DevelopmentLibrary.checkDirectory(directory)
-        }
+        let directory = try storage().practiceResultsDirectory
+        try Self.checkLibraryRoot(directory.deletingLastPathComponent())
+        if try Self.entry(at: directory) != nil { try Self.checkResultsDirectory(directory) }
         let file = directory.appendingPathComponent(FirstLetterRevision.digest(noteID) + ".json")
         return Location(directory: directory, file: file)
+    }
+
+    /// Checks ancestors without following links. Only the results directory may be created.
+    private static func checkLibraryRoot(_ root: URL) throws {
+        guard root.isFileURL, root.path.hasPrefix("/"),
+              !root.pathComponents.contains("."), !root.pathComponents.contains("..") else {
+            throw LibraryError.message("The practice library path is invalid.")
+        }
+        var current = URL(fileURLWithPath: "/", isDirectory: true)
+        for component in root.pathComponents.dropFirst() {
+            current.appendPathComponent(component, isDirectory: true)
+            guard let info = try entry(at: current), info.st_mode & S_IFMT == S_IFDIR else {
+                throw LibraryError.message("The practice library path is missing or linked.")
+            }
+        }
+    }
+
+    private static func checkResultsDirectory(_ directory: URL) throws {
+        guard let info = try entry(at: directory), info.st_mode & S_IFMT == S_IFDIR,
+              info.st_uid == getuid() else {
+            throw LibraryError.message("The practice results directory is linked or invalid.")
+        }
+    }
+
+    private static func entry(at url: URL) throws -> stat? {
+        var info = stat()
+        if lstat(url.path, &info) == 0 { return info }
+        if errno == ENOENT { return nil }
+        throw LibraryError.message("Practice could not inspect \(url.lastPathComponent).")
     }
 
     private func read(at location: Location) throws -> FirstLetterBest? {
@@ -87,4 +116,3 @@ actor FirstLetterResults {
         return result
     }
 }
-#endif

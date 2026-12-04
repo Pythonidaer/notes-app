@@ -82,13 +82,11 @@ struct NoteCanvas: View {
             }
             chooseAudio(for: note.id, in: hostWindow)
         }
-        #if NOTES_DEV
         .background {
             FirstLetterOrigin(note: isLoading ? nil : note, editor: editor, usesNativeReader: editorFailed)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
-        #endif
         .onDisappear { importTask?.cancel() }
         .sheet(item: $importReport) { AudioImportResults(report: $0) }
     }

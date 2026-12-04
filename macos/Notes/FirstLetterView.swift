@@ -1,4 +1,3 @@
-#if NOTES_DEV || NOTES_DEV_TESTS
 import AppKit
 import SwiftUI
 
@@ -497,4 +496,3 @@ final class FirstLetterInputView: NSView, NSTextInputClient {
 
     @objc func paste(_ sender: Any?) {}
 }
-#endif

@@ -1,7 +1,5 @@
 import Foundation
-#if NOTES_DEV || NOTES_DEV_TESTS
 import libxml2
-#endif
 
 enum ReadingHTML {
     /// Plain text from the start of a note body, for the list preview.
@@ -36,7 +34,6 @@ enum ReadingHTML {
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    #if NOTES_DEV || NOTES_DEV_TESTS
     static let practiceExtractionVersion = 2
 
     /// Extracts visible prose from an inert HTML tree, without loading external resources.
@@ -126,7 +123,6 @@ enum ReadingHTML {
         trimCollapsibleSpace()
         return text.trimmingCharacters(in: .newlines)
     }
-    #endif
 
     /// Text a search compares, including attachment file names and display names.
     static func searchText(in html: String, displayNames: [String: String]) -> String {

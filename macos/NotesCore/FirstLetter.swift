@@ -188,7 +188,6 @@ struct FirstLetterAttempt {
     }
 }
 
-#if NOTES_DEV || NOTES_DEV_TESTS
 struct PracticeEditorCapture: Decodable {
     let status: String
     let generation: Int?
@@ -196,4 +195,3 @@ struct PracticeEditorCapture: Decodable {
     let title: String?
     let html: String?
 }
-#endif

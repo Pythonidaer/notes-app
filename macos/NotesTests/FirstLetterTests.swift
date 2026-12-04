@@ -312,6 +312,52 @@ final class FirstLetterTests: XCTestCase {
         XCTAssertEqual(files.first?.pathExtension, "json")
     }
 
+    func testPracticeStoragePolicyUsesInjectedLibraryRootsOnly() async throws {
+        let production = try makeStorage()
+        let development = try makeStorage()
+        defer {
+            for storage in [production, development] {
+                try? FileManager.default.removeItem(at: storage.database.deletingLastPathComponent())
+            }
+        }
+        let audioDirectory = production.database.deletingLastPathComponent().appendingPathComponent("note-audio")
+        try FileManager.default.createDirectory(at: audioDirectory, withIntermediateDirectories: false)
+        let audio = audioDirectory.appendingPathComponent("example.txt")
+        let originalAudio = Data("Disposable sibling file".utf8)
+        try originalAudio.write(to: audio)
+        let originalDatabase = try Data(contentsOf: production.database)
+        let results = FirstLetterResults(storage: { production })
+        let developmentResults = FirstLetterResults(storage: { development })
+        let noteID = "the same note ID"
+        let absentResult = try await results.best(forNoteID: noteID)
+        XCTAssertNil(absentResult)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: production.practiceResultsDirectory.path))
+
+        let best = result(4, 4)
+        _ = try await results.save(best, forNoteID: noteID)
+        let record = production.practiceResultsDirectory
+            .appendingPathComponent(FirstLetterRevision.digest(noteID) + ".json")
+        let originalRecord = try Data(contentsOf: record)
+        let developmentBest = try await developmentResults.best(forNoteID: noteID)
+        XCTAssertNil(developmentBest)
+        let retained = try await results.save(result(3, 4), forNoteID: noteID) {
+            XCTFail("A lower score must not write")
+        }
+        XCTAssertEqual(retained, best)
+        XCTAssertEqual(try Data(contentsOf: record), originalRecord)
+        XCTAssertEqual(try Data(contentsOf: production.database), originalDatabase)
+        XCTAssertEqual(try Data(contentsOf: audio), originalAudio)
+
+        try FileManager.default.removeItem(at: record)
+        try FileManager.default.linkItem(at: audio, to: record)
+        do {
+            _ = try await results.save(best, forNoteID: noteID)
+            XCTFail("A linked result must be rejected")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: audio), originalAudio)
+        XCTAssertEqual(try Data(contentsOf: record), originalAudio)
+    }
+
     @MainActor
     func testInputClientSubmitsOnlyCommittedText() {
         let input = FirstLetterInputView()

@@ -9,6 +9,11 @@ struct LibraryStorage {
     let managedAudio: URL
     let audioRoots: [URL]
 
+    /// The practice sidecar directory beside this library's database.
+    var practiceResultsDirectory: URL {
+        database.deletingLastPathComponent().appendingPathComponent("practice", isDirectory: true)
+    }
+
     static func current() throws -> LibraryStorage {
         #if NOTES_DEV
         try DevelopmentLibrary.runtime().validatedStorage()
@@ -146,7 +151,7 @@ struct DevelopmentLibrary {
         }
     }
 
-    static func entry(at url: URL) throws -> stat? {
+    fileprivate static func entry(at url: URL) throws -> stat? {
         var info = stat()
         if lstat(url.path, &info) == 0 { return info }
         if errno == ENOENT { return nil }
