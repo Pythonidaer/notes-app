@@ -561,3 +561,55 @@ References are the [SQLite Online Backup API](https://www.sqlite.org/backup.html
 | Phase 5 · Planned | Laughter detection and laughs-per-minute analytics. |
 
 Broader compatibility testing remains separate work. Further real-audio trials require separate approval. Keep real audio and resulting transcripts outside Git.
+
+## Practice → First Letter in Notes Dev
+
+The Easy slice starts from `feature/voice-recorder` checkpoint `1acbe17b24c084446835a9b03912eb3220aadf43`. **Practice → First Letter…** uses the note in the exact key window. Setup and the attempt live in a separate native window. Start captures the live editor without flushing or locking it. The actual native reader uses its saved body. Interactive editing and autosave continue independently. Play Again uses the same body snapshot, and a fresh opening reads the latest body.
+
+The practice engine advances after every committed answer. It keeps progress and recall accuracy separate. The app-owned results store writes only a new completed best under the validated Notes Dev fixture's `practice` directory. A best from an edited body remains visible with **Earlier version**. Medium and Hard remain deferred. See the [practice architecture](architecture/memorize-by-heart.md) for the implemented rules and storage contract.
+
+The signed Mac checks used a separate synthetic fixture inside the existing Notes Dev sandbox, built with the same bundle identity and signing configuration. Main and standalone note windows opened the correct exercise. Physical-key event equivalents advanced correct and incorrect answers, a repeat was ignored, and the menu was disabled in the practice window. Both Return to Note and closing restored the originating window. Light and dark checks showed the active and answered states visually and through Accessibility. A forced native-reader run omitted the attachment filename. A bounded injected capture delay allowed a selection change to exercise the recoverable stale-capture message. Editing the origin during practice left the attempt and Play Again unchanged, and a fresh opening included the edit and labeled the saved best as an earlier version. The 100% best reopened after process restart and survived a lower score. A comparison after Undo and Redo verified the original saved body HTML, attachment metadata, and SQLite schema.
+
+`npm run test:dev` passed 166 macOS tests and 12 editor tests. Automated checks include the captured pending-body path before the normal debounce, selection and Undo/Redo preservation, Unicode input, scoring, atomic best retention with concurrent completions, injected write failure and retry, save lifetime after releasing the window model, and storage containment. Signed checks used synthetic data only. The interactive fixture, production, and signing configuration were outside the work. Full VoiceOver navigation and a live IME composition session remain manual checks.
+
+### Easy correctness review
+
+Practice extraction version 2 preserves empty paragraphs and trailing spaces in preformatted lines. Existing version 1 bests are retained and use the **Earlier version** label when compared with an extraction version 2 snapshot. Save feedback now consumes write and outcome events in order, and a setup read cannot publish over an active attempt's result.
+
+Twelve focused tests passed after the fixes, including the WebKit pending-typing capture regression, unreadable-best byte preservation, and delayed retry after a higher score was saved. The full suite was not rerun. The signed observations above are from the implementation pass. No signed app was relaunched for this review. Live IME and full VoiceOver navigation remain unverified.
+
+### Medium and Hard in Notes Dev
+
+The user confirmed Easy's functional hands-on checks. Layout polish remains deferred until all three difficulties complete hands-on review. First Letter setup now defaults to Easy and offers Medium and Hard. Medium resets its visible/hidden alternation at each paragraph and counts answerable words only. Hard masks every unanswered word. Both retain visible punctuation, accent the active slot, and use the same reserved widths as revealed text. Play Again repeats the current difficulty. A perfect Easy or Medium result enables Harder Level on the same frozen snapshot. All three difficulties share the existing highest completed result per note and its existing JSON format.
+
+Fourteen focused First Letter tests passed. One full `npm run test:dev` run then passed 171 macOS tests and 12 editor tests. A signed build using the existing Notes Dev workflow and entitlement allowlist ran in a separate disposable fixture. Dark-mode checks covered Easy 100%, Medium alternation across paragraphs, same-level replay, Medium-to-Hard progression, and Hard masks with visible punctuation. Light-mode checks covered the 71% Medium and 14% Hard results against a retained 100% best, a perfect Hard result without Harder Level, and unchanged two-line wrapping after revealing a correct and an incorrect answer at minimum window width. Accessibility exposed generic hidden-word labels and their active state. The 100% best reopened after process restart. The source database dump matched before and after the dark-mode attempts. Live IME and full VoiceOver navigation remain unverified.
+
+The disposable **First Letter Levels Review** setup is open for hands-on review. This work left the interactive fixture, production, and signing settings untouched.
+
+### First Letter presentation review
+
+The user reported that gameplay works across Easy, Medium, and Hard. The Notes Dev menu now reads **Practice → First Letter**. The window opens at 760 × 600 points of content when the originating screen has room. Manual resizing persists for the open window. Gameplay uses 18-point system text, 26-point line boxes and horizontal insets, fixed-width word slots and masks, and a separate Return to Note footer. Setup and results retain their compact controls.
+
+Signed Notes Dev visual checks used the disposable **First Letter Layout Review** note, an invented six-paragraph passage of 317 words. Easy and Hard were checked in dark mode and Medium in light mode. A long-passage check exposed a scroll jump with the previous SwiftUI target lookup. The revised native scrolling kept the active slot inside the viewport across early answers, later paragraphs, and manual resizing. The checked line breaks stayed stable on reveal. The dark-mode attempts left the disposable database dump unchanged. The full isolated suite was not rerun for this presentation pass.
+
+The disposable Medium gameplay window is in the foreground for visual review. Production, the interactive fixture, and signing settings were untouched.
+
+### First Letter controls and whole-word masking
+
+This update supersedes the earlier perfect-only progression and visible source-revision labels. Setup centers the title and saved best as a row, wraps long titles, and uses an accessible 46-point play button with Return activation. The saved best is shown only in setup. Existing result records retain their source hash and version metadata. Harder Level is available after any completed Easy or Medium attempt. Replay and progression reuse the frozen source. Hard offers Play Again. Standard window closing restores focus to the source note, and gameplay uses the former footer space.
+
+Masks cover the entire lexical word, including internal apostrophes and hyphens. Surrounding punctuation stays visible. The active underline is stronger and accent-colored, and a visible active initial uses the accent color. The answer and storage rules are unchanged.
+
+All 15 focused First Letter tests passed. Signed Notes Dev checks used a separate synthetic fixture with a long title and the requested spelling examples. Checks covered light and dark setup, minimum-width wrapping, Return activation, all three difficulties, resizing, red close and Command-W focus restoration, and the existing Escape behavior in setup and gameplay. Nonperfect Easy and Medium attempts progressed at 6%. Hard showed only Play Again at 12%, and the saved 100% persisted after relaunch and another lower result. The source database dump matched before and after the dark-mode checks. Live IME and full VoiceOver navigation remain unverified. The full suite was not rerun.
+
+### First Letter setup card
+
+The setup screen now follows the supplied mockup with a centered Aa tile, heading and instruction, one grouped settings card, a short difficulty description, and a native accent capsule Start button. The card shows the note title, segmented difficulty, and best score. Long titles wrap, and the setup scrolls when the window is too short for the full group. A completed best shows the saved percentage with a checkmark circle. A note with no best shows a neutral dash.
+
+Verified the signed Notes Dev build in a separate disposable fixture using the existing signing configuration. Dark setup showed a real saved 100% after reopening. Light setup at 360 points wide showed a wrapped title and the no-best state. Return activated Start, and Command-W restored note focus. The disposable notes and schema matched the starting database dump after the checks. The full suite was not rerun for this presentation-only change. Dark setup for **The Desk Lamp** is left in the foreground for review.
+
+### User-confirmed Notes Dev acceptance
+
+The user confirmed First Letter works across all three difficulties and that the final setup matches the intended design. Functional and visual acceptance are user-confirmed for Notes Dev. The accepted setup is the grouped card with the Aa tile and capsule Start button. Harder Level follows any completed Easy or Medium attempt. Production enablement is a separate step.
+
+Final checkpoint validation passed 172 macOS and 12 editor tests in one `npm run test:dev` run. The generated editor directory was byte-identical before and after regeneration. The checkpoint contains source, tests, matching editor output and documentation. Live IME and full VoiceOver navigation remain unverified.

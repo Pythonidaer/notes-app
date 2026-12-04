@@ -5,6 +5,20 @@
 	};
 	objectVersion = 56;
 	objects = {
+		FA0000000000000000000001 /* FirstLetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetter.swift; sourceTree = "<group>"; };
+		FB0000000000000000000001 /* FirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001; };
+		FC0000000000000000000001 /* FirstLetter.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001; };
+		FA0000000000000000000002 /* FirstLetterResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterResults.swift; sourceTree = "<group>"; };
+		FB0000000000000000000002 /* FirstLetterResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002; };
+		FC0000000000000000000002 /* FirstLetterResults.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002; };
+		FA0000000000000000000003 /* FirstLetterPractice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterPractice.swift; sourceTree = "<group>"; };
+		FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003; };
+		FC0000000000000000000003 /* FirstLetterPractice.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003; };
+		FA0000000000000000000004 /* FirstLetterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterView.swift; sourceTree = "<group>"; };
+		FB0000000000000000000004 /* FirstLetterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000004; };
+		FC0000000000000000000004 /* FirstLetterView.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000004; };
+		FA0000000000000000000005 /* FirstLetterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterTests.swift; sourceTree = "<group>"; };
+		FC0000000000000000000005 /* FirstLetterTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000005; };
 		A30000000000000000000003 /* AudioImportControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportControls.swift; sourceTree = "<group>"; };
 		B30000000000000000000004 /* AudioImportControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000003; };
 		A30000000000000000000002 /* AudioImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportTests.swift; sourceTree = "<group>"; };
@@ -179,6 +193,8 @@
 		C10000000000000000000001 /* Notes */ = {
 			isa = PBXGroup;
 			children = (
+				FA0000000000000000000004 /* FirstLetterView.swift */,
+				FA0000000000000000000003 /* FirstLetterPractice.swift */,
 				A10000000000000000000001 /* NotesApp.swift */,
 				A10000000000000000000002 /* ContentView.swift */,
 				A10000000000000000000003 /* FolderSidebar.swift */,
@@ -217,6 +233,8 @@
 		C10000000000000000000002 /* NotesCore */ = {
 			isa = PBXGroup;
 			children = (
+				FA0000000000000000000002 /* FirstLetterResults.swift */,
+				FA0000000000000000000001 /* FirstLetter.swift */,
 				A10000000000000000000011 /* LibraryModels.swift */,
 				A10000000000000000000012 /* LibraryDatabase.swift */,
 				A10000000000000000000017 /* LibraryDatabaseStorage.swift */,
@@ -243,6 +261,7 @@
 		C10000000000000000000003 /* NotesTests */ = {
 			isa = PBXGroup;
 			children = (
+				FA0000000000000000000005 /* FirstLetterTests.swift */,
 				A20000000000000000000004 /* DevelopmentLibraryTests.swift */,
 				A20000000000000000000014 /* SavedFileTranscriptionTests.swift */,
 				A20000000000000000000017 /* AudioTranscriptionQueueTests.swift */,
@@ -356,6 +375,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FB0000000000000000000004 /* FirstLetterView.swift in Sources */,
+				FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */,
+				FB0000000000000000000002 /* FirstLetterResults.swift in Sources */,
+				FB0000000000000000000001 /* FirstLetter.swift in Sources */,
 				B10000000000000000000001 /* NotesApp.swift in Sources */,
 				B10000000000000000000002 /* ContentView.swift in Sources */,
 				B10000000000000000000003 /* FolderSidebar.swift in Sources */,
@@ -436,6 +459,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FC0000000000000000000005 /* FirstLetterTests.swift in Tests */,
+				FC0000000000000000000004 /* FirstLetterView.swift in Tests */,
+				FC0000000000000000000003 /* FirstLetterPractice.swift in Tests */,
+				FC0000000000000000000002 /* FirstLetterResults.swift in Tests */,
+				FC0000000000000000000001 /* FirstLetter.swift in Tests */,
 				B200000000000000000000B1 /* LibraryStorage.swift in Tests */,
 				B200000000000000000000B2 /* LibraryFixtureSchema.swift in Tests */,
 				B200000000000000000000B3 /* SyntheticLibrary.swift in Tests */,

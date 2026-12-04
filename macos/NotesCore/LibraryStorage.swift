@@ -146,7 +146,7 @@ struct DevelopmentLibrary {
         }
     }
 
-    fileprivate static func entry(at url: URL) throws -> stat? {
+    static func entry(at url: URL) throws -> stat? {
         var info = stat()
         if lstat(url.path, &info) == 0 { return info }
         if errno == ENOENT { return nil }

@@ -35,6 +35,15 @@ final class EditorBridge: ObservableObject {
         ready = false
     }
 
+    #if NOTES_DEV || NOTES_DEV_TESTS
+    func practiceContent(forNoteID noteID: String, in window: NSWindow) async throws -> AudioMoveContent {
+        guard let coordinator = webView?.navigationDelegate as? NoteEditorWebView.Coordinator else {
+            throw LibraryError.message("The editor is loading. Try Start again.")
+        }
+        return try await coordinator.capturePracticeContent(forNoteID: noteID, in: window)
+    }
+    #endif
+
     func html() async throws -> String {
         guard let webView else {
             throw LibraryError.message("The editor is not open.")
@@ -391,6 +400,36 @@ struct NoteEditorWebView: NSViewRepresentable {
         var moveBaseline: AudioMoveContent? {
             loadedGeneration == loadGeneration ? loadedContent : nil
         }
+
+        #if NOTES_DEV || NOTES_DEV_TESTS
+        func capturePracticeContent(forNoteID id: String, in window: NSWindow) async throws -> AudioMoveContent {
+            guard isMounted, let webView = bridge.webView, webView.window === window, noteID == id,
+                  moveBaseline != nil, !isLoadingNote else {
+                throw LibraryError.message("The editor is loading. Try Start again.")
+            }
+            let generation = loadGeneration
+            let value = try await webView.evaluateJavaScript("window.notesEditor.practiceSnapshot(\(generation))")
+            guard isMounted, bridge.webView === webView, webView.window === window, noteID == id,
+                  loadGeneration == generation, !isLoadingNote else {
+                throw LibraryError.message("The note changed during capture. Try Start again.")
+            }
+            guard let json = value as? String else {
+                throw LibraryError.message("The editor did not return the practice text. Try Start again.")
+            }
+            let capture = try JSONDecoder().decode(PracticeEditorCapture.self, from: Data(json.utf8))
+            if capture.status == "composing" {
+                throw LibraryError.message("Finish composing text in the note, then try Start again.")
+            }
+            guard capture.status == "ready", capture.generation == generation,
+                  let revision = capture.documentRevision, revision >= lastDocumentRevision,
+                  let title = capture.title, let html = capture.html,
+                  let saved = moveBaseline, let baseline = acknowledgedEditorContent else {
+                throw LibraryError.message("The editor changed during capture. Try Start again.")
+            }
+            return AudioMoveContent(title: title == baseline.title ? saved.title : title,
+                                    html: html == baseline.html ? saved.html : html)
+        }
+        #endif
 
         func lockForAudioMove() async throws -> AudioMoveEditorSnapshot {
             guard isMounted, let webView = bridge.webView, moveBaseline != nil, !isLoadingNote else {

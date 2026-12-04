@@ -1,4 +1,7 @@
 import Foundation
+#if NOTES_DEV || NOTES_DEV_TESTS
+import libxml2
+#endif
 
 enum ReadingHTML {
     /// Plain text from the start of a note body, for the list preview.
@@ -32,6 +35,98 @@ enum ReadingHTML {
         let collapsed = decoded.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    #if NOTES_DEV || NOTES_DEV_TESTS
+    static let practiceExtractionVersion = 2
+
+    /// Extracts visible prose from an inert HTML tree, without loading external resources.
+    static func practiceBody(in html: String) throws -> String {
+        let wrapped = "<html><body>" + html + "</body></html>"
+        let options = HTML_PARSE_NONET.rawValue | HTML_PARSE_NOERROR.rawValue | HTML_PARSE_NOWARNING.rawValue
+        guard let count = Int32(exactly: wrapped.utf8.count),
+              let document = wrapped.withCString({ htmlReadMemory($0, count, nil, "UTF-8", Int32(options)) })
+        else { throw LibraryError.message("The note body could not be read for practice.") }
+        defer { xmlFreeDoc(document) }
+        let blocks: Set<String> = ["p", "div", "li", "ul", "ol", "pre", "blockquote", "section",
+                                   "article", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "table"]
+        let excluded: Set<String> = ["head", "script", "style", "template", "noscript", "figure",
+                                     "figcaption", "audio", "video", "picture", "img", "object",
+                                     "embed", "iframe", "svg", "canvas", "input", "button"]
+        var text = ""
+        var pendingBoundary = false
+        var hasTrailingCollapsibleSpace = false
+
+        func trimCollapsibleSpace() {
+            if hasTrailingCollapsibleSpace { text.removeLast() }
+            hasTrailingCollapsibleSpace = false
+        }
+
+        func boundary() {
+            pendingBoundary = !text.isEmpty && !text.hasSuffix("\n")
+        }
+
+        func append(_ value: String, preservingWhitespace: Bool = false) {
+            if pendingBoundary || value.hasPrefix("\n") { trimCollapsibleSpace() }
+            if pendingBoundary { text.append("\n") }
+            pendingBoundary = false
+            text.append(contentsOf: value)
+            hasTrailingCollapsibleSpace = !preservingWhitespace && value.hasSuffix(" ")
+        }
+
+        func attribute(_ name: String, on node: xmlNodePtr) -> String? {
+            let value = name.withCString { xmlGetProp(node, $0) }
+            guard let value else { return nil }
+            defer { xmlFree(value) }
+            return String(cString: value)
+        }
+
+        func visit(_ node: xmlNodePtr, preservingWhitespace: Bool = false) {
+            let element = node.pointee
+            if element.type == XML_TEXT_NODE {
+                let raw = element.content.map { String(cString: $0) } ?? ""
+                let value = preservingWhitespace ? raw :
+                    raw.replacingOccurrences(of: #"[\t\r\n ]+"#, with: " ", options: .regularExpression)
+                if pendingBoundary && value.trimmingCharacters(in: .whitespaces).isEmpty { return }
+                if text.isEmpty || text.hasSuffix("\n") || text.hasSuffix(" ") || pendingBoundary {
+                    let trimmed = preservingWhitespace ? value : String(value.drop(while: { $0 == " " }))
+                    if !trimmed.isEmpty { append(trimmed, preservingWhitespace: preservingWhitespace) }
+                } else {
+                    append(value, preservingWhitespace: preservingWhitespace)
+                }
+                return
+            }
+            guard element.type == XML_ELEMENT_NODE, let namePointer = element.name else { return }
+            let name = String(cString: namePointer).lowercased()
+            let style = attribute("style", on: node)?.lowercased() ?? ""
+            let hiddenStyle = style.range(of: #"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!important\s*)?(?:;|$)"#,
+                                          options: .regularExpression) != nil
+            let classes = Set((attribute("class", on: node) ?? "").split(whereSeparator: \.isWhitespace))
+            guard !excluded.contains(name), attribute("hidden", on: node) == nil,
+                  attribute("aria-hidden", on: node)?.lowercased() != "true",
+                  attribute("data-nn-storage-path", on: node) == nil,
+                  classes.isDisjoint(with: ["nn-audio-embed", "nn-attachment", "nn-file-embed"]),
+                  !hiddenStyle else { return }
+            if name == "br" {
+                append("\n")
+                return
+            }
+            if blocks.contains(name) { boundary() }
+            let start = text.utf8.count
+            var child = element.children
+            while let current = child {
+                visit(current, preservingWhitespace: preservingWhitespace || name == "pre")
+                child = current.pointee.next
+            }
+            if name == "p", text.utf8.count == start { append("\n") }
+            if blocks.contains(name) { boundary() }
+            if ["td", "th"].contains(name), !text.hasSuffix(" ") { append(" ") }
+        }
+
+        if let root = xmlDocGetRootElement(document) { visit(root) }
+        trimCollapsibleSpace()
+        return text.trimmingCharacters(in: .newlines)
+    }
+    #endif
 
     /// Text a search compares, including attachment file names and display names.
     static func searchText(in html: String, displayNames: [String: String]) -> String {

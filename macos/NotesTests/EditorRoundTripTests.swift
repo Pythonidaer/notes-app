@@ -668,3 +668,69 @@ private final class EditorChangeReceiver: NSObject, WKScriptMessageHandler {
         }
     }
 }
+
+extension EditorRoundTripTests {
+    @MainActor
+    func testPracticeSnapshotReadsPendingTypingWithoutChangingSelectionOrUndo() async throws {
+        let webView = try await session.load(session.page)
+        let (url, database) = try Fixture.importedLibrary()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let note = try database.createNote(folderID: nil)
+        let store = LibraryStore()
+        store.load(file: url)
+        let editorID = UUID()
+        let acknowledged = expectation(description: "Normal autosave persists pending editor text")
+        let receiver = EditorChangeReceiver { data in
+            guard let change = try? JSONDecoder().decode(EditorChangePayload.self, from: data),
+                  change.html.contains("Pending") else { return }
+            XCTAssertFalse((try? database.note(id: note.id).bodyHTML.contains("Pending")) ?? true)
+            store.recordEditorDraft(editorID: editorID, noteID: note.id, generation: change.generation,
+                                    documentRevision: change.documentRevision, expected: AudioMoveContent(note),
+                                    content: AudioMoveContent(title: change.title, html: change.html)) { _ in
+                acknowledged.fulfill()
+            }
+        }
+        let messages = webView.configuration.userContentController
+        messages.add(receiver, name: "noteChanged")
+        defer { messages.removeScriptMessageHandler(forName: "noteChanged") }
+        let card = #"<figure class="nn-audio-embed" data-nn-storage-path="test.wav" data-nn-file-name="Test.wav" data-opaque="keep"><figcaption>Test.wav</figcaption></figure>"#
+        let source = "<p>Original</p>" + card
+        let json = try await session.string("""
+            (() => {
+              const body = \(try session.json(source));
+              const figure = {path: 'test.wav', html: \(try session.json(card))};
+              notesEditor.setNote('Title', body, '', 7, [figure], true);
+              if (JSON.parse(notesEditor.practiceSnapshot(7)).status !== 'loading') throw Error('load gate');
+              notesEditor.acknowledgeLoad(7);
+              notesEditor.selectText('Original');
+              notesEditor.insertHTML('Pending ');
+              const selection = getSelection();
+              const anchor = selection.anchorNode;
+              const offset = selection.anchorOffset;
+              const snapshot = notesEditor.practiceSnapshot(7);
+              if (anchor !== selection.anchorNode || offset !== selection.anchorOffset) throw Error('caret changed');
+              if (snapshot !== notesEditor.practiceSnapshot(7)) throw Error('revision changed');
+              if (JSON.parse(notesEditor.practiceSnapshot(6)).status !== 'loading') throw Error('stale load');
+              return snapshot;
+            })()
+            """, in: webView)
+        let capture = try JSONDecoder().decode(PracticeEditorCapture.self, from: Data(json.utf8))
+        XCTAssertEqual(capture.title, "Title")
+        XCTAssertEqual(capture.generation, 7)
+        XCTAssertNotNil(capture.documentRevision)
+        let html = try XCTUnwrap(capture.html)
+        XCTAssertTrue(html.contains("Pending Original"))
+        XCTAssertTrue(html.contains(card))
+        XCTAssertFalse(try database.note(id: note.id).bodyHTML.contains("Pending"))
+        await fulfillment(of: [acknowledged], timeout: 4)
+        XCTAssertEqual(try database.note(id: note.id).bodyHTML, html)
+        messages.removeScriptMessageHandler(forName: "noteChanged")
+        try await session.evaluate("notesEditor.undo()", in: webView)
+        let undone = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertFalse(undone.contains("Pending"))
+        XCTAssertTrue(undone.contains(card))
+        try await session.evaluate("notesEditor.redo()", in: webView)
+        let redone = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(redone, html)
+    }
+}

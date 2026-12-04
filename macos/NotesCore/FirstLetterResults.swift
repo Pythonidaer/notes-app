@@ -1,0 +1,90 @@
+#if NOTES_DEV || NOTES_DEV_TESTS
+import CryptoKit
+import Foundation
+
+struct FirstLetterRevision: Codable, Equatable {
+    let sourceHash: String
+    let extractionVersion: Int
+    let tokenizationVersion: Int
+
+    init(body: String) {
+        sourceHash = Self.digest(body.precomposedStringWithCanonicalMapping)
+        extractionVersion = ReadingHTML.practiceExtractionVersion
+        tokenizationVersion = FirstLetterSource.tokenizationVersion
+    }
+
+    static func digest(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+struct FirstLetterBest: Codable, Equatable {
+    var version = 1
+    let score: FirstLetterScore
+    let revision: FirstLetterRevision
+}
+
+/// Serializes the read, comparison and atomic replacement across all practice windows.
+actor FirstLetterResults {
+    struct Location {
+        let directory: URL
+        let file: URL
+
+        func checkFile() throws -> Bool {
+            guard let info = try DevelopmentLibrary.entry(at: file) else { return false }
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_nlink == 1 else {
+                throw LibraryError.message("The practice result is not a regular library file.")
+            }
+            return true
+        }
+    }
+
+    private let storage: @Sendable () throws -> LibraryStorage
+    private let write: @Sendable (Data, URL) throws -> Void
+
+    init(storage: @escaping @Sendable () throws -> LibraryStorage,
+         write: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) {
+        self.storage = storage
+        self.write = write
+    }
+
+    func best(forNoteID noteID: String) throws -> FirstLetterBest? {
+        try read(at: location(forNoteID: noteID))
+    }
+
+    /// Calls onWrite only when the completed result needs a disk write.
+    func save(_ result: FirstLetterBest, forNoteID noteID: String,
+              onWrite: @Sendable () -> Void = {}) throws -> FirstLetterBest {
+        guard result.score.isValid, result.version == 1 else {
+            throw LibraryError.message("The practice result is invalid.")
+        }
+        let location = try location(forNoteID: noteID)
+        if let best = try read(at: location), !result.score.exceeds(best.score) { return best }
+        onWrite()
+        try DevelopmentLibrary.checkDirectory(location.directory, create: true)
+        _ = try location.checkFile()
+        try write(JSONEncoder().encode(result), location.file)
+        return result
+    }
+
+    private func location(forNoteID noteID: String) throws -> Location {
+        let root = try storage().database.deletingLastPathComponent()
+        try DevelopmentLibrary.checkDirectory(root)
+        let directory = root.appendingPathComponent("practice", isDirectory: true)
+        if try DevelopmentLibrary.entry(at: directory) != nil {
+            try DevelopmentLibrary.checkDirectory(directory)
+        }
+        let file = directory.appendingPathComponent(FirstLetterRevision.digest(noteID) + ".json")
+        return Location(directory: directory, file: file)
+    }
+
+    private func read(at location: Location) throws -> FirstLetterBest? {
+        guard try location.checkFile() else { return nil }
+        let result = try JSONDecoder().decode(FirstLetterBest.self, from: Data(contentsOf: location.file))
+        guard result.version == 1, result.score.isValid else {
+            throw LibraryError.message("The saved practice result is invalid.")
+        }
+        return result
+    }
+}
+#endif

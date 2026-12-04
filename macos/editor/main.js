@@ -598,6 +598,13 @@ function makeAudioMovePatch() {
 }
 
 window.notesEditor = {
+  practiceSnapshot(expectedGeneration) {
+    if (generation !== expectedGeneration || awaitingLoadAcknowledgement || !loadedContent) {
+      return JSON.stringify({ status: "loading" });
+    }
+    if (editor.view.composing) return JSON.stringify({ status: "composing" });
+    return JSON.stringify({ status: "ready", generation, documentRevision, ...moveContent() });
+  },
   audioMoveSelection(position) {
     const paths = [];
     let index = -1;

@@ -49,6 +49,9 @@ struct NotesApp: App {
         }
         .defaultSize(width: 1180, height: 760)
         .commands {
+            #if NOTES_DEV
+            FirstLetterCommands(presenter: .shared)
+            #endif
             CommandGroup(after: .pasteboard) {
                 Divider()
                 Button {
