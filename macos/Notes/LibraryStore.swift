@@ -48,6 +48,10 @@ final class LibraryStore: ObservableObject {
 
     private var database: LibraryDatabase?
 
+    #if NOTES_DEV
+    weak var noteWindowPresenter: NoteWindowPresenter?
+    #endif
+
     var folders: [Folder] { snapshot?.folders ?? [] }
     var notes: [NoteSummary] { snapshot?.notes ?? [] }
     var colorSchemeName: String { snapshot?.profile.colorScheme ?? "light" }
@@ -183,6 +187,29 @@ final class LibraryStore: ObservableObject {
             createdAtSource: stored.createdAtSource
         )
     }
+
+    #if NOTES_DEV || NOTES_DEV_TESTS
+    func createClipNote(
+        audio: RecordedAudio, from sourceNoteID: String, storagePath: String, sourceURL: URL,
+        in folderID: String?, using storage: LibraryStorage
+    ) throws -> NoteDetail {
+        guard let database else { throw LibraryError.missingDatabase }
+        let resolved = try AudioLocator.fileURL(storagePath: storagePath, roots: storage.audioRoots)
+        guard resolved == sourceURL, !isMovingAudio(in: sourceNoteID),
+              editorDrafts.filter({ $0.key.noteID == sourceNoteID }).values.allSatisfy({ draft in
+                  ReadingHTML.containsAudio(at: storagePath, in: draft.content.html)
+              }) else {
+            throw LibraryError.message("The source attachment changed. Open Trim Clip again.")
+        }
+        return try database.createClipNote(audio: audio, from: sourceNoteID, storagePath: storagePath, in: folderID)
+    }
+
+    /// Refreshes the library after commit, without changing any existing window's selection.
+    func refreshAfterClipSave(_ noteID: String) throws {
+        guard let database else { throw LibraryError.missingDatabase }
+        try refreshSavedNote(id: noteID, in: database)
+    }
+    #endif
 
     /// Throws only before an import has committed, so the importer can safely discard its copies.
     func appendImportedAudio(_ html: String, toNoteWithID id: String) throws {

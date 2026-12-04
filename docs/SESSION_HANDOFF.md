@@ -437,6 +437,40 @@ The sequential run upgraded 50 recording identities, with 45 replacements and fi
 
 Final integrity and comparison checks matched all 301 preexisting note rows, every other table, all original audio, and skipped sidecars against the snapshot. Only the 50 validated sidecars changed. Existing inserted paragraphs are included in the note-body comparison. After a normal relaunch, three checked recordings each showed white active words during playback and opened their caches with zero recognition starts. The app was left paused and Cursor brought forward. The later tooling checkpoint used disposable synthetic fixtures and fake helpers to check candidate-byte binding, explicit pilot selection, and reconciliation after publication. The historical production results were carried forward from the Mac run. See the [resume and rollback procedure](../scripts/transcript-timing/README.md#resume-and-rollback) for digest checks before recovery.
 
+## Trim Clip in Notes Dev
+
+**Trim Clip** in a saved-audio sidebar opens a compact resizable window. One waveform fits the full recording at every width. Drag the handles or focus one and use Left or Right for 0.1-second adjustments, with Shift for one-second adjustments. Click or scrub within the selection to seek. Play and Pause use the shared player and the same zero-based range used for export. Play resumes from a paused or sought position and restarts from the selection start after completion. Moving a handle invalidates the preview, and Reset Selection restores the full recording. Closing the trim window or owning note cancels uncommitted work.
+
+Trim opens a modal save sheet with Name and Folder. Save exports a validated M4A into managed storage under a fresh UUID and commits one new note with its audio figure. The destination starts at the source note's folder and includes Unfiled. A blank name becomes **Untitled Clip**. The new note opens in its own editor window. The original file, attachment, text, and cache stay separate. Saved-audio transcript viewing in Notes Dev reads caches only and still offers explicit **Transcribe** for uncached audio.
+
+### Automated checks
+
+`npm run test:dev` passed 153 macOS tests and 12 editor tests. The clip tests covered finite range rules, shared preview play, pause, resume, seek, completion and replay, decoded markers and duration, AAC input, independent M4A paths and absent derived caches, source and cache preservation, captured destination and missing-folder rejection, reopen, cancellation, export and database failures, changed source hash, concurrent and repeated Save, and a postcommit presentation failure.
+
+The 24 kHz synthetic boundary test cut 62.1234–63.7891 seconds out of a 185-second WAV. It excluded the markers outside both ends. With a 2 ms analysis window and a fixed amplitude threshold, the first in-range marker matched its expected position and the last was 0.30 ms late. Decoded length was 0.05 ms longer than requested. The preview completed at the same duration within the test tolerance. These measurements describe the synthetic cut and do not establish sample-exact boundaries for every input. MP3 boundary accuracy was not characterized.
+
+### Signed Mac checks
+
+A signed Notes Dev copy used the existing four entitlements, an isolated synthetic support directory, and fake saved-file recognition callbacks. On the 185-second marker recording, the 760-point-wide trim window displayed the full timeline. Dragging and keyboard arrows moved the handles. Resizing to 900 points rescaled the waveform and preserved the 13.98-second selection. Screen captures showed the playhead advance, stay fixed while paused, resume from that position, jump on seek, stop at the end, and restart at the start. Dragging a boundary during playback returned the transport to Play. Reset restored 0:00.00–3:05.00.
+
+Trim opened the save sheet with the source's nested Rehearsal folder selected. Cancel left the note count and selected range alone. Selecting Unfiled and saving a synthetic trim created a UUID-backed M4A and opened its new note. The source audio hash matched and the fake recognizer was never called. The earlier signed acceptance also verified reopening and playing a saved clip after relaunch, preservation of an edit made while the trim window was open, and creation of **Untitled Clip** in the source folder. The interactive Dev library and production were untouched.
+
+### Pending source edit checkpoint review
+
+No checkpoint blocker was found in the source and destination identity, preview ownership, cancellation, commit and cleanup, or production gating paths. A disposable signed Notes Dev copy used the normal 600 ms editor autosave debounce and read-only timing diagnostics in the copy. The source was the 185-second synthetic marker recording with a seeded cached transcript. With the trim Save sheet already open, the source text was edited through WebKit and Save was immediately invoked through its accessibility action. There was no manual flush. The diagnostics showed the new draft queued, with the source database row still missing the edit at Save (64.5 ms after queueing) and at the clip commit (147.8 ms). Normal autosave wrote the latest text at 605.7 ms.
+
+The clip opened in a new note. The source reopened with the edit both before and after a normal app relaunch. Its saved HTML differed only by the typed marker, the attachment figure matched exactly, and the source audio and cached transcript SHA-256 hashes matched. The saved clip had its own file, contained none of the source text, and had no transcript sidecar. The source's cached transcript opened after relaunch with no fake recognition invocation.
+
+The focused run passed seven macOS tests: six audio clip tests and a new deterministic store test that queues a draft, commits and refreshes the clip in the same main-actor turn, then awaits normal autosave and reopens SQLite. This covers the commit-before-autosave ordering without relying on UI timing. The preceding full run passed 153 macOS tests and 12 editor tests.
+
+### Audio appearance polish
+
+Notes Dev uses native scissors and clockwise-arrow icons for **Trim Clip** and **Transcribe Again…**. The sidebar header buttons share a 22 × 22 point frame and circular hover fill. The sidebar and Trim Clip share dark audio surfaces of `#141414` for controls and `#181818` for the waveform. The signed disposable Dev check measured those screenshot colors and verified equal button hit frames and hover fills, overflow icons and ordering, Close, playback, the replacement confirmation through Cancel, and the Trim Clip window in dark and light. The light surfaces remained white. This presentation-only pass used a focused build and UI check.
+
+Separately, the user manually confirmed that a trimmed clip could be transcribed after saving it in a note. This was user-reported manual verification. No recognition was run during the polish pass.
+
+Existing-note destinations, multiple ranges, saved-audio overflow transcription actions, and replacement UI changes are deferred. M4A is the only clip export format.
+
 ## Storage and safety
 
 | Use | Location |

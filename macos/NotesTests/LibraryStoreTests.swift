@@ -49,6 +49,47 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertFalse(store.isLoadingNote)
     }
 
+    func testTrimClipPreservesPendingSourceDraftAcrossCommitAndRefresh() async throws {
+        let audioRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-trim-draft-\(UUID())", isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: audioRoot, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: audioRoot) }
+        let sourcePath = "source.wav"
+        let sourceURL = audioRoot.appendingPathComponent(sourcePath)
+        try Data([0x01]).write(to: sourceURL)
+        let sourceAudio = RecordedAudio(storagePath: sourcePath, fileName: "Source", mimeType: "audio/wav",
+                                        sizeBytes: 1, uploadedAt: Date())
+        store.saveNote(id: first.id, title: "Source", bodyHTML: "<p>Before edit</p>" + sourceAudio.figureHTML,
+                       createdAtSource: first.createdAtSource)
+        XCTAssertTrue(store.selectNote(first.id))
+        let source = try XCTUnwrap(store.note(id: first.id))
+        let draft = AudioMoveContent(title: source.title, html: "<p>Pending trim edit</p>" + sourceAudio.figureHTML)
+        let acknowledged = expectation(description: "Normal autosave acknowledges the original editor draft")
+        store.recordEditorDraft(editorID: UUID(), noteID: source.id, generation: 1, documentRevision: 1,
+                                expected: AudioMoveContent(source), content: draft) { saved in
+            XCTAssertEqual(saved, draft)
+            acknowledged.fulfill()
+        }
+
+        // Commit and refresh in the same actor turn as draft registration, before the debounce can fire.
+        XCTAssertEqual(store.note(id: source.id), source)
+        let storage = LibraryStorage(database: url, managedAudio: audioRoot, audioRoots: [audioRoot])
+        let clip = RecordedAudio(storagePath: "clip.m4a", fileName: "Trimmed", mimeType: "audio/mp4",
+                                 sizeBytes: 1, uploadedAt: Date())
+        let created = try store.createClipNote(audio: clip, from: source.id, storagePath: sourcePath,
+                                               sourceURL: sourceURL, in: nil, using: storage)
+        try store.refreshAfterClipSave(created.id)
+        XCTAssertEqual(store.selectedNoteID, source.id)
+        XCTAssertEqual(store.note(id: source.id), source)
+        XCTAssertEqual(store.note(id: created.id)?.bodyHTML, clip.figureHTML + "<p></p>")
+
+        await fulfillment(of: [acknowledged], timeout: 3)
+        let reopened = try LibraryDatabase.open(file: url)
+        XCTAssertEqual(AudioMoveContent(try reopened.note(id: source.id)), draft)
+        XCTAssertEqual(try reopened.note(id: created.id), created)
+    }
+
     func testSavingRefreshesOnlyThatNotesSummaryAndSearch() throws {
         store.saveNote(id: other.id, title: "Groceries", bodyHTML: "<p>Pineapple and rye</p>", createdAtSource: "")
         let unrelated = try XCTUnwrap(store.notes.first { $0.id == other.id })

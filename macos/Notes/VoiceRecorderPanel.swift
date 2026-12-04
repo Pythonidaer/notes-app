@@ -24,6 +24,9 @@ struct VoiceRecorderPanel: View {
                     TranscriptPane(recorder: recorder)
                 } else {
                     AudioWaveformView(recorder: recorder)
+                        #if NOTES_DEV
+                        .background(AudioAppearance.waveformFill(isDark: colorSchemeName == "dark"))
+                        #endif
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -42,7 +45,7 @@ struct VoiceRecorderPanel: View {
                 .padding(.bottom, 14)
         }
         .frame(maxHeight: .infinity)
-        .background(NoteChrome.noteFill(for: colorSchemeName))
+        .background(AudioAppearance.panelFill(for: colorSchemeName))
         #if NOTES_DEV
         .alert("Replace Saved Transcript?", isPresented: $replaceTranscriptShown) {
             Button("Transcribe Again", action: recorder.transcribeAgain)
@@ -75,10 +78,27 @@ struct VoiceRecorderPanel: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            #if NOTES_DEV
+            moreMenu
+                .modifier(AudioHeaderControl())
+            Button {
+                Task { await recorder.finish() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: AudioHeaderControl.diameter, height: AudioHeaderControl.diameter)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .modifier(AudioHeaderControl())
+            .help("Close")
+            .accessibilityLabel("Close")
+            #else
             moreMenu
             CircleIconButton(symbol: "xmark", help: "Close") {
                 Task { await recorder.finish() }
             }
+            #endif
         }
     }
 
@@ -112,8 +132,16 @@ struct VoiceRecorderPanel: View {
             .disabled(recorder.isNewRecording)
             #if NOTES_DEV
             if !recorder.isNewRecording {
-                Button("Transcribe Again…") { replaceTranscriptShown = true }
-                    .disabled(!recorder.canTranscribeAgain)
+                Button(action: recorder.trimClip) {
+                    Label("Trim Clip", systemImage: "scissors")
+                }
+                .disabled(!recorder.canTrimClip)
+                Button {
+                    replaceTranscriptShown = true
+                } label: {
+                    Label("Transcribe Again…", systemImage: "arrow.clockwise")
+                }
+                .disabled(!recorder.canTranscribeAgain)
             }
             #endif
             Divider()
@@ -123,10 +151,14 @@ struct VoiceRecorderPanel: View {
                 Label(recorder.isNewRecording ? "Delete" : "Remove from Note", systemImage: "trash")
             }
         } label: {
+            #if NOTES_DEV
+            Image(nsImage: AudioHeaderControl.menuSymbol)
+            #else
             Image(systemName: "ellipsis")
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 22, height: 22)
                 .background(Circle().fill(Color.primary.opacity(0.12)))
+            #endif
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -144,12 +176,7 @@ struct VoiceRecorderPanel: View {
                     .font(.system(size: 19))
             }
             .help("Back 15 Seconds")
-            Button(action: recorder.togglePlayback) {
-                Image(systemName: recorder.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22))
-                    .frame(width: 28)
-            }
-            .help(recorder.isPlaying ? "Pause" : "Play")
+            AudioPlayPauseButton(isPlaying: recorder.isPlaying, action: recorder.togglePlayback)
             Button {
                 recorder.skip(by: 15)
             } label: {
@@ -230,15 +257,60 @@ struct VoiceRecorderPanel: View {
     }
 }
 
+enum AudioAppearance {
+    static func panelFill(for colorSchemeName: String) -> Color {
+        #if NOTES_DEV
+        if colorSchemeName == "dark" { return Color(white: 20.0 / 255) }
+        #endif
+        return NoteChrome.noteFill(for: colorSchemeName)
+    }
+
+    #if NOTES_DEV
+    static func waveformFill(isDark: Bool) -> Color {
+        isDark ? Color(white: 24.0 / 255) : .clear
+    }
+    #endif
+}
+
+#if NOTES_DEV
+private struct AudioHeaderControl: ViewModifier {
+    static let diameter: CGFloat = 22
+    @State private var hovered = false
+
+    // The borderless menu adds three points per side. Give it a padded image that
+    // leaves the same 22-point click target as the adjacent button.
+    static let menuSymbol: NSImage = {
+        let size = NSSize(width: diameter - 6, height: diameter)
+        let symbol = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+        let image = NSImage(size: size, flipped: false) { rect in
+            if let symbol {
+                symbol.draw(in: NSRect(x: rect.midX - symbol.size.width / 2,
+                                       y: rect.midY - symbol.size.height / 2,
+                                       width: symbol.size.width, height: symbol.size.height))
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: Self.diameter, height: Self.diameter)
+            .background(Circle().fill(Color.primary.opacity(hovered ? 0.18 : 0.12)))
+            .onHover { hovered = $0 }
+    }
+}
+#endif
+
 /// Recorded audio scrolling past a fixed playhead, as in Notes. Dragging scrubs when the audio can be played.
 private struct AudioWaveformView: View {
     @ObservedObject var recorder: VoiceRecorderCoordinator
     @State private var dragStartTime: TimeInterval?
 
     private let pointsPerSecond: CGFloat = 120
-    private let barWidth: CGFloat = 1.5
     private let tickAreaHeight: CGFloat = 26
-    private let recordedColor = Color(red: 1, green: 0.27, blue: 0.23)
 
     var body: some View {
         Canvas { context, size in
@@ -266,20 +338,14 @@ private struct AudioWaveformView: View {
         let firstVisible = now - Double(playheadX / pointsPerSecond)
         let lastVisible = now + Double((size.width - playheadX) / pointsPerSecond)
         let levels = recorder.levels
-        let maxBar = min(waveHeight, 360) * 0.85
         for index in AudioLevel.visibleRange(of: levels, from: firstVisible, to: lastVisible) {
             let sample = levels[index]
-            let x = playheadX + CGFloat(sample.time - now) * pointsPerSecond - barWidth
-            let height = max(1.5, CGFloat(sample.level) * maxBar)
-            let rect = CGRect(x: x, y: waveHeight / 2 - height / 2, width: barWidth, height: height)
-            let played = sample.time <= now + 0.001
-            context.fill(
-                Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                with: .color(played ? recordedColor : Color.secondary.opacity(0.5))
-            )
+            let x = playheadX + CGFloat(sample.time - now) * pointsPerSecond - AudioWaveformStyle.barWidth
+            AudioWaveformStyle.drawBar(in: &context, x: x, height: waveHeight, level: sample.level,
+                                      played: sample.time <= now + 0.001)
         }
         drawTicks(in: &context, width: size.width, playheadX: playheadX, waveHeight: waveHeight, now: now)
-        drawPlayhead(in: &context, x: playheadX, height: waveHeight)
+        AudioWaveformStyle.drawPlayhead(in: &context, x: playheadX, height: waveHeight)
     }
 
     /// Quarter-second marks with a label every second, scrolling with the audio.
@@ -317,7 +383,38 @@ private struct AudioWaveformView: View {
         }
     }
 
-    private func drawPlayhead(in context: inout GraphicsContext, x: CGFloat, height: CGFloat) {
+}
+
+struct AudioPlayPauseButton: View {
+    let isPlaying: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let title = isPlaying ? "Pause" : "Play"
+        Button(action: action) {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 22))
+                .frame(width: 28)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
+enum AudioWaveformStyle {
+    static let barWidth: CGFloat = 1.5
+    private static let recordedColor = Color(red: 1, green: 0.27, blue: 0.23)
+
+    static func drawBar(in context: inout GraphicsContext, x: CGFloat, height: CGFloat, level: Float,
+                        played: Bool, isSelected: Bool = true) {
+        let barHeight = max(1.5, CGFloat(level) * min(height, 360) * 0.85)
+        let rect = CGRect(x: x, y: (height - barHeight) / 2, width: barWidth, height: barHeight)
+        let color = played ? recordedColor : Color.secondary.opacity(isSelected ? 0.5 : 0.24)
+        context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color))
+    }
+
+    static func drawPlayhead(in context: inout GraphicsContext, x: CGFloat, height: CGFloat) {
         let accent = Color.accentColor
         context.stroke(
             Path { path in

@@ -65,6 +65,35 @@ final class VoiceRecorderCoordinator: ObservableObject {
     private var currentNoteID: String?
     var destination: VoiceRecorderDestination?
 
+    #if NOTES_DEV
+    weak var clipLibrary: LibraryStore?
+    private var clipEditor: AudioClipEditorController?
+
+    var canTrimClip: Bool { clip != nil && clipURL != nil && clipDuration > 0 }
+
+    func trimClip() {
+        if let clipEditor {
+            clipEditor.showWindow(nil)
+            clipEditor.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let clip, let clipURL, let originNoteID, let clipLibrary, canTrimClip,
+              let source = clipLibrary.note(id: originNoteID) else { return }
+        let editor = AudioClipEditorController(
+            sourceURL: clipURL, storagePath: clip.storagePath, source: source,
+            sourceName: displayName, levels: levels, store: clipLibrary
+        ) { [weak self] in
+            self?.clipEditor = nil
+        }
+        clipEditor = editor
+        editor.showWindow(nil)
+        editor.window?.makeKeyAndOrderFront(nil)
+    }
+
+    func closeClipEditor() { clipEditor?.window?.close() }
+
+    #endif
+
     private let recording = AudioRecordingService()
     private var liveTranscriber: LiveTranscriber?
     private var clipURL: URL?
@@ -467,12 +496,14 @@ final class VoiceRecorderCoordinator: ObservableObject {
 
     // MARK: Transcript
 
-    /// Shows or hides the transcript. A clip without one starts transcribing when it is shown.
+    /// Shows cached text in Notes Dev. Production can start recognition for uncached audio.
     func toggleTranscript() {
         showsTranscript.toggle()
+        #if !NOTES_DEV
         if showsTranscript, clipDetailsLoaded, transcript == nil, transcription == .idle {
             transcribe()
         }
+        #endif
     }
 
     /// Transcribes the open clip on this Mac.
@@ -739,9 +770,11 @@ final class VoiceRecorderCoordinator: ObservableObject {
             }
             #endif
             clipDetailsLoaded = true
+            #if !NOTES_DEV
             if showsTranscript, saved == nil, transcription == .idle {
                 transcribe()
             }
+            #endif
         }
     }
 

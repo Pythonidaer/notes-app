@@ -119,6 +119,14 @@ enum ReadingHTML {
         figures(in: html).map { audio(in: $0.opening) }
     }
 
+    #if NOTES_DEV || NOTES_DEV_TESTS
+    /// Matches the saved figure path whether it came from WebKit or the native reader.
+    static func containsAudio(at storagePath: String, in html: String) -> Bool {
+        let path = decodedEntities(storagePath)
+        return embeddedAudio(in: html).contains { decodedEntities($0.storagePath) == path }
+    }
+    #endif
+
     /// Reads text and playable attachment metadata in document order without launching WebKit.
     static func readingBlocks(in html: String) -> [ReadingBlock] {
         let html = replacing(#"<(?:script|style)\b[^>]*>[\s\S]*?</(?:script|style)>"#,
