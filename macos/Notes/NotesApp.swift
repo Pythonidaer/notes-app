@@ -27,19 +27,11 @@ struct NotesApp: App {
         Window(displayName, id: "main") {
             Group {
                 #if NOTES_DEV
-                VStack(spacing: 0) {
-                    Text("Notes Dev · Synthetic Library")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(.yellow)
-                    if case .failure(let error) = Self.developmentStartup {
-                        ContentUnavailableView("Notes Dev", systemImage: "lock.shield",
-                                               description: Text(error.localizedDescription))
-                    } else {
-                        ContentView(store: store)
-                    }
+                if case .failure(let error) = Self.developmentStartup {
+                    ContentUnavailableView("Notes Dev", systemImage: "lock.shield",
+                                           description: Text(error.localizedDescription))
+                } else {
+                    ContentView(store: store)
                 }
                 #else
                 ContentView(store: store)

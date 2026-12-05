@@ -670,6 +670,26 @@ Measured window frames reached 501 points in both apps with folders hidden. Appl
 
 Notes Dev applies the compact header before Search opens at 501 points. Apple Notes retained View Options until Search opened. The synthetic-library banner affects the appearance of the current Notes Dev toolbar tint. Runtime checks on macOS 14 and 15, live Reduce Motion, and full VoiceOver traversal remain pending. This checkpoint has no production promotion.
 
-### Next task
+## Notes Dev folders header and banner
 
-Correct the containment and order of New Folder and the sidebar toggle within the folders header alongside the native window controls. Trace toolbar placement independently of the banner. Remove the yellow Notes Dev banner while preserving the separate bundle and window identity, sandbox and entitlements, fixture validation, and storage isolation. Verify the header in expanded and collapsed states, through resizing, and after relaunch.
+Visual acceptance is pending. Notes Dev scopes New Folder and Hide Sidebar to the folder column’s toolbar. A flexible space precedes the two labeled items, in that order. When the folder column is hidden, the outer toolbar supplies one toggle that uses the existing manual preference and width-collapse state. The yellow Synthetic Library content row was removed. The Notes Dev window name, bundle ID, entitlement allowlist, fixture validation, and storage routing are intact.
+
+### Rendered verification
+
+Signed Notes Dev on macOS 26.6.2 used a freshly seeded, validated fixture in a separate directory within the Notes Dev container. A private source copy selected that directory and logged AppKit toolbar items. The baseline had a note-list More item, a tracking separator for divider 1, the custom sidebar toggle, New Folder, and `note-controls`. The default toggle was suppressed in the observed open and hidden states.
+
+The corrected open toolbar starts with `NSToolbarFlexibleSpaceItem`, `new-folder`, `folder-header-toggle`, then the tracking separator for folders divider 0. The two buttons were visible with separate accessibility labels. Their accessibility frames and the folders divider moved together by 53 points during a divider drag. At 501 points with folders hidden, the settled visible identifiers were `folder-sidebar-toggle`, `compact-note-list-title`, and `note-controls`. The slow drag, rapid size changes, manual hide, automatic collapse and restoration, and relaunch were exercised.
+
+The corrected layout was captured with and without the banner. In matched dark views, the toolbar stayed 52 points high, the content began 25 points higher after removal, and the yellow cast disappeared. Active and inactive dark and light captures and the minimum-width capture are private. The native close, minimize, and full-screen controls were exercised. New Folder canceled with Escape and created a folder with Return in the disposable fixture.
+
+Live checks covered inline Search expansion, blur, wide reset, query and scope retention, Clear, Command-F, progressive formatting overflow and return, and four formatting controls in a standalone note window. The full `npm run test:dev` run passed 175 macOS tests and 12 editor tests, including native toolbar item identity and editor round-trip coverage. Live editor selection and typing Undo/Redo, complete overflow command routing, keyboard traversal of the folder controls, full VoiceOver, live Reduce Motion, and macOS 14 and 15 runtime checks remain unverified.
+
+## Toolbar production review
+
+The production candidate uses the same folders-header placement verified in signed Notes Dev. The responsive detail item, Search presentation, overflow actions, 501-point minimum, and standalone toolbar are part of the review. Banner removal applies to the development window. Visual acceptance remains pending until Johnny explicitly confirms it.
+
+Focused checks on macOS 26.6.2 reused the disposable synthetic fixture. A live WebKit probe observed selected text survive opening the sidebar and resizing, and confirmed the same editor could undo and redo an inserted marker across toolbar transitions. Physical typing and keyboard Undo/Redo in that sequence were inconclusive. At compact width with Search expanded, overflow opened Format and applied Bold, inserted Tasks and Table, opened each Attachment destination and the idle recorder, and created a synthetic note. The Sort By, sort direction, and Group By Date submenus accepted changes. No audio was recorded, imported, or transcribed.
+
+The final full Notes Dev suite passed 175 macOS tests and 12 editor tests after sharing the folders-header code with the Notes scheme. The existing resize, Search, New Folder, standalone-window, and native-window checks still apply. Separate accessibility labels and activation are visible. With the Reduce Motion branch forced in the private review build, inline Search expanded at 501 points and returned to the icon after widening and narrowing. Physical keyboard traversal of New Folder and the toggle, full VoiceOver, the live system Reduce Motion setting, and macOS 14 and 15 runtime behavior remain unverified.
+
+Production review is limited to a separate build. Launch, installation, production storage access, and the backup and promotion workflow require separate approval. The proposed acceptance uses one designated synthetic note and a fresh verified backup and independent disposable restore. It checks only the toolbar and expects only that note’s creation and normal saves in the library. The preexisting database rows, schema, audio, transcripts, and practice results must match the quiescent baseline.

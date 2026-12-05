@@ -30,6 +30,20 @@ struct ContentView: View {
                 NavigationSplitView(columnVisibility: .constant(splitVisibility)) {
                     FolderSidebar(store: store, newFolderShown: $newFolderShown)
                         .toolbar(removing: .sidebarToggle)
+                        .toolbar {
+                            if sidebarOpen {
+                                // The sidebar's toolbar segment ends at its tracking separator.
+                                ToolbarItem(id: "folder-header-space", placement: .primaryAction) {
+                                    Spacer(minLength: 0)
+                                }
+                                ToolbarItem(id: "new-folder", placement: .primaryAction) {
+                                    newFolderButton
+                                }
+                                ToolbarItem(id: "folder-header-toggle", placement: .primaryAction) {
+                                    sidebarToggle
+                                }
+                            }
+                        }
                 } content: {
                     NoteListColumn(store: store, compactHeader: compactHeader) { noteID in
                         noteWindows.openNoteInNewWindow(noteID)
@@ -49,22 +63,9 @@ struct ContentView: View {
                     )
                 }
                 .toolbar {
-                    ToolbarItem(id: "folder-sidebar-toggle", placement: .navigation) {
-                        Button(action: toggleFolderSidebar) {
-                            Image(systemName: "sidebar.left")
-                        }
-                        .help(sidebarToggleTitle)
-                        .accessibilityLabel(sidebarToggleTitle)
-                    }
-                    if sidebarOpen {
-                        ToolbarItem(id: "new-folder", placement: .navigation) {
-                            Button {
-                                newFolderShown = true
-                            } label: {
-                                Image(systemName: "folder.badge.plus")
-                            }
-                            .help("New Folder")
-                            .accessibilityLabel("New Folder")
+                    if !sidebarOpen {
+                        ToolbarItem(id: "folder-sidebar-toggle", placement: .navigation) {
+                            sidebarToggle
                         }
                     }
                     if compactHeader {
@@ -132,6 +133,24 @@ struct ContentView: View {
 
     private var compactHeader: Bool {
         windowWidth > 0 && windowWidth < 580
+    }
+
+    private var newFolderButton: some View {
+        Button {
+            newFolderShown = true
+        } label: {
+            Image(systemName: "folder.badge.plus")
+        }
+        .help("New Folder")
+        .accessibilityLabel("New Folder")
+    }
+
+    private var sidebarToggle: some View {
+        Button(action: toggleFolderSidebar) {
+            Image(systemName: "sidebar.left")
+        }
+        .help(sidebarToggleTitle)
+        .accessibilityLabel(sidebarToggleTitle)
     }
 
     private var sidebarToggleTitle: String {
