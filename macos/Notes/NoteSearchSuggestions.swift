@@ -56,6 +56,8 @@ final class SearchSuggestionPanel: NSPanel {
         let screenRect = window.convertToScreen(inWindow)
         let size = list.fittingSize
         var origin = NSPoint(x: screenRect.minX, y: screenRect.minY - 2 - size.height)
+        let horizontalBounds = window.screen?.visibleFrame.intersection(window.frame) ?? window.frame
+        origin.x = max(horizontalBounds.minX, min(origin.x, horizontalBounds.maxX - size.width))
         if let visible = window.screen?.visibleFrame, origin.y < visible.minY {
             origin.y = screenRect.maxY + 2
         }
@@ -86,14 +88,15 @@ final class SuggestionListView: NSView {
     static let menuWidth: CGFloat = 247
     static let rowHeight: CGFloat = 22
     static let menuInset: CGFloat = 5
+    static var menuHeight: CGFloat {
+        CGFloat(NoteSearchScope.menuScopes.count) * rowHeight + menuInset * 2
+    }
     var onSelect: (NoteSearchScope) -> Void = { _ in }
 
     override var isFlipped: Bool { true }
 
     override var fittingSize: NSSize {
-        let rows = CGFloat(NoteSearchScope.menuScopes.count)
-        let height = Self.menuInset * 2 + Self.rowHeight * rows
-        return NSSize(width: Self.menuWidth, height: height)
+        NSSize(width: Self.menuWidth, height: Self.menuHeight)
     }
 
     init() {
@@ -149,6 +152,7 @@ private final class SearchSuggestionRow: NSControl {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 5
+        setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(scope.title)
         let icon = NSImageView()
@@ -200,6 +204,10 @@ private final class SearchSuggestionRow: NSControl {
     }
 
     override func mouseDown(with event: NSEvent) {
+        sendAction(action, to: target)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
         sendAction(action, to: target)
     }
 }

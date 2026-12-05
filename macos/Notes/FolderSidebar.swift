@@ -3,28 +3,13 @@ import SwiftUI
 
 struct FolderSidebar: View {
     @ObservedObject var store: LibraryStore
-    var sidebarOpen: Bool
-    @State private var newFolderShown = false
+    @Binding var newFolderShown: Bool
     @State private var newFolderName = "New Folder"
 
     var body: some View {
         FolderSourceList(store: store)
             .navigationTitle("Notes")
             .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
-            .toolbar {
-                if sidebarOpen {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            newFolderName = "New Folder"
-                            newFolderShown = true
-                        } label: {
-                            Image(systemName: "folder.badge.plus")
-                        }
-                        .help("New Folder")
-                        .accessibilityLabel("New Folder")
-                    }
-                }
-            }
             .sheet(isPresented: $newFolderShown) {
                 NewFolderDialog(
                     name: $newFolderName,
@@ -34,6 +19,9 @@ struct FolderSidebar: View {
                         newFolderShown = false
                     }
                 )
+            }
+            .onChange(of: newFolderShown) { _, shown in
+                if !shown { newFolderName = "New Folder" }
             }
     }
 }

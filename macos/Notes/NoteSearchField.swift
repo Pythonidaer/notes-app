@@ -15,10 +15,14 @@ struct NoteSearchField: View {
 
     @Binding var text: String
     @Binding var scope: NoteSearchScope?
+    var focusOnAppear = false
+    var width = Self.fieldWidth
+    var onFocusChange: (Bool) -> Void = { _ in }
     @FocusState private var focused: Bool
     /// The capsule is focused. The toolbar can focus the field without updating `focused`.
     @State private var searchFocused = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appearsActive) private var appearsActive
     @State private var findMonitor: Any?
     @StateObject private var clickMonitor = SearchClickMonitor()
 
@@ -45,8 +49,9 @@ struct NoteSearchField: View {
                 .background(SearchClearButtonArea(monitor: clickMonitor))
             }
         }
+        .opacity(appearsActive ? 1 : 0.56)
         .padding(.horizontal, 10)
-        .frame(width: Self.fieldWidth, height: Self.fieldHeight)
+        .frame(width: width, height: Self.fieldHeight)
         .background {
             ZStack {
                 Capsule().fill(fill)
@@ -75,6 +80,7 @@ struct NoteSearchField: View {
                 installFindMonitor(true)
             }
             clickMonitor.onBlur = {
+                focused = false
                 assignSearchFocused(false)
                 installFindMonitor(false)
                 publishSuggestions(focused: false)
@@ -83,10 +89,19 @@ struct NoteSearchField: View {
         }
         .onChange(of: focused) { _, isFocused in
             if isFocused {
-                clickMonitor.markSearchActive()
-                assignSearchFocused(true)
+                focusSearch()
             }
             installFindMonitor(isFocused || searchFocused)
+        }
+        .onChange(of: searchFocused) { _, focused in onFocusChange(focused) }
+        .task(id: focusOnAppear) {
+            guard focusOnAppear else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            focusSearch()
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            clickMonitor.requestFieldFocus()
         }
         .onDisappear {
             clickMonitor.remove()
@@ -134,13 +149,17 @@ struct NoteSearchField: View {
     }
 
     private var fill: Color {
-        colorScheme == .dark
-            ? Color(red: 25.0 / 255, green: 29.0 / 255, blue: 30.0 / 255)
-            : Color(red: 246.0 / 255, green: 246.0 / 255, blue: 248.0 / 255)
+        if colorScheme == .dark {
+            return appearsActive
+                ? Color(red: 25.0 / 255, green: 29.0 / 255, blue: 30.0 / 255)
+                : Color(red: 39.0 / 255, green: 43.0 / 255, blue: 44.0 / 255)
+        }
+        return Color(red: 246.0 / 255, green: 246.0 / 255, blue: 248.0 / 255)
     }
 
     private var hairline: Color {
-        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
+        (colorScheme == .dark ? Color.white : Color.black)
+            .opacity(appearsActive ? 0.13 : 0.04)
     }
 
     /// The field shows a suggestion title without searching for those words.
@@ -178,12 +197,14 @@ struct NoteSearchField: View {
         self.scope = scope
         text = ""
         focusSearch()
+        clickMonitor.requestFieldFocus()
     }
 
     private func clearSearch() {
         text = ""
         scope = nil
         focusSearch()
+        clickMonitor.requestFieldFocus()
     }
 
     /// Command-F finds inside the open note, including while this field is focused.
@@ -191,7 +212,10 @@ struct NoteSearchField: View {
         if install {
             guard findMonitor == nil else { return }
             findMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                noteFindKeyEquivalent(event) ? nil : event
+                guard isNoteFindKeyEquivalent(event), let fieldWindow = clickMonitor.capsule?.window,
+                      event.window === fieldWindow else { return event }
+                NotificationCenter.default.post(name: .showNoteFind, object: fieldWindow)
+                return nil
             }
             return
         }
@@ -214,6 +238,7 @@ private struct SearchSuggestionAnchor: NSViewRepresentable {
     func makeNSView(context: Context) -> SuggestionAnchorView {
         let view = SuggestionAnchorView()
         view.onLayout = { [weak coordinator = context.coordinator] in
+            coordinator?.monitor?.applyPendingFieldFocus()
             coordinator?.sync()
         }
         return view
@@ -239,6 +264,7 @@ private struct SearchSuggestionAnchor: NSViewRepresentable {
         monitor.capsule = view
         monitor.suggestions = coordinator
         coordinator.preparePanel()
+        monitor.applyPendingFieldFocus()
         coordinator.sync()
     }
 
@@ -362,6 +388,7 @@ final class SearchClickMonitor: ObservableObject {
     private var mouseMonitor: Any?
     private var resignKeyObserver: NSObjectProtocol?
     private weak var cachedSearchField: NSTextField?
+    private var needsFieldFocus = false
 
     /// Starts watching mouse-downs and the owning window's key state. Calling it again does nothing.
     func install() {
@@ -383,6 +410,7 @@ final class SearchClickMonitor: ObservableObject {
 
     /// Stops watching. The owning view calls this when it leaves the toolbar.
     func remove() {
+        needsFieldFocus = false
         if let mouseMonitor {
             NSEvent.removeMonitor(mouseMonitor)
             self.mouseMonitor = nil
@@ -402,6 +430,32 @@ final class SearchClickMonitor: ObservableObject {
     /// A focus that did not come through the click monitor still dismisses on the next outside click.
     func markSearchActive() {
         isActive = true
+    }
+
+    /// Focuses the inline field once its native view is attached.
+    func requestFieldFocus() {
+        needsFieldFocus = true
+        applyPendingFieldFocus()
+    }
+
+    func applyPendingFieldFocus() {
+        guard needsFieldFocus, let field = searchField, let window = field.window else { return }
+        needsFieldFocus = false
+        if !window.isKeyWindow, window.canBecomeKey {
+            window.makeKey()
+        }
+        if window.makeFirstResponder(field) {
+            DispatchQueue.main.async { [weak field] in
+                guard let field, let editor = field.currentEditor() as? NSTextView,
+                      field.window?.firstResponder === editor else { return }
+                let length = editor.string.utf16.count
+                if editor.selectedRange().length == length {
+                    editor.setSelectedRange(NSRange(location: length, length: 0))
+                }
+            }
+        } else {
+            needsFieldFocus = true
+        }
     }
 
     /// Shows or hides the menu before this mouse-down returns.
@@ -495,5 +549,101 @@ final class SearchClickMonitor: ObservableObject {
 
     deinit {
         remove()
+    }
+}
+
+/// Gives the native toolbar a stable range independently of the row's current contents.
+struct NoteToolbarSizing: NSViewRepresentable {
+    static let itemIdentifier = NSToolbarItem.Identifier("note-controls")
+    static let minimumWidth: CGFloat = 168
+    var compactHeader = false
+
+    static func configure(_ item: NSToolbarItem) {
+        let minimum = NSSize(width: minimumWidth, height: 42)
+        let maximum = NSSize(width: 10_000, height: 42)
+        // A SwiftUI-hosted toolbar item lets AppKit infer a fixed width from its fitting
+        // size. Supply the range explicitly so live resizing can shrink it before SwiftUI
+        // recalculates the inline Search and formatting controls.
+        if item.minSize != minimum || item.maxSize != maximum {
+            item.minSize = minimum
+            item.maxSize = maximum
+        }
+    }
+
+    func makeNSView(context: Context) -> WindowAnchor { WindowAnchor() }
+
+    func updateNSView(_ view: WindowAnchor, context: Context) {
+        view.compactHeader = compactHeader
+        view.configureToolbar()
+    }
+
+    final class WindowAnchor: NSView {
+        private var observers: [NSObjectProtocol] = []
+        var compactHeader = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers.removeAll()
+            guard let window else { return }
+            let center = NotificationCenter.default
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification] {
+                observers.append(center.addObserver(forName: name, object: window, queue: .main) {
+                    [weak self] _ in
+                    self?.configureToolbar()
+                })
+            }
+            observers.append(center.addObserver(forName: NSToolbar.willAddItemNotification,
+                                                object: nil, queue: .main) { [weak self] notification in
+                guard let self, (notification.object as? NSToolbar) === self.window?.toolbar else { return }
+                // The toolbar inserts the item after sending this notification.
+                DispatchQueue.main.async { [weak self] in self?.configureToolbar() }
+            })
+            configureToolbar()
+            // The initial native toolbar layout can follow the view attachment.
+            DispatchQueue.main.async { [weak self] in
+                self?.configureToolbar()
+                self?.window?.contentView?.superview?.needsLayout = true
+            }
+        }
+
+        func configureToolbar() {
+            guard let window, let toolbar = window.toolbar else { return }
+            // An empty navigation title still reserves the native title's minimum width.
+            let titleVisibility: NSWindow.TitleVisibility = compactHeader ? .hidden : .visible
+            if window.titleVisibility != titleVisibility {
+                window.titleVisibility = titleVisibility
+            }
+            if let item = toolbar.items.first(where: {
+                $0.itemIdentifier == NoteToolbarSizing.itemIdentifier
+            }) {
+                NoteToolbarSizing.configure(item)
+            }
+            if #available(macOS 15.0, *) {
+                for case let separator as NSTrackingSeparatorToolbarItem in toolbar.items
+                    where separator.dividerIndex == 1 && separator.isHidden != compactHeader {
+                    separator.isHidden = compactHeader
+                }
+            }
+        }
+
+        deinit {
+            observers.forEach(NotificationCenter.default.removeObserver)
+        }
+    }
+}
+
+/// Narrow expansion is a presentation choice and does not depend on keyboard focus.
+struct NoteSearchPresentation {
+    private(set) var expandedAtNarrowWidth = false
+
+    mutating func expand() { expandedAtNarrowWidth = true }
+
+    mutating func layoutChanged(isRoomy: Bool) {
+        if isRoomy { expandedAtNarrowWidth = false }
+    }
+
+    func showsField(isRoomy: Bool) -> Bool {
+        isRoomy || expandedAtNarrowWidth
     }
 }

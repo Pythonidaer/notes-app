@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NoteListColumn: View {
     @ObservedObject var store: LibraryStore
+    var compactHeader = false
     var onOpenInNewWindow: (String) -> Void = { _ in }
 
     var body: some View {
@@ -39,12 +40,26 @@ struct NoteListColumn: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(searching ? "Search" : (store.selectedFolder?.name ?? "All notes"))
-        .navigationSubtitle(searching ? NoteSearch.resultSubtitle(matchCount: notes.count) : noteCount(notes.count))
-        .navigationSplitViewColumnWidth(min: 240, ideal: 320, max: 420)
+        .background {
+            if !compactHeader {
+                Color.clear
+                    .navigationTitle(NoteListHeader.title(for: store))
+                    .navigationSubtitle(NoteListHeader.subtitle(for: store, count: notes.count))
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 200, ideal: 320, max: 420)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                listMenu
+            if !compactHeader {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        NoteListMenuActions(arrangement: $store.listArrangement)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuIndicator(.hidden)
+                    .help("More")
+                    .accessibilityLabel("More")
+                }
             }
         }
     }
@@ -57,48 +72,53 @@ struct NoteListColumn: View {
             NoteCalendar.Group(key: "search", label: "Notes", notes: group.notes)
         }
     }
+}
 
-    private func noteCount(_ count: Int) -> String {
-        count == 1 ? "1 note" : "\(count) notes"
+@MainActor
+enum NoteListHeader {
+    static func title(for store: LibraryStore) -> String {
+        store.isSearching ? "Search" : (store.selectedFolder?.name ?? "All notes")
     }
 
-    private var listMenu: some View {
+    static func subtitle(for store: LibraryStore, count: Int) -> String {
+        if store.isSearching { return NoteSearch.resultSubtitle(matchCount: count) }
+        return count == 1 ? "1 note" : "\(count) notes"
+    }
+}
+
+struct NoteListMenuActions: View {
+    @Binding var arrangement: NoteListArrangement
+
+    var body: some View {
         Menu {
-            Menu {
-                Picker("Sort By", selection: $store.listArrangement.field) {
-                    Text("Default (Date Edited)").tag(NoteSortField.dateEditedDefault)
-                    Text("Date Edited").tag(NoteSortField.dateEdited)
-                    Text("Date Created").tag(NoteSortField.dateCreated)
-                    Text("Title").tag(NoteSortField.title)
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-                Divider()
-                Picker("Order", selection: $store.listArrangement.direction) {
-                    Text("Newest First").tag(NoteSortDirection.newestFirst)
-                    Text("Oldest First").tag(NoteSortDirection.oldestFirst)
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                Label("Sort By", systemImage: "arrow.up.arrow.down")
+            Picker("Sort By", selection: $arrangement.field) {
+                Text("Default (Date Edited)").tag(NoteSortField.dateEditedDefault)
+                Text("Date Edited").tag(NoteSortField.dateEdited)
+                Text("Date Created").tag(NoteSortField.dateCreated)
+                Text("Title").tag(NoteSortField.title)
             }
-            Menu {
-                Picker("Group By Date", selection: $store.listArrangement.grouping) {
-                    Text("Default (On)").tag(NoteDateGrouping.onByDefault)
-                    Text("On").tag(NoteDateGrouping.groupsOn)
-                    Text("Off").tag(NoteDateGrouping.groupsOff)
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                Label("Group By Date", systemImage: "calendar")
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            Picker("Order", selection: $arrangement.direction) {
+                Text("Newest First").tag(NoteSortDirection.newestFirst)
+                Text("Oldest First").tag(NoteSortDirection.oldestFirst)
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
         } label: {
-            Image(systemName: "ellipsis")
+            Label("Sort By", systemImage: "arrow.up.arrow.down")
         }
-        .menuIndicator(.hidden)
-        .help("More")
-        .accessibilityLabel("More")
+        Menu {
+            Picker("Group By Date", selection: $arrangement.grouping) {
+                Text("Default (On)").tag(NoteDateGrouping.onByDefault)
+                Text("On").tag(NoteDateGrouping.groupsOn)
+                Text("Off").tag(NoteDateGrouping.groupsOff)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Label("Group By Date", systemImage: "calendar")
+        }
     }
 }

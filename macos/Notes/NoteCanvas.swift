@@ -401,50 +401,157 @@ struct NoteFormatToolbarItem: ToolbarContent {
     var body: some ToolbarContent {
         if #available(macOS 26.0, *) {
             ToolbarItem(id: "format", placement: .primaryAction) {
-                NoteFormatControls(editor: editor, enabled: enabled, noteID: noteID)
+                controls
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(id: "format", placement: .primaryAction) {
-                NoteFormatControls(editor: editor, enabled: enabled, noteID: noteID)
+                controls
             }
         }
+    }
+
+    private var controls: some View {
+        NoteFormatControls(editor: editor, enabled: enabled, noteID: noteID)
+            .accessibilityElement(children: .contain)
     }
 }
 
 struct NoteFormatControls: View {
+    private static let controlWidth: CGFloat = 36
+    private static let spacing: CGFloat = 2
+    private static let horizontalPadding: CGFloat = 4
+    static let pillWidth = pillWidth(for: 4)
+
+    static func pillWidth(for count: Int) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return CGFloat(count) * controlWidth + CGFloat(count - 1) * spacing + 2 * horizontalPadding
+    }
+    // The borderless menu draws its label through AppKit's pop-up button.
+    private static let attachmentSymbol = NSImage(systemSymbolName: "paperclip", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 16.5, weight: .regular))
+    private static let overflowSymbol = NSImage(systemSymbolName: "chevron.right.2", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
+
     var editor: EditorBridge
     var enabled: Bool
     var noteID: String?
+    var visibleCount = 4
+    var offersOverflow = false
+    var createNoteInOverflow: (() -> Void)?
+    var listArrangementInOverflow: Binding<NoteListArrangement>?
+    var stretchesAcrossToolbar = false
 
     @State private var formatMenuShown = false
     @State private var formatMenuClosedAt = Date.distantPast
     @State private var highlightColor = NoteHighlight.purple
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
-        HStack(spacing: 2) {
-            formatButton
-            commandButton("checklist", help: "Tasks", label: "Tasks") {
-                Task { await editor.format("task") }
+        HStack(spacing: 0) {
+            if stretchesAcrossToolbar {
+                Spacer(minLength: visibleCount > 0 || createNoteInOverflow == nil ? 4 : 0)
             }
-            commandButton("tablecells", help: "Table", label: "Table") {
-                Task { await editor.format("table") }
+            if visibleCount > 0 {
+                pill
+                    .fixedSize()
+                    .transition(.opacity)
             }
-            attachmentMenu
+            if stretchesAcrossToolbar { Spacer(minLength: visibleCount > 0 ? 4 : 0) }
+            if offersOverflow {
+                overflowMenu
+                    .padding(.trailing, 4)
+                    .transition(.opacity)
+            }
         }
-        .padding(.horizontal, 6)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: visibleCount)
+        .onChange(of: noteID) { _, _ in
+            formatMenuShown = false
+        }
+    }
+
+    private var pill: some View {
+        HStack(spacing: Self.spacing) {
+            formatButton
+            if visibleCount >= 2 {
+                commandButton("checklist", help: "Tasks", label: "Tasks", action: insertChecklist)
+                    .transition(.opacity)
+            }
+            if visibleCount >= 3 {
+                commandButton("tablecells", help: "Table", label: "Table", action: insertTable)
+                    .transition(.opacity)
+            }
+            if visibleCount >= 4 {
+                attachmentMenu
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, Self.horizontalPadding)
         .padding(.vertical, 3)
         .background {
             Capsule()
                 .fill(pillFill)
-                .overlay {
-                    Capsule().strokeBorder(pillStroke, lineWidth: 0.5)
+                .overlay { Capsule().strokeBorder(pillStroke, lineWidth: 1) }
+        }
+    }
+
+    private var overflowMenu: some View {
+        Menu {
+            if let createNoteInOverflow {
+                Button("Create a note", systemImage: "square.and.pencil", action: createNoteInOverflow)
+            }
+            if visibleCount < 1 {
+                Button("Format…") { formatMenuShown = true }
+                    .disabled(!enabled)
+            }
+            if visibleCount < 2 {
+                Button("Tasks", systemImage: "checklist", action: insertChecklist)
+                    .disabled(!enabled)
+            }
+            if visibleCount < 3 {
+                Button("Table", systemImage: "tablecells", action: insertTable)
+                    .disabled(!enabled)
+            }
+            if visibleCount < 4 {
+                Menu("Attachment", systemImage: "paperclip") { attachmentActions }
+                    .disabled(!enabled)
+            }
+            if let listArrangementInOverflow {
+                Divider()
+                NoteListMenuActions(arrangement: listArrangementInOverflow)
+            }
+        } label: {
+            Group {
+                if let symbol = Self.overflowSymbol {
+                    Image(nsImage: symbol)
+                } else {
+                    Image(systemName: "chevron.right.2")
                 }
+            }
+            .frame(width: Self.controlWidth, height: 30)
         }
-        .fixedSize()
-        .onChange(of: noteID) { _, _ in
-            formatMenuShown = false
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: Self.controlWidth, height: 36)
+        .opacity(appearsActive ? 1 : 0.48)
+        .modifier(NoteOverflowChrome())
+        .help("More note commands")
+        .accessibilityLabel("More note commands")
+        .popover(isPresented: Binding(
+            get: { visibleCount == 0 && formatMenuShown },
+            set: { formatMenuShown = $0 }
+        ), arrowEdge: .top) {
+            FormatStyleMenu(editor: editor, chosen: $highlightColor)
         }
+    }
+
+    private func insertChecklist() {
+        Task { await editor.format("task") }
+    }
+
+    private func insertTable() {
+        Task { await editor.format("table") }
     }
 
     private var formatButton: some View {
@@ -454,8 +561,11 @@ struct NoteFormatControls: View {
             }
             formatMenuShown.toggle()
         } label: {
-            FormatAaLabel()
-                .frame(width: 36, height: 26)
+            Text("Aa")
+                .font(.system(size: 18))
+                .accessibilityHidden(true)
+                .frame(width: Self.controlWidth, height: 30)
+                .modifier(FormatControlBackground(enabled: enabled))
         }
         .buttonStyle(.plain)
         .help("Format")
@@ -479,8 +589,9 @@ struct NoteFormatControls: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15))
-                .frame(width: 32, height: 26)
+                .font(.system(size: 17))
+                .frame(width: Self.controlWidth, height: 30)
+                .modifier(FormatControlBackground(enabled: enabled))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -490,24 +601,16 @@ struct NoteFormatControls: View {
 
     private var attachmentMenu: some View {
         Menu {
-            Button(action: choosePhotoOrVideo) {
-                Label("Choose Photo or Video", systemImage: "photo.on.rectangle")
-            }
-            Button(action: recordAudio) {
-                Label("Record Audio", systemImage: "waveform")
-            }
-            Button {
-                NotificationCenter.default.post(name: .importAudio, object: NSApp.keyWindow)
-            } label: {
-                Label("Import Audio…", systemImage: "waveform.badge.plus")
-            }
-            Button(action: attachFile) {
-                Label("Attach File", systemImage: "doc")
-            }
+            attachmentActions
         } label: {
-            Image(systemName: "paperclip")
-                .font(.system(size: 15))
-                .frame(width: 32, height: 26)
+            Group {
+                if let symbol = Self.attachmentSymbol {
+                    Image(nsImage: symbol)
+                } else {
+                    Image(systemName: "paperclip")
+                }
+            }
+            .frame(width: Self.controlWidth, height: 30)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -515,6 +618,30 @@ struct NoteFormatControls: View {
         .help("Attachment")
         .accessibilityLabel("Attachment")
         .disabled(!enabled)
+        .frame(width: Self.controlWidth, height: 30)
+        .modifier(FormatControlBackground(enabled: enabled))
+    }
+
+    @ViewBuilder
+    private var attachmentActions: some View {
+        Button(action: choosePhotoOrVideo) {
+            Label("Choose Photo or Video", systemImage: "photo.on.rectangle")
+        }
+        Button(action: recordAudio) {
+            Label("Record Audio", systemImage: "waveform")
+        }
+        Button {
+            NotificationCenter.default.post(name: .importAudio, object: attachmentWindow)
+        } label: {
+            Label("Import Audio…", systemImage: "waveform.badge.plus")
+        }
+        Button(action: attachFile) {
+            Label("Attach File", systemImage: "doc")
+        }
+    }
+
+    private var attachmentWindow: NSWindow? {
+        editor.webView?.window ?? NSApp.keyWindow
     }
 
     @Environment(\.colorScheme) private var colorScheme
@@ -522,17 +649,17 @@ struct NoteFormatControls: View {
     /// A single capsule, matching the Notes format control. Dark and light each get their own fill.
     private var pillFill: Color {
         colorScheme == .dark
-            ? Color(red: 58 / 255, green: 58 / 255, blue: 62 / 255)
-            : Color(red: 244 / 255, green: 244 / 255, blue: 246 / 255)
+            ? Color(red: 25 / 255, green: 29 / 255, blue: 30 / 255)
+            : Color(nsColor: .controlBackgroundColor)
     }
 
     private var pillStroke: Color {
-        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
+        Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.12)
     }
 
     /// Opens the recorder beside the note in the window that owns this toolbar.
     private func recordAudio() {
-        NotificationCenter.default.post(name: .recordAudio, object: NSApp.keyWindow)
+        NotificationCenter.default.post(name: .recordAudio, object: attachmentWindow)
     }
 
     private func choosePhotoOrVideo() {
@@ -570,18 +697,34 @@ struct NoteFormatControls: View {
     }
 }
 
-/// The capital A and smaller lowercase a on the Notes format button.
-private struct FormatAaLabel: View {
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: -0.5) {
-            Text("A")
-                .font(.system(size: 17, weight: .medium))
-            Text("a")
-                .font(.system(size: 12, weight: .regular))
+private struct NoteOverflowChrome: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content
+                .background(.regularMaterial, in: Circle())
+                .overlay { Circle().strokeBorder(.primary.opacity(colorScheme == .dark ? 0.14 : 0.12)) }
+                .modifier(FormatControlBackground(enabled: true))
         }
-        .foregroundStyle(.primary)
-        .fixedSize()
-        .accessibilityHidden(true)
+    }
+}
+
+private struct FormatControlBackground: ViewModifier {
+    var enabled: Bool
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if enabled && isHovered {
+                    Capsule().fill(.primary.opacity(0.10))
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
     }
 }
 

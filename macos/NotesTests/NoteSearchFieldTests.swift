@@ -54,6 +54,22 @@ private final class SearchItemFixture {
 
 @MainActor
 final class NoteSearchFieldTests: XCTestCase {
+    func testRoomyLayoutResetsTemporarySearchExpansion() {
+        var presentation = NoteSearchPresentation()
+        XCTAssertFalse(presentation.showsField(isRoomy: false))
+        presentation.expand()
+        presentation.layoutChanged(isRoomy: false)
+        XCTAssertTrue(presentation.showsField(isRoomy: false))
+
+        presentation.layoutChanged(isRoomy: true)
+        XCTAssertTrue(presentation.showsField(isRoomy: true))
+        presentation.layoutChanged(isRoomy: false)
+        XCTAssertFalse(presentation.showsField(isRoomy: false))
+
+        presentation.expand()
+        XCTAssertTrue(presentation.showsField(isRoomy: false))
+    }
+
     func testSearchFieldIsTheTextFieldInsideItsOwnCapsule() {
         let fixture = SearchItemFixture(origin: NSPoint(x: 0, y: 0))
         let other = SearchItemFixture(origin: NSPoint(x: 0, y: 400))
@@ -197,6 +213,25 @@ final class NoteSearchFieldToolbarTests: XCTestCase {
         }
     }
 
+    private struct ResizeToolbarHost: View {
+        @ObservedObject var model: SearchModel
+
+        var body: some View {
+            Color.clear
+                .background { NoteToolbarSizing().frame(width: 0, height: 0) }
+                .toolbar {
+                    ToolbarItem(id: NoteToolbarSizing.itemIdentifier.rawValue, placement: .primaryAction) {
+                        HStack {
+                            Spacer(minLength: 0)
+                            NoteSearchField(text: $model.text, scope: $model.scope, width: 116)
+                        }
+                        .frame(minWidth: NoteToolbarSizing.minimumWidth,
+                               idealWidth: NoteToolbarSizing.minimumWidth, maxWidth: .infinity)
+                    }
+                }
+        }
+    }
+
     private var model: SearchModel!
     private var window: NSWindow!
 
@@ -276,6 +311,34 @@ final class NoteSearchFieldToolbarTests: XCTestCase {
 
         XCTAssertTrue(findWindow === window, "Command-F asks this window's note to find.")
         XCTAssertEqual(model.text, "", "Command-F does not type into the library search.")
+    }
+
+    func testNativeToolbarShrinksAndRegrowsTheSameSearchItem() throws {
+        let hosting = NSHostingController(rootView: ResizeToolbarHost(model: model))
+        hosting.sceneBridgingOptions = .toolbars
+        window.contentViewController = hosting
+        let identifier = NoteToolbarSizing.itemIdentifier
+        pump(until: {
+            self.window.toolbar?.visibleItems?.contains { $0.itemIdentifier == identifier } == true
+        })
+        let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier == identifier })
+        let width = { item.view?.frame.width ?? 0 }
+        pump(until: { width() > NoteToolbarSizing.minimumWidth })
+        let wideWidth = width()
+        XCTAssertGreaterThan(wideWidth, NoteToolbarSizing.minimumWidth)
+
+        for _ in 0..<3 {
+            window.setContentSize(NSSize(width: 620, height: 350))
+            pump(until: { width() < wideWidth - 40 })
+            XCTAssertLessThan(width(), wideWidth - 40)
+            XCTAssertTrue(window.toolbar?.visibleItems?.contains { $0 === item } == true)
+            XCTAssertNotNil(searchTextField())
+
+            window.setContentSize(NSSize(width: 900, height: 400))
+            pump(until: { width() >= wideWidth - 1 })
+            XCTAssertGreaterThanOrEqual(width(), wideWidth - 1)
+            XCTAssertTrue(window.toolbar?.visibleItems?.contains { $0 === item } == true)
+        }
     }
 
     private func searchTextField() -> NSTextField? {

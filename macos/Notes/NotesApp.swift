@@ -45,9 +45,10 @@ struct NotesApp: App {
                 ContentView(store: store)
                 #endif
             }
-            .frame(minWidth: 880, minHeight: 560)
+            .frame(minWidth: 501, minHeight: 560)
         }
         .defaultSize(width: 1180, height: 760)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             FirstLetterCommands(presenter: .shared)
             CommandGroup(after: .pasteboard) {

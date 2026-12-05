@@ -7,8 +7,14 @@ extension Notification.Name {
 struct ContentView: View {
     @ObservedObject var store: LibraryStore
     @StateObject private var noteWindows = NoteWindowPresenter()
-    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
+    @State private var splitVisibility = NavigationSplitViewVisibility.automatic
+    @State private var prefersFolderSidebar = true
+    @State private var sidebarCollapsedForWidth = false
+    @State private var newFolderShown = false
     @State private var showsBatchResults = false
+    @State private var windowWidth: CGFloat = 0
+    @State private var noteListWidth: CGFloat = 320
+    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         Group {
@@ -21,16 +27,68 @@ struct ContentView: View {
             } else if store.snapshot == nil {
                 ProgressView("Loading")
             } else {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    FolderSidebar(store: store, sidebarOpen: sidebarOpen)
+                NavigationSplitView(columnVisibility: .constant(splitVisibility)) {
+                    FolderSidebar(store: store, newFolderShown: $newFolderShown)
+                        .toolbar(removing: .sidebarToggle)
                 } content: {
-                    NoteListColumn(store: store) { noteID in
+                    NoteListColumn(store: store, compactHeader: compactHeader) { noteID in
                         noteWindows.openNoteInNewWindow(noteID)
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        if width > 0 {
+                            noteListWidth = width
+                            updateSidebarAvailability()
+                        }
+                    }
                 } detail: {
-                    NoteDetailColumn(store: store)
+                    NoteDetailColumn(
+                        store: store,
+                        windowWidth: windowWidth,
+                        folderSidebarRequested: sidebarOpen,
+                        compactHeader: compactHeader
+                    )
+                }
+                .toolbar {
+                    ToolbarItem(id: "folder-sidebar-toggle", placement: .navigation) {
+                        Button(action: toggleFolderSidebar) {
+                            Image(systemName: "sidebar.left")
+                        }
+                        .help(sidebarToggleTitle)
+                        .accessibilityLabel(sidebarToggleTitle)
+                    }
+                    if sidebarOpen {
+                        ToolbarItem(id: "new-folder", placement: .navigation) {
+                            Button {
+                                newFolderShown = true
+                            } label: {
+                                Image(systemName: "folder.badge.plus")
+                            }
+                            .help("New Folder")
+                            .accessibilityLabel("New Folder")
+                        }
+                    }
+                    if compactHeader {
+                        ToolbarItem(id: "compact-note-list-title", placement: .navigation) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(NoteListHeader.title(for: store))
+                                    .font(.system(size: 13, weight: .bold))
+                                Text(NoteListHeader.subtitle(for: store, count: store.notesMatchingSearch().count))
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .lineLimit(1)
+                            .frame(width: 51, alignment: .leading)
+                            .opacity(appearsActive ? 1 : 0.48)
+                            .accessibilityElement(children: .combine)
+                        }
+                        .compactTitleBackground()
+                    }
                 }
             }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            windowWidth = $0
+            updateSidebarAvailability()
         }
         .onReceive(NotificationCenter.default.publisher(for: .showAudioTranscriptionResults)) { _ in
             showsBatchResults = true
@@ -68,9 +126,38 @@ struct ContentView: View {
         }
     }
 
-    /// The folder sidebar is open. A collapsed sidebar is `.doubleColumn` or `.detailOnly`.
     private var sidebarOpen: Bool {
-        columnVisibility == .all || columnVisibility == .automatic
+        prefersFolderSidebar && !sidebarCollapsedForWidth
+    }
+
+    private var compactHeader: Bool {
+        windowWidth > 0 && windowWidth < 580
+    }
+
+    private var sidebarToggleTitle: String {
+        if sidebarCollapsedForWidth {
+            return prefersFolderSidebar ? "Keep Sidebar Hidden" : "Show Sidebar When Space Allows"
+        }
+        return sidebarOpen ? "Hide Sidebar" : "Show Sidebar"
+    }
+
+    private func toggleFolderSidebar() {
+        prefersFolderSidebar.toggle()
+        splitVisibility = sidebarOpen ? .all : .doubleColumn
+    }
+
+    private func updateSidebarAvailability() {
+        guard windowWidth > 0 else { return }
+        // Fit the folder sidebar's 180-point minimum alongside the current note list
+        // and enough detail width for the editor. Leave margin before reopening it.
+        let minimumOpenWidth = 180 + noteListWidth + 280
+        if windowWidth < minimumOpenWidth && !sidebarCollapsedForWidth {
+            sidebarCollapsedForWidth = true
+            splitVisibility = .doubleColumn
+        } else if windowWidth >= minimumOpenWidth + 60 && sidebarCollapsedForWidth {
+            sidebarCollapsedForWidth = false
+            splitVisibility = prefersFolderSidebar ? .all : .doubleColumn
+        }
     }
 
     private var confirmationPresented: Binding<Bool> {
@@ -155,5 +242,16 @@ private struct BatchTranscriptionResults: View {
         }
         .padding(20)
         .frame(width: 420)
+    }
+}
+
+private extension ToolbarContent {
+    @ToolbarContentBuilder
+    func compactTitleBackground() -> some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
     }
 }
