@@ -35,9 +35,7 @@ struct NoteCanvas: View {
     var onEditStoredAudio: (ReadingHTML.AudioEdit, String, String) -> Bool = { _, _, _ in false }
     var onEmptyClick: () -> Void = {}
 
-    /// Stays true after the first paint so a note click does not swap in the reading page.
-    @State private var editorReady = false
-    @State private var editorFailed = false
+    @State private var editorPresentation = NoteEditorPresentation.loading
     @State private var findBarShown = false
     @State private var findQuery = ""
     @State private var replaceQuery = ""
@@ -83,7 +81,7 @@ struct NoteCanvas: View {
             chooseAudio(for: note.id, in: hostWindow)
         }
         .background {
-            FirstLetterOrigin(note: isLoading ? nil : note, editor: editor, usesNativeReader: editorFailed)
+            FirstLetterOrigin(note: isLoading ? nil : note, editor: editor, usesNativeReader: editorPresentation == .failed)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
@@ -187,7 +185,7 @@ struct NoteCanvas: View {
             importDropHighlighted = false
             recorder.noteDidChange(to: id)
             if id == nil {
-                editorReady = false
+                if editorPresentation != .failed { editorPresentation = .loading }
                 closeFindBar()
             }
         }
@@ -250,18 +248,14 @@ struct NoteCanvas: View {
         Group {
             if let note {
                 ZStack {
-                    if editorFailed {
+                    if editorPresentation == .failed {
                         let reader = NativeNoteReader(note: note, store: store, onAudioSelected: { clip in
                             recorder.presentClip(clip, inNoteID: note.id)
                         })
                         AudioImportReaderDropView(target: audioDropTarget(for: note.id), content: reader)
                     } else {
-                        if !editorReady {
-                            #if NOTES_DEV
-                            NativeNoteReader(note: note, showsStatus: false) { _ in }
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                            #else
+                        #if !NOTES_DEV
+                        if editorPresentation == .loading {
                             NoteReadWebView(
                                 html: note.bodyHTML,
                                 title: note.title,
@@ -270,8 +264,9 @@ struct NoteCanvas: View {
                             )
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
-                            #endif
                         }
+                        #endif
+                        let showsEditor = editorPresentation.showsEditor(for: note.id)
                         NoteEditorWebView(
                             bridge: editor,
                             noteID: note.id,
@@ -281,13 +276,12 @@ struct NoteCanvas: View {
                             dateHeading: NoteCalendar.heading(note.createdAtSource),
                             colorScheme: colorSchemeName,
                             onReady: {
-                                revealEditor()
+                                revealEditor(for: note.id)
                                 guard focusWhenReady else { return }
                                 Task { await editor.focusAtStart() }
                             },
                             onFailure: {
-                                editorReady = false
-                                editorFailed = true
+                                editorPresentation = .failed
                                 closeFindBar()
                             },
                             onAudioSelected: { clip in
@@ -296,12 +290,12 @@ struct NoteCanvas: View {
                             }
                         )
                         .audioImportDropTarget(audioDropTarget(for: note.id))
-                        .opacity(editorReady ? 1 : 0)
-                        .allowsHitTesting(editorReady)
-                        .animation(nil, value: editorReady)
+                        .opacity(showsEditor ? 1 : 0)
+                        .allowsHitTesting(showsEditor)
+                        .accessibilityHidden(!showsEditor)
                     }
                 }
-                .animation(nil, value: editorReady)
+                .animation(nil, value: editorPresentation)
                 .padding(.horizontal, 20)
             } else if isLoading {
                 ProgressView("Loading")
@@ -347,16 +341,16 @@ struct NoteCanvas: View {
         return replaceShown ? 80 : 46
     }
 
-    private func revealEditor() {
+    private func revealEditor(for noteID: String) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            editorReady = true
+            editorPresentation = .ready(noteID: noteID)
         }
     }
 
     private func showFindBar() {
-        guard !editorFailed else { return }
+        guard editorPresentation != .failed else { return }
         guard note != nil else { return }
         findBarShown = true
         findFocused = true
@@ -801,7 +795,6 @@ private final class HostWindowView: NSView {
 /// A local SwiftUI reader used if the system WebKit subprocess cannot start.
 private struct NativeNoteReader: View {
     let note: NoteDetail
-    var showsStatus = true
     var store: LibraryStore? = nil
     var onAudioSelected: (EmbeddedAudioClip) -> Void
 
@@ -810,11 +803,9 @@ private struct NativeNoteReader: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                if showsStatus {
-                    Text("The editor is unavailable. You can still read this note and use audio attachments.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+                Text("The editor is unavailable. You can still read this note and use audio attachments.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 Text(NoteCalendar.heading(note.createdAtSource))
                     .font(.caption)
                     .foregroundStyle(.secondary)

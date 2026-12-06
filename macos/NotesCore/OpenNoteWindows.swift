@@ -1,5 +1,16 @@
 import Foundation
 
+/// Controls what the canvas can expose while the editor loads or switches notes.
+enum NoteEditorPresentation: Equatable {
+    case loading
+    case ready(noteID: String)
+    case failed
+
+    func showsEditor(for noteID: String) -> Bool {
+        self == .ready(noteID: noteID)
+    }
+}
+
 /// Notes that have their own window.
 ///
 /// Opening a note shows that same note. It does not copy the note or remove it from its folder.

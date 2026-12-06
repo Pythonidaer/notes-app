@@ -1,6 +1,17 @@
 import XCTest
 
 final class OpenNoteWindowsTests: XCTestCase {
+    func testEditorPresentationOnlyExposesTheReadyNote() {
+        XCTAssertFalse(NoteEditorPresentation.loading.showsEditor(for: "first"))
+        let first = NoteEditorPresentation.ready(noteID: "first")
+        XCTAssertTrue(first.showsEditor(for: "first"))
+        XCTAssertFalse(first.showsEditor(for: "second"))
+        let second = NoteEditorPresentation.ready(noteID: "second")
+        XCTAssertFalse(second.showsEditor(for: "first"))
+        XCTAssertTrue(second.showsEditor(for: "second"))
+        XCTAssertFalse(NoteEditorPresentation.failed.showsEditor(for: "second"))
+    }
+
     func testOpenNoteWindowReusesTheSameNoteAndClosesWhenItDisappears() {
         var windows = OpenNoteWindows()
         let library = ["one", "two"]

@@ -874,3 +874,44 @@ After one explicit launch of the fixed build on **Notes Dev Title Review q4J5z5*
 On December 6, 2026, Johnny accepted the displayed Heading and its persistence in Notes Dev. The accepted sample was **Heading Persistence Check** in the validated **Notes Dev Title Review q4J5z5** fixture. The review included the cold reopen through bare `npm run app:dev` after an explicit fixture selection. The existing saved row, Heading marker, and both Body paragraphs matched the earlier capture. The checkpoint reuses the passing result of 181 macOS tests and 12 editor tests.
 
 Live Heading review covered top-level paragraphs and inline Aa on macOS 26.6.2. Older bundles opened directly can bypass the current GUI guard. The earlier style change on **Heading Verification Original** remains unexplained. Production promotion, unattended file watching, and the visual backlog remain outside this checkpoint.
+
+## Monostyled and empty-line bullet review
+
+The accepted Heading and development-launch checkpoint was committed and pushed as `4a9d0f1dc8779294d399fced63094d18a89283c5`. The local, tracking, and live branch SHAs matched. That checkpoint preceded the bullet and startup presentation fixes below.
+
+Actual input in a private diagnostic build of that checkpoint reproduced Monostyled → Return → Bulleted List converting the original Monostyled paragraph. With WebKit focused, the caret was at document position 45, code block offset 24, after a trailing newline both at the Aa action and at command entry. The command wrapped the whole code block's text in a list item. In the separately clicked empty ordinary paragraph, Aa and command entry both kept the caret at position 42, paragraph offset zero. Bulleted List wrapped that paragraph and preserved the preceding text. The reported ordinary empty-line failure did not reproduce. Apple Notes preserved the preceding text in both fresh scratch samples and placed bullets on separate lines.
+
+The Notes Dev bullet command now exits a Monostyled block only when the collapsed caret ends on its empty trailing line. It consumes that newline and applies the bullet after the preserved code block in one history transaction. The ordinary empty paragraph path keeps its existing behavior. The diagnostic probes stay outside the checkout. The final suite passed 183 macOS tests and 12 editor tests, with new coverage for both paragraph paths and Monostyled Undo, Redo, and reload.
+
+In the signed fix build, real mouse and keyboard input produced a separate bullet, and Cmd-Z and Shift-Cmd-Z removed and restored it while retaining the Monostyled text. Typing into the restored bullet saved separate code and list blocks. Switching notes and normally quitting and relaunching the same bundle with the same validated fixture preserved both. The foreground note is **Monostyled Bullet Verification**, ID `5e3c2371-e795-4749-9d96-5d4bd22c500d`, in **Notes Dev Title Review q4J5z5**. The bundle is `/private/tmp/notes-bullet-review.DRmBcW/fixed-build/Build/Products/Development/Notes Dev.app`, PID `52424`, CDHash `876fae6e7f912dde5dd097e4dc985b1562d3ad75`. Live verification covered top-level paragraphs and inline Aa on macOS 26.6.2. Production and existing review notes were outside this work.
+
+### Editor startup presentation follow-up
+
+A cold-open recording of the existing **Monostyled Bullet Verification** note reproduced the flash. The private timing build showed that the pre-ready `NativeNoteReader` supplied the plain lines while the editor was hidden. The native preview appeared about 200 ms before the first correctly styled frame in the 60 fps recording. The stored code block and bullet were intact. The trace shows a renderer handoff, not a late stylesheet on the editor.
+
+The Notes Dev canvas now keeps its existing background visible during successful editor startup. The native reader is still used for genuine failure. Canvas visibility, hit testing, and accessibility require the selected note identity, and the native WebKit view is hidden before an identity change. The coordinator reveals it only after the current note and generation acknowledge loading. The editor is reused across selection changes. No startup delay was added.
+
+One instrumented cold open per build measured these milestones from WebKit view creation:
+
+| Milestone | Before | After |
+| --- | ---: | ---: |
+| Navigation finished | 186 ms | 162 ms |
+| JavaScript ready | 296 ms | 275 ms |
+| Note loaded in WebKit | 310 ms | 286 ms |
+| Current load acknowledged | 312 ms | 288 ms |
+
+In the after recording, the first styled frame appeared about 200 ms after the selected row first highlighted. No plain preview appeared. The single runs do not establish a startup speed improvement. The 60 fps rapid-switch recording showed either the current selected note or briefly the stable note-pane background. It showed no previous-note text under the newly selected row. The runtime scratch note mixed Heading, Title, Monostyled, and Bulleted List. Real drag selection survived styling, typing and keyboard Undo/Redo worked, and the Monostyled line survived creating a separate bullet. The three preexisting review rows sampled before and after matched byte for byte. The clean signed build also passed a normal same-bundle, same-fixture relaunch.
+
+The final isolated `npm run test:dev` passed 184 macOS tests and 12 editor tests, including the note identity visibility regression and the existing stale-generation acknowledgement coverage. An earlier run overlapped editor asset generation and the table test observed a missing entry file. The isolated rerun passed. The native failure branch and its status and controls remain in place. An actual WebKit failure was not forced during this visual pass. Verification was on macOS 26.6.2.
+
+Private recordings are `/private/tmp/notes-editor-reveal.TUQvuk/before.mp4`, `after.mp4`, and `rapid-switch.mp4` in the same directory. The signed review build is `/private/tmp/notes-editor-reveal.TUQvuk/clean/Build/Products/Development/Notes Dev.app`, PID `75301`, CDHash `5a946e6b7000bd899525faf0832dc68e6df99f2c`. The executable matched the bundle and the process had **Notes Dev Title Review q4J5z5** open. **Monostyled Bullet Verification** was left foregrounded.
+
+
+### Johnny’s acceptance and remaining editor work
+
+On December 6, 2026, Johnny accepted the separate bullet after Monostyled text and the removal of the temporary plain-text preview. The review used the exact signed build above and **Monostyled Bullet Verification**, ID `5e3c2371-e795-4749-9d96-5d4bd22c500d`. The supported launcher reactivated PID `75301`. Its mapped executable, open private fixture database, and bundled editor assets matched the review configuration. The checkpoint reuses the isolated pass of 184 macOS and 12 editor tests.
+
+- **Completed in Notes Dev.** Monostyled → Return → Bulleted List preserves the preceding Monostyled block and creates a separate bullet. Successful editor startup keeps the pane background visible until the current load is acknowledged. The native failure reader remains available.
+- **Unverified observations.** The ordinary empty-paragraph bullet report did not reproduce and remains open. The startup timing samples do not establish a speed improvement. Live WebKit failure was not forced.
+- **Production promotion.** Neither fix has been promoted to the production app.
+- **Next editor appearance assessment.** Compare checklist circles and wrapped rows, the pink insertion caret, toolbar-to-timestamp spacing, and Title-to-Body spacing against Apple Notes. Folders, note-list scrolling, and advanced tables remain outside this assessment. Future feature work stays in the roadmap.

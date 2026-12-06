@@ -278,6 +278,52 @@ final class EditorRoundTripTests: XCTestCase {
     }
 
     @MainActor
+    func testBulletedListTargetsTheEmptyLineAfterMonostyledText() async throws {
+        let webView = try await session.load(session.page)
+        let codeStart = #"<pre class="nn-code-block"><code>"#
+        let body = codeStart + "Monostyled sample\n</code></pre><p>Following body</p>"
+        let styled = codeStart + "Monostyled sample</code></pre><ul><li><p></p></li></ul><p>Following body</p>"
+        try await session.evaluate("""
+            notesEditor.setNote('Bullet review', \(session.json(body)));
+            const editor = document.querySelector('.ProseMirror').editor;
+            const doc = editor.state.doc;
+            editor.commands.setTextSelection(doc.child(0).nodeSize + doc.child(1).nodeSize - 1);
+            notesEditor.format('bullet', { keepMonostyledBlock: true });
+            """, in: webView)
+        let formatted = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(formatted, styled)
+
+        try await session.evaluate("notesEditor.undo()", in: webView)
+        let undone = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(undone, body)
+        try await session.evaluate("notesEditor.redo()", in: webView)
+        let redone = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(redone, styled)
+
+        try await session.evaluate("notesEditor.insertHTML('Bullet marker')", in: webView)
+        let saved = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(saved, styled.replacingOccurrences(of: "<li><p></p>", with: "<li><p>Bullet marker</p>"))
+        try await session.evaluate("notesEditor.setNote('Bullet review', \(session.json(saved)))", in: webView)
+        let reopened = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(reopened, saved)
+    }
+
+    @MainActor
+    func testBulletedListTargetsAnEmptyBodyParagraph() async throws {
+        let webView = try await session.load(session.page)
+        try await session.evaluate("""
+            notesEditor.setNote('Bullet review', '<p>Preceding body</p><p></p><p>Following body</p>');
+            const editor = document.querySelector('.ProseMirror').editor;
+            const doc = editor.state.doc;
+            editor.commands.setTextSelection(doc.child(0).nodeSize + doc.child(1).nodeSize + 1);
+            notesEditor.format('bullet', { keepMonostyledBlock: true });
+            notesEditor.insertHTML('Bullet marker');
+            """, in: webView)
+        let saved = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(saved, "<p>Preceding body</p><ul><li><p>Bullet marker</p></li></ul><p>Following body</p>")
+    }
+
+    @MainActor
     func testUndoStaysInTheOpenNote() async throws {
         let webView = try await session.load(session.page)
         try await session.evaluate(

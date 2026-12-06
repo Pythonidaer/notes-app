@@ -57,7 +57,9 @@ final class EditorBridge: ObservableObject {
     func format(_ command: String) async {
         guard let webView, let literal = jsonLiteral(command) else { return }
         #if NOTES_DEV
-        _ = try? await webView.evaluateJavaScript("window.notesEditor.format(\(literal), { preserveNoteTitle: true })")
+        _ = try? await webView.evaluateJavaScript(
+            "window.notesEditor.format(\(literal), { preserveNoteTitle: true, keepMonostyledBlock: true })"
+        )
         #else
         _ = try? await webView.evaluateJavaScript("window.notesEditor.format(\(literal))")
         #endif
@@ -285,6 +287,7 @@ struct NoteEditorWebView: NSViewRepresentable {
             configuration.setURLSchemeHandler(server, forURLScheme: "notes-editor")
         }
         let webView = NotePageWebView(frame: .zero, configuration: configuration)
+        webView.isHidden = true
         webView.fileDrop.target = dropTarget
         if !webView.registeredDraggedTypes.contains(.fileURL) {
             webView.registerForDraggedTypes(webView.registeredDraggedTypes + [.fileURL])
@@ -313,6 +316,8 @@ struct NoteEditorWebView: NSViewRepresentable {
         context.coordinator.onAudioSelected = onAudioSelected
         context.coordinator.dateHeading = dateHeading
         if context.coordinator.noteID != noteID {
+            // Hide the previous document before asking WebKit to load the new note.
+            webView.isHidden = true
             context.coordinator.flushDraft()
             context.coordinator.noteID = noteID
             context.coordinator.sync = NoteEditorSync()
@@ -627,6 +632,7 @@ struct NoteEditorWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard bridge.webView === webView else { return }
+            webView.isHidden = true
             cancelLoad()
             bridge.attach(webView)
             pageReady = true
@@ -853,6 +859,7 @@ struct NoteEditorWebView: NSViewRepresentable {
                         throw LibraryError.message("The editor could not activate the note.")
                     }
                     guard isCurrent() else { return }
+                    webView.isHidden = false
                     loadTask = nil
                     requestedLoad = nil
                     sendPlayback(playback.state, to: webView, force: true)

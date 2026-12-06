@@ -406,7 +406,18 @@ function applyHeading() {
   }).run();
 }
 
-function runCommand(command, { preserveNoteTitle = false } = {}) {
+function applyBulletedList(chain) {
+  const { empty, $from } = editor.state.selection;
+  const block = $from.parent;
+  if (empty && block.type.name === "codeBlock" && $from.parentOffset === block.content.size &&
+      block.textContent.endsWith("\n")) {
+    // Enter leaves a newline in a code block. Put the bullet on that empty line.
+    chain.deleteRange({ from: $from.pos - 1, to: $from.pos }).exitCode();
+  }
+  return chain.toggleBulletList().run();
+}
+
+function runCommand(command, { preserveNoteTitle = false, keepMonostyledBlock = false } = {}) {
   const chain = editor.chain().focus();
   if (command === "bold") chain.toggleBold().run();
   else if (command === "italic") chain.toggleItalic().run();
@@ -419,6 +430,7 @@ function runCommand(command, { preserveNoteTitle = false } = {}) {
   else if (command === "heading" && preserveNoteTitle) applyHeading();
   else if (command === "heading" || command === "subheading" || command === "body") applyStyledBlock(command);
   else if (command === "monostyled") chain.toggleCodeBlock().run();
+  else if (command === "bullet" && keepMonostyledBlock) applyBulletedList(chain);
   else if (command === "bullet") chain.toggleBulletList().run();
   else if (command === "dash") chain.toggleDashList().run();
   else if (command === "ordered") chain.toggleOrderedList().run();
