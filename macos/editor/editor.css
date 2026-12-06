@@ -1,5 +1,6 @@
 :root {
   color-scheme: light dark;
+  --editor-accent: light-dark(#893d90, #a05da8);
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
   color: CanvasText;
   background: transparent;
@@ -35,7 +36,7 @@ body {
 }
 
 .noteText p.note-date {
-  margin: 2px 0 0;
+  margin: 7px 0 0;
   padding: 0;
   text-align: center;
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
@@ -66,7 +67,7 @@ body {
   font-variant-ligatures: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  caret-color: CanvasText;
+  caret-color: var(--editor-accent);
   color: CanvasText;
 }
 
@@ -107,6 +108,14 @@ body {
   font-weight: 700;
   line-height: 26px;
   margin: 8px 0 12px;
+}
+
+.noteText > .note-date + p.note-title:has(+ p:not(.note-title)) {
+  margin-bottom: 2px;
+}
+
+.noteText > .note-date + p.note-title + p:not(.note-title) {
+  margin-top: 2px;
 }
 
 .noteText h1,
@@ -206,10 +215,58 @@ body {
   padding-left: 0;
 }
 
-.noteText ul[data-type="taskList"] li {
+.noteText ul[data-type="taskList"] > li {
   display: flex;
-  gap: 0.4rem;
+  gap: 6px;
   align-items: flex-start;
+}
+
+.noteText ul[data-type="taskList"] > li + li {
+  margin-top: 6px;
+}
+
+.noteText ul[data-type="taskList"] > li > div {
+  min-width: 0;
+}
+
+.noteText ul[data-type="taskList"] > li > div > p:first-child {
+  margin-top: 0;
+}
+
+.noteText ul[data-type="taskList"] > li > div > p:last-child {
+  margin-bottom: 0;
+}
+
+.noteText ul[data-type="taskList"] > li > label > input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, CanvasText 30%, Canvas);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.noteText ul[data-type="taskList"] > li > label > input[type="checkbox"]:checked {
+  background: var(--editor-accent);
+  border-color: transparent;
+}
+
+.noteText ul[data-type="taskList"] > li > label > input[type="checkbox"]:checked::before {
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid Canvas;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(38deg);
+}
+
+.noteText ul[data-type="taskList"] > li > label > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--editor-accent);
+  outline-offset: 2px;
 }
 
 .noteText figure {
