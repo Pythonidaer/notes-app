@@ -110,6 +110,174 @@ final class EditorRoundTripTests: XCTestCase {
     }
 
     @MainActor
+    func testStylingBodyAsTitlePreservesTheNoteTitleAndRoundTripsThroughHistory() async throws {
+        let webView = try await session.load(session.page)
+        let body = "<p><em>First style</em></p><p>Between</p><p>Second style</p><p>Ordinary body</p>"
+        let firstStyled = #"<p class="note-title" data-note-title="true"><em>First style</em></p><p>Between</p><p>Second style</p><p>Ordinary body</p>"#
+        let bothStyled = #"<p class="note-title" data-note-title="true"><em>First style</em></p><p>Between</p><p class="note-title" data-note-title="true">Second style</p><p>Ordinary body</p>"#
+
+        func assertContent(title: String, body: String, line: UInt = #line) async throws {
+            let actualTitle = try await session.string("notesEditor.getTitle()", in: webView)
+            let actualBody = try await session.string("notesEditor.getHTML()", in: webView)
+            XCTAssertEqual(actualTitle, title, line: line)
+            XCTAssertEqual(actualBody, body, line: line)
+        }
+
+        try await session.evaluate("""
+            notesEditor.setNote('Original title', \(session.json(body)));
+            notesEditor.selectText('First style');
+            notesEditor.format('title', { preserveNoteTitle: true });
+            """, in: webView)
+        try await assertContent(title: "Original title", body: firstStyled)
+
+        try await session.evaluate("""
+            notesEditor.selectText('nd style');
+            notesEditor.format('title', { preserveNoteTitle: true });
+            notesEditor.format('title', { preserveNoteTitle: true });
+            """, in: webView)
+        try await assertContent(title: "Original title", body: bothStyled)
+
+        try await session.evaluate("notesEditor.undo()", in: webView)
+        try await assertContent(title: "Original title", body: firstStyled)
+        try await session.evaluate("notesEditor.redo()", in: webView)
+        try await assertContent(title: "Original title", body: bothStyled)
+
+        let (url, database) = try Fixture.importedLibrary()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let note = try database.createNote(folderID: nil)
+        _ = try database.saveNote(
+            id: note.id,
+            title: try await session.string("notesEditor.getTitle()", in: webView),
+            bodyHTML: try await session.string("notesEditor.getHTML()", in: webView),
+            createdAtSource: note.createdAtSource
+        )
+        let saved = try database.note(id: note.id)
+        try await session.evaluate(
+            "notesEditor.setNote(\(session.json(saved.title)), \(session.json(saved.bodyHTML)))", in: webView
+        )
+        try await assertContent(title: "Original title", body: bothStyled)
+
+        try await session.evaluate("""
+            notesEditor.selectText('nd style');
+            document.querySelector('.ProseMirror').dispatchEvent(new KeyboardEvent('keydown', {
+              key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true
+            }));
+            notesEditor.insertHTML('Typed on the new line');
+            """, in: webView)
+        try await assertContent(
+            title: "Original title",
+            body: bothStyled.replacingOccurrences(of: "Second style</p>", with: "Seco</p><p>Typed on the new linend style</p>")
+        )
+        try await session.evaluate("notesEditor.insertText('Updated ')", in: webView)
+        let updatedTitle = try await session.string("notesEditor.getTitle()", in: webView)
+        XCTAssertEqual(updatedTitle, "Updated Original title")
+    }
+
+    @MainActor
+    func testTitleDoubleClickSelectsTheClickedBlockAndFormattingKeepsItsCaret() async throws {
+        let webView = try await session.load(session.page)
+        let body = #"<p>First candidate</p><p class="note-title"><em>Later Title</em></p><p>Ordinary body</p>"#
+        try await session.evaluate("""
+            notesEditor.setNote('Original title', \(session.json(body)));
+            notesEditor.selectText('candidate');
+            notesEditor.format('title', { preserveNoteTitle: true });
+            notesEditor.insertHTML('new ');
+            """, in: webView)
+        let afterTyping = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertTrue(afterTyping.contains(#"data-note-title="true">First new candidate</p>"#), afterTyping)
+
+        let selections = try await session.string("""
+            (() => {
+              const root = document.querySelector('.ProseMirror');
+              const titles = [...root.querySelectorAll('[data-note-title]')];
+              const selections = titles.map(title => {
+                (title.firstElementChild ?? title).dispatchEvent(
+                  new MouseEvent('dblclick', { bubbles: true, cancelable: true })
+                );
+                return notesEditor.selectionText();
+              });
+              const ordinary = titles.at(-1).nextElementSibling;
+              const handled = !ordinary.dispatchEvent(
+                new MouseEvent('dblclick', { bubbles: true, cancelable: true })
+              );
+              return JSON.stringify({ selections, handled });
+            })()
+            """, in: webView)
+        XCTAssertEqual(selections, #"{"selections":["Original title","First new candidate","Later Title"],"handled":false}"#)
+
+        try await session.evaluate("""
+            notesEditor.format('title', { preserveNoteTitle: true });
+            """, in: webView)
+        let stillSelected = try await session.string("notesEditor.selectionText()", in: webView)
+        XCTAssertEqual(stillSelected, "Later Title")
+        try await session.evaluate("notesEditor.insertHTML('Edited later title')", in: webView)
+        let editedBody = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertTrue(editedBody.contains("Edited later title"), editedBody)
+        XCTAssertFalse(editedBody.contains("Later Title"), editedBody)
+        XCTAssertTrue(editedBody.contains("First new candidate"), editedBody)
+        XCTAssertTrue(editedBody.contains("Ordinary body"), editedBody)
+        let title = try await session.string("notesEditor.getTitle()", in: webView)
+        XCTAssertEqual(title, "Original title")
+    }
+
+    @MainActor
+    func testDesignatedHeadingPreservesSelectionHistoryAndTheSavedTitle() async throws {
+        let webView = try await session.load(session.page)
+        let title = "Original title"
+        let body = #"<p class="note-title" data-note-title="true">Body Title</p><p>Ordinary body</p>"#
+        let styledBody = "<!--notes-designated-title:heading-->" + body
+
+        func assertState(_ tag: String, title: String, body: String, selection: String, line: UInt = #line) async throws {
+            let firstTag = try await session.string("document.querySelector('.ProseMirror').firstElementChild.localName", in: webView)
+            let actualTitle = try await session.string("notesEditor.getTitle()", in: webView)
+            let actualBody = try await session.string("notesEditor.getHTML()", in: webView)
+            let actualSelection = try await session.string("notesEditor.selectionText()", in: webView)
+            XCTAssertEqual(firstTag, tag, line: line)
+            XCTAssertEqual(actualTitle, title, line: line)
+            XCTAssertEqual(actualBody, body, line: line)
+            XCTAssertEqual(actualSelection, selection, line: line)
+        }
+
+        try await session.evaluate("""
+            notesEditor.setNote(\(session.json(title)), \(session.json(body)));
+            const original = document.querySelector('.ProseMirror').firstElementChild;
+            original.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+            notesEditor.format('heading', { preserveNoteTitle: true });
+            """, in: webView)
+        try await assertState("h2", title: title, body: styledBody, selection: title)
+        try await session.evaluate("notesEditor.undo()", in: webView)
+        try await assertState("p", title: title, body: body, selection: title)
+        try await session.evaluate("notesEditor.redo()", in: webView)
+        try await assertState("h2", title: title, body: styledBody, selection: title)
+
+        let (url, database) = try Fixture.importedLibrary()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let note = try database.createNote(folderID: nil)
+        let saved = try await database.saveNote(
+            id: note.id,
+            title: session.string("notesEditor.getTitle()", in: webView),
+            bodyHTML: session.string("notesEditor.getHTML()", in: webView),
+            createdAtSource: note.createdAtSource
+        )
+        try await session.evaluate(
+            "notesEditor.setNote(\(session.json(saved.title)), \(session.json(saved.bodyHTML)))", in: webView
+        )
+        try await assertState("h2", title: title, body: styledBody, selection: "")
+
+        try await session.evaluate("""
+            notesEditor.selectText('title');
+            notesEditor.format('title', { preserveNoteTitle: true });
+            notesEditor.format('heading', { preserveNoteTitle: true });
+            notesEditor.insertHTML('edited ');
+            """, in: webView)
+        try await assertState("h2", title: "Original edited title", body: styledBody, selection: "")
+        try await session.evaluate("notesEditor.undo()", in: webView)
+        try await assertState("h2", title: title, body: styledBody, selection: "")
+        try await session.evaluate("notesEditor.redo()", in: webView)
+        try await assertState("h2", title: "Original edited title", body: styledBody, selection: "")
+    }
+
+    @MainActor
     func testUndoStaysInTheOpenNote() async throws {
         let webView = try await session.load(session.page)
         try await session.evaluate(

@@ -37,6 +37,7 @@ struct DevelopmentLibrary {
     static let bundleIdentifier = "com.pythonidaer.notes.swift.dev"
     static let markerName = ".notes-dev-fixture"
     static let marker = Data("Notes Dev synthetic library v1\n".utf8)
+    private static let selectionFileName = ".notes-dev-selected-fixture"
 
     let directory: URL
 
@@ -53,7 +54,13 @@ struct DevelopmentLibrary {
     }
 
     #if NOTES_DEV
+    private static let runtimeLibrary = Result { try resolveRuntime() }
+
     static func runtime() throws -> DevelopmentLibrary {
+        try runtimeLibrary.get()
+    }
+
+    private static func resolveRuntime() throws -> DevelopmentLibrary {
         guard Bundle.main.bundleIdentifier == bundleIdentifier,
               let task = SecTaskCreateFromSelf(nil),
               SecTaskCopyValueForEntitlement(task, "com.apple.security.app-sandbox" as CFString, nil) as? Bool == true,
@@ -74,10 +81,58 @@ struct DevelopmentLibrary {
             throw error("Notes Dev must run inside its own macOS App Sandbox container.")
         }
         let support = container.appendingPathComponent("Library/Application Support", isDirectory: true)
-        let directory = support.appendingPathComponent("Notes Dev", isDirectory: true)
-        return DevelopmentLibrary(directory: directory)
+        let arguments = CommandLine.arguments
+        let selections = arguments.indices.filter { arguments[$0] == "--dev-fixture" }
+        var name: String?
+        if let index = selections.first {
+            guard selections.count == 1, arguments.indices.contains(index + 1) else {
+                throw error("Specify one Notes Dev fixture directory name.")
+            }
+            name = arguments[index + 1]
+        }
+        let maintenance = ["--seed-dev-library", "--reset-dev-library", "--update-dev-library"]
+            .contains(arguments.dropFirst().first ?? "")
+        return try selectedLibrary(in: support, explicitName: name, reuseSelection: !maintenance)
     }
     #endif
+
+    /// Resolves one fixture name inside Application Support. A malformed saved choice is an error.
+    static func selectedLibrary(in support: URL, explicitName: String? = nil,
+                                reuseSelection: Bool = true) throws -> DevelopmentLibrary {
+        let selection = support.appendingPathComponent(selectionFileName)
+        let name: String
+        if let explicitName {
+            name = explicitName
+        } else if reuseSelection, try entry(at: support) != nil {
+            try checkDirectory(support)
+            name = try validateSelectionFile(selection)
+                ? String(contentsOf: selection, encoding: .utf8) : "Notes Dev"
+        } else {
+            name = "Notes Dev"
+        }
+        guard !name.isEmpty, !name.hasPrefix("."), !name.hasPrefix("-"), !name.contains("/"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw error("Use a fixture directory name inside Notes Dev Application Support.")
+        }
+        return DevelopmentLibrary(directory: support.appendingPathComponent(name, isDirectory: true))
+    }
+
+    /// Records the validated choice for the next GUI launch. Call with the GUI lock held.
+    func rememberSelection() throws {
+        let storage = try validatedStorage()
+        _ = try LibraryDatabase.open(file: storage.database, readOnly: true).loadLibrarySnapshot()
+        let selection = directory.deletingLastPathComponent().appendingPathComponent(Self.selectionFileName)
+        _ = try Self.validateSelectionFile(selection)
+        try Data(directory.lastPathComponent.utf8).write(to: selection, options: .atomic)
+    }
+
+    private static func validateSelectionFile(_ url: URL) throws -> Bool {
+        guard let info = try entry(at: url) else { return false }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_nlink == 1 else {
+            throw error("Notes Dev refused an invalid saved fixture selection.")
+        }
+        return true
+    }
 
     /// Checks existing ancestors without resolving symlinks and optionally creates missing directories.
     static func checkDirectory(_ url: URL, create: Bool = false) throws {

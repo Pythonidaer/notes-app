@@ -12,8 +12,15 @@ Source: https://www.swift.org/documentation/api-design-guidelines/
 
 ## Working with me
 
-- Complete routine navigation yourself within the explicitly approved task when automation permits, including opening the audio sidebar and transcript view.
+- Handle routine operations yourself within the approved development scope. Use local automation for process inspection, launch, activation, normal quit, relaunch, and navigation, including opening the audio sidebar and transcript view.
 - Announce when UI interaction starts and when it stops. Clearly distinguish working, waiting for me, and done.
-- Ask for manual help only when blocked. State exactly what I need to do and why.
+- Ask for manual help only when a concrete blocker requires it. Explain the action needed and why.
 - Bring Cursor to the foreground with available local automation when finished or waiting for my response. If visual review requires Notes to stay visible, say so.
 - These preferences do not expand production-data access or authorize publishing.
+
+### Notes Dev reviews
+
+- Before launching, identify running Notes Dev processes, their actual executable paths, and the databases they have open. Reuse and activate the matching review instance. Avoid duplicate instances and concurrent review processes using the same fixture.
+- Verify that the running executable matches the intended build. Use the supported Notes Dev launcher and pass the exact signed bundle and validated fixture name for review relaunches. The launcher activates an existing instance without switching its database. For an approved switch, confirm saves and normally quit the current instance before launching the chosen build and fixture.
+- After confirming saves, normally quit obsolete review instances you started. Preserve unrelated user-started instances, pending edits, and existing production and storage boundaries.
+- At visual handoff, identify the review build and fixture and leave the intended note visible. Record temporary paths, PIDs, note IDs, and session outcomes in `docs/SESSION_HANDOFF.md`.

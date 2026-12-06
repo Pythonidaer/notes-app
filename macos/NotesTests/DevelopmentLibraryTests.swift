@@ -18,6 +18,24 @@ final class DevelopmentLibraryTests: XCTestCase {
         try files.removeItem(at: workspace)
     }
 
+    func testColdLaunchReusesTheValidatedFixtureSelectedByTheGUI() throws {
+        let standard = workspace.appendingPathComponent("Notes Dev", isDirectory: true)
+        XCTAssertEqual(try DevelopmentLibrary.selectedLibrary(in: workspace).directory, standard)
+        let review = try DevelopmentLibrary.selectedLibrary(in: workspace, explicitName: "Review fixture")
+        try withExtendedLifetime(try review.lock(exclusive: true)) {
+            try review.seed(speechSource: speechSource)
+            try review.rememberSelection()
+        }
+
+        let reopened = try DevelopmentLibrary.selectedLibrary(in: workspace)
+        XCTAssertEqual(try reopened.validatedStorage().database, review.storage.database)
+        XCTAssertEqual(try DevelopmentLibrary.selectedLibrary(in: workspace, reuseSelection: false).directory, standard)
+        XCTAssertThrowsError(try DevelopmentLibrary.selectedLibrary(in: workspace, explicitName: "../elsewhere"))
+        try files.moveItem(at: review.directory, to: workspace.appendingPathComponent("Moved fixture"))
+        XCTAssertEqual(try DevelopmentLibrary.selectedLibrary(in: workspace).directory, review.directory)
+        XCTAssertThrowsError(try DevelopmentLibrary.selectedLibrary(in: workspace).validatedStorage())
+    }
+
     func testSeedCreatesPlayableNotesAndKeepsEveryOperationInTheFixture() throws {
         let lock = try fixture.lock(exclusive: true)
         try withExtendedLifetime(lock) {

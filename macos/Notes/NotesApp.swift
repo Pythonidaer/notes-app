@@ -4,10 +4,21 @@ import SwiftUI
 
 @main
 struct NotesApp: App {
+    #if NOTES_DEV
+    @NSApplicationDelegateAdaptor(NotesDevApplicationDelegate.self) private var developmentDelegate
+    private var store: LibraryStore { developmentDelegate.store }
+    #else
     @StateObject private var store = LibraryStore()
+    #endif
     #if NOTES_DEV
     private static let developmentStartup = Result {
-        try DevelopmentLibrary.runtime().lock(exclusive: false)
+        let library = try DevelopmentLibrary.runtime()
+        let instance = try NotesDevInstanceLock(in: library.directory.deletingLastPathComponent())
+        let fixtureLock = try library.lock(exclusive: false)
+        if CommandLine.arguments.contains("--dev-fixture") {
+            try library.rememberSelection()
+        }
+        return (instance, fixtureLock)
     }
     private let displayName = "Notes Dev"
     #else
@@ -75,6 +86,7 @@ struct NotesApp: App {
                 if command == "--check-dev-library" {
                     let storage = try library.validatedStorage()
                     _ = try LibraryDatabase.open(file: storage.database, readOnly: true).loadLibrarySnapshot()
+                    print("Notes Dev database: \(storage.database.path)")
                     return
                 }
                 if command == "--reset-dev-library" {
@@ -106,6 +118,74 @@ struct NotesApp: App {
     }
     #endif
 }
+
+#if NOTES_DEV
+/// Serializes GUI startup across all builds and fixtures in the Notes Dev container.
+private final class NotesDevInstanceLock {
+    private let descriptor: Int32
+
+    init(in support: URL) throws {
+        try DevelopmentLibrary.checkDirectory(support)
+        let file = support.appendingPathComponent(".notes-dev-gui.lock")
+        let descriptor = open(file.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, S_IRUSR | S_IWUSR)
+        guard descriptor >= 0 else { throw DevelopmentLibrary.error("Could not open the Notes Dev GUI lock.") }
+        var info = stat()
+        var lock = flock()
+        lock.l_type = Int16(F_WRLCK)
+        lock.l_whence = Int16(SEEK_SET)
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_uid == getuid(), info.st_nlink == 1 else {
+            close(descriptor)
+            throw DevelopmentLibrary.error("Invalid Notes Dev GUI lock.")
+        }
+        for _ in 0..<3 {
+            if fcntl(descriptor, F_SETLK, &lock) == 0 {
+                self.descriptor = descriptor
+                return
+            }
+            guard errno == EAGAIN || errno == EACCES else { break }
+            var owner = lock
+            guard fcntl(descriptor, F_GETLK, &owner) == 0 else { break }
+            if owner.l_type != Int16(F_UNLCK) {
+                if let app = NSRunningApplication(processIdentifier: owner.l_pid),
+                   app.bundleIdentifier == DevelopmentLibrary.bundleIdentifier {
+                    app.activate()
+                }
+                close(descriptor)
+                exit(EXIT_SUCCESS)
+            }
+        }
+        close(descriptor)
+        throw DevelopmentLibrary.error("Could not acquire the Notes Dev GUI lock.")
+    }
+
+    deinit { close(descriptor) }
+}
+
+@MainActor
+private final class NotesDevApplicationDelegate: NSObject, NSApplicationDelegate {
+    let store = LibraryStore()
+    private var isSaving = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !isSaving else { return .terminateLater }
+        isSaving = true
+        Task {
+            do {
+                try await store.saveBeforeDevelopmentQuit()
+                sender.reply(toApplicationShouldTerminate: true)
+            } catch {
+                isSaving = false
+                sender.reply(toApplicationShouldTerminate: false)
+                let alert = NSAlert(error: error)
+                alert.messageText = "Notes Dev could not save before quitting"
+                alert.runModal()
+            }
+        }
+        return .terminateLater
+    }
+}
+#endif
 
 private struct BatchTranscriptionMenu: View {
     @ObservedObject var store: LibraryStore

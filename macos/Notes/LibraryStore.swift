@@ -299,6 +299,27 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    #if NOTES_DEV
+    /// Captures edits still in WebKit and flushes all drafts before a normal quit.
+    func saveBeforeDevelopmentQuit() async throws {
+        guard movingAudioIDs.isEmpty else { throw LibraryError.message("An audio move is in progress.") }
+        let editors = moveEditors.allObjects.compactMap { $0 as? any AudioMoveEditor }
+        var locked: [any AudioMoveEditor] = []
+        do {
+            for editor in editors where editor.isMounted && editor.moveBaseline != nil {
+                _ = try await editor.lockForAudioMove()
+                locked.append(editor)
+            }
+            for key in Array(editorDrafts.keys) {
+                try saveEditorDraft(key)
+            }
+        } catch {
+            for editor in locked { editor.unlockAudioMove() }
+            throw error
+        }
+    }
+    #endif
+
     private func saveEditorDraft(_ key: EditorDraftKey) throws {
         guard let draft = editorDrafts[key], let database else { return }
         let stored = try database.note(id: key.noteID)

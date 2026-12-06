@@ -231,7 +231,10 @@ const NoteTitle = Node.create({
   content: "inline*",
   defining: true,
   addAttributes() {
-    return { isNoteTitle: { default: false, rendered: false } };
+    return {
+      isNoteTitle: { default: false, rendered: false },
+      isHeading: { default: false, rendered: false },
+    };
   },
   parseHTML() {
     // Parse title styling before the generic paragraph rule without making Title
@@ -241,7 +244,8 @@ const NoteTitle = Node.create({
       { tag: "p.note-title", priority: 60 },
     ];
   },
-  renderHTML({ HTMLAttributes }) {
+  renderHTML({ node, HTMLAttributes }) {
+    if (node.attrs.isHeading) return ["h2", HTMLAttributes, 0];
     return ["p", mergeAttributes(HTMLAttributes, { class: "note-title", "data-note-title": "true" }), 0];
   },
 });

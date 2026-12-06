@@ -29,6 +29,8 @@ let preparedAudioMove;
 let nextAudioID = 0;
 const originalAudio = new Map();
 const protectedAudio = new Set();
+// Persist the designated line's presentation without duplicating its text in the body.
+const titleHeadingMarker = "<!--notes-designated-title:heading-->";
 
 function audioOccurrences(doc) {
   const entries = [];
@@ -63,11 +65,8 @@ const editor = new Editor({
       class: "noteText",
       "aria-label": "Note body",
     },
-    handleDoubleClick(view, pos, event) {
-      if (selectTitleAt(view, pos, event)) return true;
-      const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-      if (!target?.closest?.("[data-note-title], .note-title")) return false;
-      return selectNoteTitle(view);
+    handleDoubleClick(view, _pos, event) {
+      return selectClickedTitle(view, event);
     },
     handleKeyDown(view, event) {
       if (event.key === "Enter") return splitTitle(view);
@@ -194,8 +193,9 @@ function bodyHTML(doc = editor.state.doc) {
     figure.replaceWith(document.createComment(slot));
     replacements.set(slot, html);
   });
-  return container.innerHTML.replace(/<!--(notes-original-audio-[0-9]+-*)-->/g,
+  const html = container.innerHTML.replace(/<!--(notes-original-audio-[0-9]+-*)-->/g,
     (marker, slot) => replacements.get(slot) ?? marker);
+  return title?.node.attrs.isHeading ? titleHeadingMarker + html : html;
 }
 
 function postChange() {
@@ -219,13 +219,7 @@ document.querySelector("#editor").addEventListener("mousedown", (event) => {
 editor.view.dom.addEventListener(
   "dblclick",
   (event) => {
-    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-    const title = target?.closest?.("[data-note-title], .note-title");
-    if (!title || !editor.view.dom.contains(title)) return;
-    if (selectNoteTitle(editor.view)) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
+    if (selectClickedTitle(editor.view, event)) event.stopPropagation();
   },
   true
 );
@@ -243,9 +237,9 @@ function replaceDocument(tr, state, nodes) {
   tr.replaceWith(0, state.doc.content.size, Fragment.from(nodes));
 }
 
-function titleNode(schema, text) {
+function titleNode(schema, text, isHeading = false) {
   const value = String(text ?? "").replace(/\r?\n/g, " ");
-  return schema.nodes.noteTitle.create({ isNoteTitle: true }, value ? schema.text(value) : null);
+  return schema.nodes.noteTitle.create({ isNoteTitle: true, isHeading }, value ? schema.text(value) : null);
 }
 
 function showDate(text) {
@@ -257,7 +251,10 @@ function showDate(text) {
 
 function loadNote(title, html, figures) {
   const holder = document.createElement("div");
-  holder.innerHTML = html && String(html).trim() ? String(html) : "<p></p>";
+  const savedHTML = String(html ?? "");
+  const isHeading = savedHTML.startsWith(titleHeadingMarker);
+  const body = isHeading ? savedHTML.slice(titleHeadingMarker.length) : savedHTML;
+  holder.innerHTML = body.trim() ? body : "<p></p>";
   originalAudio.clear();
   protectedAudio.clear();
   const cards = [...holder.querySelectorAll("figure.nn-audio-embed[data-nn-storage-path]")];
@@ -272,8 +269,8 @@ function loadNote(title, html, figures) {
   const cleaned = holder.innerHTML.trim() || "<p></p>";
   withoutPostingNoteChanges(() => {
     editor.commands.setContent(cleaned, { emitUpdate: false });
-    if (needsTitleLine(title, editor.state.doc)) {
-      editor.view.dispatch(editor.state.tr.insert(0, titleNode(editor.schema, title)));
+    if (isHeading || needsTitleLine(title, editor.state.doc)) {
+      editor.view.dispatch(editor.state.tr.insert(0, titleNode(editor.schema, title, isHeading)));
     }
     // One editor serves every note. Opening a note must leave the undo stack empty,
     // or Command-Z restores the note that was open before this one.
@@ -297,6 +294,21 @@ function selectedBlock(state) {
   const { $from } = state.selection;
   if (!$from.parent.isTextblock) return null;
   return { node: $from.parent, pos: $from.before($from.depth), depth: $from.depth };
+}
+
+function styleBlockAsTitle() {
+  return editor.chain().focus().command(({ state, tr }) => {
+    const block = selectedBlock(state);
+    const title = state.schema.nodes.noteTitle;
+    if (!block) return false;
+    if (block.node.type === title) {
+      if (block.node.attrs.isHeading) tr.setNodeAttribute(block.pos, "isHeading", false);
+      return true;
+    }
+    const previousStepCount = tr.steps.length;
+    tr.setBlockType(block.pos, block.pos + block.node.nodeSize, title);
+    return tr.steps.length > previousStepCount;
+  }).run();
 }
 
 function applyTitle() {
@@ -378,13 +390,33 @@ function applyStyledBlock(name) {
     .run();
 }
 
-function runCommand(command) {
+function applyHeading() {
+  const { doc, selection } = editor.state;
+  const title = designatedTitle(doc);
+  const titleEnd = title ? title.offset + title.node.nodeSize : 0;
+  if (!title || selection.from >= titleEnd || selection.to <= title.offset) {
+    return applyStyledBlock("heading");
+  }
+  return editor.chain().focus().command(({ state, tr }) => {
+    if (!title.node.attrs.isHeading) tr.setNodeAttribute(title.offset, "isHeading", true);
+    if (selection.to > titleEnd) {
+      tr.setBlockType(titleEnd, selection.to, state.schema.nodes.heading, { level: 2 });
+    }
+    return true;
+  }).run();
+}
+
+function runCommand(command, { preserveNoteTitle = false } = {}) {
   const chain = editor.chain().focus();
   if (command === "bold") chain.toggleBold().run();
   else if (command === "italic") chain.toggleItalic().run();
   else if (command === "underline") chain.toggleUnderline().run();
   else if (command === "strike") chain.toggleStrike().run();
-  else if (command === "title") applyTitle();
+  else if (command === "title") {
+    if (preserveNoteTitle) styleBlockAsTitle();
+    else applyTitle();
+  }
+  else if (command === "heading" && preserveNoteTitle) applyHeading();
   else if (command === "heading" || command === "subheading" || command === "body") applyStyledBlock(command);
   else if (command === "monostyled") chain.toggleCodeBlock().run();
   else if (command === "bullet") chain.toggleBulletList().run();
@@ -404,7 +436,8 @@ function runCommand(command) {
 
 function formatState() {
   let block = "body";
-  if (editor.isActive("noteTitle")) block = "title";
+  if (editor.isActive("noteTitle", { isHeading: true })) block = "heading";
+  else if (editor.isActive("noteTitle")) block = "title";
   else if (editor.isActive("codeBlock")) block = "monostyled";
   else if (editor.isActive("heading")) {
     const level = Number(editor.getAttributes("heading").level) || 0;
@@ -423,31 +456,17 @@ function formatState() {
   };
 }
 
-function selectTitleRange(view, from, to) {
-  const doc = view.state.doc;
-  const selection =
-    from >= to ? TextSelection.create(doc, from) : TextSelection.create(doc, from, to);
-  view.dispatch(view.state.tr.setSelection(selection));
+function selectClickedTitle(view, event) {
+  const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+  const title = target?.closest?.("p[data-note-title], p.note-title");
+  if (!title || !view.dom.contains(title)) return false;
+  const { doc, selection } = view.state;
+  const $start = doc.resolve(view.posAtDOM(title, 0));
+  if ($start.parent.type.name !== "noteTitle") return false;
+  const clickedTitle = TextSelection.create(doc, $start.start(), $start.end());
+  if (!selection.eq(clickedTitle)) view.dispatch(view.state.tr.setSelection(clickedTitle));
+  event.preventDefault();
   return true;
-}
-
-function selectTitleAt(view, pos, event) {
-  const doc = view.state.doc;
-  if (doc.content.size === 0) return false;
-  const clamped = Math.max(0, Math.min(pos, doc.content.size));
-  const $pos = doc.resolve(clamped);
-  for (let depth = $pos.depth; depth > 0; depth -= 1) {
-    if ($pos.node(depth).type.name !== "noteTitle") continue;
-    if (event) event.preventDefault();
-    return selectTitleRange(view, $pos.start(depth), $pos.end(depth));
-  }
-  return false;
-}
-
-function selectNoteTitle(view) {
-  const title = designatedTitle(view.state.doc);
-  if (!title) return false;
-  return selectTitleRange(view, title.offset + 1, title.offset + title.node.nodeSize - 1);
 }
 
 function splitTitle(view) {
@@ -729,8 +748,8 @@ window.notesEditor = {
   insertTranscript(storagePath, paragraphs) {
     return dispatchIfAny(insertTranscriptTransaction(editor.state, String(storagePath ?? ""), paragraphs));
   },
-  format(command) {
-    runCommand(String(command || ""));
+  format(command, options) {
+    runCommand(String(command || ""), options);
   },
   selectAll() {
     editor.chain().focus().selectAll().run();

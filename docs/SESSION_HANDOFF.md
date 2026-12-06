@@ -763,3 +763,114 @@ The bounded production review used only **Toolbar Production Review — fbf8384*
 The quiescent comparison found only the designated note added. The schema, every preexisting row, attachment resolution, audio, transcripts, and practice results matched the verified baseline. The first verifier run compared SQLite schema tuples with JSON lists. The preserved evidence records that mismatch and the normalized rerun, which passed without any library or backup data changes.
 
 The small gutter between native toolbar items remains outside the drag regions. Full VoiceOver, the live system Reduce Motion setting, and macOS 14 and 15 runtime behavior remain unverified. The last product suite passed 177 macOS tests and 12 editor tests. This acceptance record changes documentation only.
+
+## Multiple Title-styled blocks in Notes Dev
+
+Johnny accepted the Title styling and Aa interaction checks after the follow-up below. In Notes Dev, Aa → Title changes the selected block in place and keeps the designated note title as the source of the note-list title. Styled body blocks retain their order and serialize as Title-styled paragraphs in body HTML. The designated title still saves separately. Reapplying Title to either kind of Title block leaves it as-is. The Notes Dev bridge opts into the new command behavior. The production app was outside this review.
+
+`npm run test:dev` passed 178 macOS tests and 12 editor tests. The added WebKit regression covers styling and reapplying Title, format Undo and Redo, a SQLite save and editor reload, Enter from a styled body block, and editing the designated title.
+
+On macOS 26.6.2, actual clicks styled two body paragraphs without moving them or changing the list title. Accessibility reported the same collapsed caret before and after styling the first paragraph, and the same dragged text range before, during, and after styling and restyling the second. Keyboard Undo removed the second style and Redo restored it. Return after the styled paragraph opened a Body line. Typing, Undo, and Redo on that line worked. Editing the designated title updated the list. A note switch and reopen retained the edited title, both styled paragraphs, and ordinary body text. The saved row in the disposable fixture reflected the same title and body split.
+
+The visible signed build is `/private/tmp/notes-title-review.q4J5z5/source/macos/.derived/dev/Build/Products/Development/Notes Dev.app`, PID `29680`, CDHash `aabefdce54b6a5abb8631fdcfc0b232f7eacbf41`. The running executable inode matched the bundle. The private build routes to **Notes Dev Title Review q4J5z5** inside the Notes Dev sandbox and uses the checked-in source plus the local Title changes. The bundled editor matched the regenerated workspace assets. The fixture passed the built-in validation before launch.
+
+**Title Style Acceptance** is open in the foreground. It has a designated title, two unformatted paragraphs ready for Aa → Title, and a final ordinary Body paragraph. Runtime checks covered ordinary top-level paragraphs on this Mac. Nested containers and other macOS versions were outside the live review.
+
+### Title interaction follow-up
+
+Johnny accepted the Title styling and Aa interaction checks in this signed Notes Dev build. The acceptance covers the top-level paragraphs and macOS 26.6.2 interactions documented here. Nested containers, other macOS versions, and production were outside the review. Both WebKit double-click paths now resolve the clicked Title paragraph from the event target. A Title double-click selects that block's text, including when the click is on inline formatting. Ordinary Body double-clicks keep WebKit's word selection. In Notes Dev, choosing a style row dismisses Aa after the command, whether Aa was opened inline or through compact overflow. The highlight-color submenu still opens and returns to Aa after choosing a color.
+
+`npm run test:dev` passed 179 macOS tests and 12 editor tests. The added regression dispatches bubbling double-click events on each Title and an ordinary paragraph, verifies which text is selected, and checks that formatting preserves the caret or selected range for the following edit.
+
+On macOS 26.6.2, real double-clicks selected **Title Interaction Review**, **Harbor Signals**, and **Mountain Routes** independently. Typing over the selected third Title replaced only that line. Keyboard Undo and Redo worked. With a caret inside a Body paragraph, choosing Title styled the whole paragraph and left the caret in the same place. A dragged text range also survived the choice and dismissal. At 501 points, both Body and Title dismissed the overflow popover and typing continued at the original caret. Return created a Body line after a Title. Switching notes and reopening retained all three Title blocks in order and the separate note-list title. A read-only check of the disposable fixture confirmed the saved title and body HTML.
+
+The signed review build is `/private/tmp/notes-title-interactions.KhtfA8/source/macos/.derived/dev/Build/Products/Development/Notes Dev.app`, PID `49383`, CDHash `c836e9b6b7f41124b713efa3f028d52e9e0642d2`. The mapped executable matched the bundle and its editor assets matched the workspace. It reused the validated **Notes Dev Title Review q4J5z5** disposable fixture and was left foregrounded on **Title Interaction Review**.
+
+Open observations for future work:
+
+- The spacing between a Title and its following Body paragraph is excessive.
+- Explore collapsible Title, Heading, and Subheading sections. Verify disclosure chevrons and section boundaries against Apple Notes before implementing.
+
+## Heading on the designated note title in Notes Dev
+
+Manual Heading acceptance is pending. In the signed Title interaction baseline, Aa → Heading on a designated note title inserted an empty title block, moved the styled text below it, and moved the collapsed caret from Accessibility offset 34 to 97. The previous command rebuilt the whole document for this case.
+
+The Notes Dev Heading command now changes the designated block's presentation in place. The block still supplies the note-list title and the separate saved title field. A leading HTML comment in the body records the designated block's Heading style without repeating the title text or rendering a body line. Older notes without the comment retain their existing load behavior. Applying Title to the designated Heading restores Title presentation. The database schema is unchanged.
+
+`npm run test:dev` passed 180 macOS tests and 12 editor tests. The added WebKit regression covers range retention, format Undo and Redo, SQLite save and reload, restoring Title presentation, and typing and Undo/Redo within the designated Heading.
+
+On macOS 26.6.2, mouse clicks applied Heading to the designated title, closed Aa, and left the caret at its original offset. Typing inserted text at that offset and updated the note-list name. A dragged range stayed selected through apply, Undo, and Redo. Typing replaced that range and Undo restored its text and selection. The body paragraphs kept their order. A note switch, a read-only check of the disposable fixture, and a normal quit and relaunch verified the saved Heading and title/body split. Live verification used top-level paragraphs and inline Aa on this Mac.
+
+The signed review build is `/private/tmp/notes-heading-review.SDGDC4/source/macos/.derived/dev/Build/Products/Development/Notes Dev.app`, PID `59868`, CDHash `5a992c28e8840ab6aa7348d54e18bc788488aba1`. Its running executable matched the bundle, and its editor assets matched the workspace. It reused the validated **Notes Dev Title Review q4J5z5** disposable fixture. **Heading Style Acceptance** is foregrounded with an unformatted designated title and two Body paragraphs. **Heading Verification Original** retains the saved Heading used in the relaunch check.
+
+### Heading interaction confirmation and fixture diagnosis
+
+Johnny confirmed that Heading styles the paragraph in place, preserves the caret, and supports Undo/Redo. Those interaction checks passed. Final Heading acceptance remains pending. The persistence check below was performed separately by Codex.
+
+Before opening or quitting an app, the process inventory found one Notes Dev instance. PID `63358` mapped the executable in the checkout's `macos/.derived/dev/Build/Products/Development/Notes Dev.app` and had the standard **Notes Dev** fixture database open. This is the build and route used by `npm run app:dev`. The exact Heading review bundle uses the private **Notes Dev Title Review q4J5z5** route recorded in its source copy. The earlier Title review and Title interaction bundles were configured to share that private fixture. Two processes using that route would open the same database. The two original quit instances were no longer available for inspection.
+
+Both databases are under `~/Library/Containers/com.pythonidaer.notes.swift.dev/Data/Library/Application Support/`. Read-only SQLite queries found all six Title and Heading review records in `Notes Dev Title Review q4J5z5/fixture/notes.sqlite` and none of their IDs in `Notes Dev/fixture/notes.sqlite`. The files had different inodes. The two Heading records are both in **Comedy**:
+
+| Note | ID | Saved presentation |
+| --- | --- | --- |
+| Heading Style Acceptance | `305ddb5f-f789-4da5-a8f2-0236cebea72f` | Designated Title and the two Body paragraphs ready for manual review |
+| Heading Verification Original | `5d5bc8af-ab04-4db8-90bd-e3d1576eb83a` | Separate note-list title, Heading style marker in body HTML, and both Body anchors |
+
+Both Heading notes appeared in All notes and Comedy in the review build. A scoped search found Heading Style Acceptance, and clearing Search restored the Comedy list. The standard fixture lacks the review rows independently of UI filtering. The review build opened the private database before and after a normal quit and relaunch. Both notes retained their text and list names, and Heading Verification Original still rendered as Heading. The database checksum matched across that check. The assessment-only fixture **Notes Dev Editor Assessment EjBkrN** also remains separate. No fixture or bundle was reset, reseeded, or rebuilt.
+
+Before relaunching, identify all running Notes Dev executables and use `lsof -a -p <PID>` to identify each open `notes.sqlite`. If the exact review bundle is already running, open its path without `-n` to bring it forward without starting another copy. If it is absent, and no earlier Title review instance has the private fixture open, use the exact signed bundle:
+
+```sh
+ps -axo pid=,comm= | rg '/Notes Dev\.app/Contents/MacOS/Notes Dev$'
+open -n -a "/private/tmp/notes-heading-review.SDGDC4/source/macos/.derived/dev/Build/Products/Development/Notes Dev.app"
+```
+
+The inspection instance was normally quit and replaced by the relaunch instance, PID `68972`, which was left foregrounded on **Heading Style Acceptance**. The user-started standard instance was left running. The earlier user-session window filters and any intermediate, later-undone edits were not reconstructed.
+
+### Heading persistence handoff
+
+On December 6, 2026, Codex identified both Notes Dev instances and confirmed their separate fixture routes before normally quitting only the Heading review instance. The exact signed bundle reopened the validated **Notes Dev Title Review q4J5z5** fixture as PID `95422`. Its mapped executable matched the bundle. The saved row for **Heading Verification Original** matched before and after relaunch, including the Heading marker and both Body paragraphs. The note-list title matched, and Accessibility reported the first line as a Heading. The review note was left foregrounded for Johnny. The user-started standard instance was left running. The passed Title and Heading interaction checks were not repeated. Final manual Heading acceptance is pending Johnny's confirmation of the displayed text and Heading.
+
+### Notes Dev launch guard and recovery
+
+On December 6, 2026, a read-only comparison found the six recorded review IDs in the **Notes Dev Title Review q4J5z5** fixture and none in the standard **Notes Dev** fixture. The standard instance showed All notes with an empty Search field. **Heading Verification Original** retained the recorded title, ID, and both Body anchors, but its saved Heading marker was absent compared with the prior persistence baseline. The original signed Heading review bundle rendered the designated line as Title. The cause of the intervening style change was not established. The row was preserved as found, and final Heading acceptance remains pending.
+
+The standard instance was normally quit with Johnny's authorization. The existing signed Heading review bundle reopened the private fixture and displayed the note. It was normally quit before testing the new signed build. The current build takes a process-wide exclusive lock in the Notes Dev sandbox before opening any fixture for the GUI. The supported launcher activates the current GUI and reports its executable and open database. It validates an explicitly selected fixture before starting an idle GUI and refuses to treat an older bundle as compatible if it cannot confirm that route. A standalone note window stays part of the existing GUI process. Fixture maintenance and isolated test commands do not take the GUI lock. Old bundles opened directly do not honor the new lock.
+
+Signed runtime verification used the **Notes Dev Title Review q4J5z5** fixture. A launch request from the alternate signed bundle with the standard fixture requested kept the original PID and private database active. Directly opening the alternate guarded bundle also left one GUI. Two simultaneous fresh launches from distinct signed bundle paths resulted in one GUI holding the lock and opening the private database. The marker note **Launch Guard Review Marker**, ID `50735c86-d6d8-4048-aec0-b00cb0078a9a`, gained the final typed text **Saved before managed quit final** during normal quit. The same signed bundle reopened through the supported launcher, and the marker had the same ID and text in the same database. `npm run test:dev` passed 180 macOS tests and 12 editor tests.
+
+The foreground review instance was PID `9444`, CDHash `13c96f89119ef0ba6900d686c5a2ade8118b1d95`, displaying **Heading Verification Original**. The exact supported relaunch uses the same bundle and explicit fixture:
+
+```sh
+npm run app:dev -- --bundle "/private/tmp/notes-dev-launch-review.rXuRS7/build/Build/Products/Development/Notes Dev.app" --fixture "Notes Dev Title Review q4J5z5"
+```
+
+Unattended file watching remains a follow-up. No fixture merge, reset, or cleanup was performed.
+
+### Fresh Heading persistence check
+
+On December 6, 2026, the active signed guarded build's mapped executable matched CDHash `13c96f89119ef0ba6900d686c5a2ade8118b1d95` and its bundled editor matched the workspace assets. The process had the validated **Notes Dev Title Review q4J5z5** fixture open. Through the GUI, Codex created **Heading Persistence Check**, ID `919c4924-41ee-4aea-b3da-97c4c374cf13`, applied Heading to its designated title, and waited for autosave. The saved title remained **Heading Persistence Check**. The raw saved body was:
+
+```html
+<!--notes-designated-title:heading--><p>First persistence body paragraph.</p><p>Second persistence body paragraph.</p><p></p>
+```
+
+The SQLite row matched byte for byte after autosave, clicking the selected row to move focus from the editor to the table, switching notes and returning, and normal quit and relaunch through the supported launcher with the same bundle and explicit fixture. Accessibility reported the first line as a Heading at every stage and showed both body paragraphs in order. Source inspection followed the marker from editor serialization through the `noteChanged` bridge, draft save, and `loadNote` restoration. There was no mismatch requiring a code change or new regression. The existing suite result remains 180 macOS tests and 12 editor tests. The suite and launch matrix were not repeated.
+
+**Heading Persistence Check** is foregrounded in the relaunched review process, PID `25454`. The recovered notes were left as saved. The prior Heading marker loss on **Heading Verification Original** remains unexplained. Final manual Heading acceptance is pending.
+
+### Cold reopen using the standard launcher command
+
+Johnny confirmed that the screenshot followed `npm run app:dev`. There was no Notes Dev GUI running when the investigation began. Read-only checks matched **This is a test** to standard fixture note `0c149ca8-a96a-4593-a78b-667594c464d8` in Comedy. The private fixture's **Heading Persistence Check**, ID `919c4924-41ee-4aea-b3da-97c4c374cf13`, still matched the earlier saved row, including the Heading marker and both Body paragraphs.
+
+Before the fix, the exact command activated the GUI when the private review instance was already running. After a normal quit and confirmation that no GUI remained, the same command built and opened the standard fixture. It showed All notes with an empty search and no editor selection at startup. Selecting **This is a test** there reproduced the note shown in the screenshot. The fixture switch explains the missing review note independently of note selection or filters. The saved private row was unchanged.
+
+Notes Dev now remembers an explicitly chosen fixture only after the GUI has acquired its lock and validated the database. The saved name stays inside the Notes Dev sandbox. Bare cold launches resolve and validate that same fixture. An invalid saved name or unavailable fixture stops startup. Fixture maintenance still defaults to the standard fixture. A focused regression covers cold resolution, validation, and refusal to fall back when the saved fixture is missing. `npm run test:dev` passed 181 macOS tests and 12 editor tests.
+
+After one explicit launch of the fixed build on **Notes Dev Title Review q4J5z5**, Codex quit normally, confirmed there was no GUI, and ran Johnny's exact bare command. The new process, PID `34773`, opened the same private database inode. All notes showed the existing verification note with Search empty. Codex selected it for handoff. Accessibility reported a Heading and both Body paragraphs. The saved row matched the earlier baseline byte for byte. Final manual Heading acceptance remains pending.
+
+### Johnny's Heading acceptance
+
+On December 6, 2026, Johnny accepted the displayed Heading and its persistence in Notes Dev. The accepted sample was **Heading Persistence Check** in the validated **Notes Dev Title Review q4J5z5** fixture. The review included the cold reopen through bare `npm run app:dev` after an explicit fixture selection. The existing saved row, Heading marker, and both Body paragraphs matched the earlier capture. The checkpoint reuses the passing result of 181 macOS tests and 12 editor tests.
+
+Live Heading review covered top-level paragraphs and inline Aa on macOS 26.6.2. Older bundles opened directly can bypass the current GUI guard. The earlier style change on **Heading Verification Original** remains unexplained. Production promotion, unattended file watching, and the visual backlog remain outside this checkpoint.

@@ -63,6 +63,7 @@ struct FormatStyleMenu: View {
     @ObservedObject var editor: EditorBridge
     @Binding var chosen: NoteHighlight
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
     @State private var state = EditorFormatState()
 
     private var current: NoteHighlight {
@@ -208,7 +209,14 @@ struct FormatStyleMenu: View {
         titleFont: Font
     ) -> some View {
         Button {
+            #if NOTES_DEV
+            Task {
+                await editor.format(command)
+                dismiss()
+            }
+            #else
             apply(command)
+            #endif
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
