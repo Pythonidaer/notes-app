@@ -451,14 +451,14 @@ struct NoteFormatControls: View {
     var body: some View {
         HStack(spacing: 0) {
             if stretchesAcrossToolbar {
-                Spacer(minLength: visibleCount > 0 || createNoteInOverflow == nil ? 4 : 0)
+                ToolbarDragSpace(minLength: visibleCount > 0 || createNoteInOverflow == nil ? 4 : 0)
             }
             if visibleCount > 0 {
                 pill
                     .fixedSize()
                     .transition(.opacity)
             }
-            if stretchesAcrossToolbar { Spacer(minLength: visibleCount > 0 ? 4 : 0) }
+            if stretchesAcrossToolbar { ToolbarDragSpace(minLength: visibleCount > 0 ? 4 : 0) }
             if offersOverflow {
                 overflowMenu
                     .padding(.trailing, 4)

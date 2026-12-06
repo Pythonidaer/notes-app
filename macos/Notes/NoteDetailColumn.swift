@@ -1,18 +1,74 @@
+import AppKit
 import SwiftUI
 
-struct NoteDetailColumn: View {
+struct NoteWorkspace: View {
     @ObservedObject var store: LibraryStore
     var windowWidth: CGFloat
-    var folderSidebarRequested: Bool
     var compactHeader: Bool
+    var onOpenInNewWindow: (String) -> Void
+    var onListWidthChange: (CGFloat) -> Void
+    var onWindowWidthChange: (CGFloat) -> Void
     @StateObject private var editor = EditorBridge()
-    @State private var detailWidth: CGFloat = 0
     @State private var allocatedToolbarWidth: CGFloat?
     @State private var searchPresentation = NoteSearchPresentation()
     @State private var focusSearchOnExpansion = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        HSplitView {
+            NoteListColumn(store: store, onOpenInNewWindow: onOpenInNewWindow)
+                .frame(minWidth: 200, idealWidth: 320, maxWidth: 420)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    if width > 0 { onListWidthChange(width) }
+                }
+            noteContent
+        }
+        // A native split flush to the safe-area edge can extend into the unified toolbar.
+        .padding(.top, 1)
+        .background {
+            NoteToolbarSizing(compactHeader: compactHeader, onWindowWidthChange: onWindowWidthChange)
+                .frame(width: 0, height: 0)
+        }
+        .background {
+            if !compactHeader {
+                Color.clear
+                    .navigationTitle(NoteListHeader.title(for: store))
+                    .navigationSubtitle(NoteListHeader.subtitle(for: store, count: store.notesMatchingSearch().count))
+            }
+        }
+        .toolbar {
+            if !compactHeader {
+                ToolbarItem(id: "note-list-more", placement: .primaryAction) {
+                    Menu {
+                        NoteListMenuActions(arrangement: $store.listArrangement)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuIndicator(.hidden)
+                    .help("More")
+                    .accessibilityLabel("More")
+                }
+            }
+            if #available(macOS 26.1, *) {
+                glassNoteControls.visibilityPriority(.high)
+            } else if #available(macOS 26.0, *) {
+                glassNoteControls
+            } else {
+                ToolbarItem(id: NoteToolbarSizing.itemIdentifier.rawValue, placement: .primaryAction) {
+                    noteControls(createButton: createNoteButton.buttonStyle(.bordered),
+                                 compactSearchButton: compactSearchButton.buttonStyle(.bordered))
+                }
+            }
+        }
+        .onChange(of: roomySearch) { _, roomy in
+            searchPresentation.layoutChanged(isRoomy: roomy)
+        }
+        .onChange(of: showsSearchField) { _, shown in
+            if !shown { focusSearchOnExpansion = false }
+        }
+    }
+
+    private var noteContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let message = statusMessage {
                 Text(message)
@@ -34,32 +90,10 @@ struct NoteDetailColumn: View {
             BatchTranscriptionProgress()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { NoteToolbarSizing(compactHeader: compactHeader).frame(width: 0, height: 0) }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-            detailWidth = $0
-        }
         .background {
             if store.colorSchemeName == "dark" {
                 NoteChrome.noteFill(for: store.colorSchemeName)
             }
-        }
-        .toolbar {
-            if #available(macOS 26.1, *) {
-                glassNoteControls.visibilityPriority(.high)
-            } else if #available(macOS 26.0, *) {
-                glassNoteControls
-            } else {
-                ToolbarItem(id: NoteToolbarSizing.itemIdentifier.rawValue, placement: .primaryAction) {
-                    noteControls(createButton: createNoteButton.buttonStyle(.bordered),
-                                 compactSearchButton: compactSearchButton.buttonStyle(.bordered))
-                }
-            }
-        }
-        .onChange(of: roomySearch) { _, roomy in
-            searchPresentation.layoutChanged(isRoomy: roomy)
-        }
-        .onChange(of: showsSearchField) { _, shown in
-            if !shown { focusSearchOnExpansion = false }
         }
     }
 
@@ -69,10 +103,6 @@ struct NoteDetailColumn: View {
 
     private var noteIsOpen: Bool {
         openNote != nil
-    }
-
-    private var sidebarOpen: Bool {
-        folderSidebarRequested && (detailWidth == 0 || windowWidth - detailWidth >= 380)
     }
 
     private var statusMessage: String? {
@@ -107,20 +137,17 @@ struct NoteDetailColumn: View {
         .sharedBackgroundVisibility(.hidden)
     }
 
-    private var preferredToolbarWidth: CGFloat {
-        // The native item margins are 8 points on each side. The collapsed sidebar
-        // also leaves a 44-point overflow item at the trailing edge.
-        if !sidebarOpen {
-            // The unified title and note-list menu retain a minimum width even
-            // when the divider is dragged to their left.
-            return max(0, min(detailWidth - 16, windowWidth - 400))
-        }
-        return max(0, detailWidth - 16)
+    private var formattingLayoutWidth: CGFloat {
+        // Budget from window chrome so dragging the content divider cannot change the pill.
+        max(0, windowWidth - 400)
+    }
+
+    private var listSeparatorWidth: CGFloat {
+        compactHeader ? 0 : 9
     }
 
     private var toolbarWidth: CGFloat {
-        if compactHeader { return allocatedToolbarWidth ?? preferredToolbarWidth }
-        return min(allocatedToolbarWidth ?? preferredToolbarWidth, preferredToolbarWidth)
+        max(0, (allocatedToolbarWidth ?? formattingLayoutWidth) - listSeparatorWidth)
     }
 
     private var roomySearch: Bool {
@@ -157,11 +184,17 @@ struct NoteDetailColumn: View {
         let searchSlot = (showsSearchField ? searchWidth : 36) + ring * 2
         let roomForCommands = toolbarWidth - searchSlot
         // Keep room for the menu during the final one-to-zero hidden-action transition.
-        let needsOverflow = compactHeader || roomForCommands < 36 + NoteFormatControls.pillWidth + 8 + 40
+        let needsOverflow = compactHeader || min(toolbarWidth, formattingLayoutWidth) - searchSlot
+            < 36 + NoteFormatControls.pillWidth + 8 + 40
         let overflowSlot: CGFloat = needsOverflow ? 40 : 0
         let showsCreate = !needsOverflow || roomForCommands >= overflowSlot + 40
-        let pillBudget = roomForCommands - overflowSlot - (showsCreate ? 36 : 0) - 8
+        let pillBudget = NoteToolbarSizing.formattingBudget(
+            toolbarWidth: toolbarWidth,
+            layoutWidth: formattingLayoutWidth,
+            reservedWidth: searchSlot + overflowSlot + (showsCreate ? 36 : 0) + 8
+        )
         let visibleCount = (1...4).last { NoteFormatControls.pillWidth(for: $0) <= pillBudget } ?? 0
+        let groupsCompactActions = compactHeader && visibleCount <= 1
         let createAction: (() -> Void)? = showsCreate ? nil : { store.createNote() }
         let formatting = NoteFormatControls(
             editor: editor,
@@ -171,14 +204,24 @@ struct NoteDetailColumn: View {
             offersOverflow: needsOverflow,
             createNoteInOverflow: createAction,
             listArrangementInOverflow: compactHeader ? $store.listArrangement : nil,
-            stretchesAcrossToolbar: true
+            stretchesAcrossToolbar: !groupsCompactActions
         )
 
         return HStack(spacing: 0) {
+            if !compactHeader {
+                Divider()
+                    .frame(width: 1, height: 28)
+                    .padding(.trailing, listSeparatorWidth - 1)
+            }
+            if groupsCompactActions {
+                ToolbarDragSpace(minLength: 0)
+            }
             if showsCreate {
                 createButton.fixedSize()
+                    .padding(.trailing, groupsCompactActions ? 4 : 0)
             }
             formatting
+                .padding(.trailing, groupsCompactActions ? 4 : 0)
             if showsSearchField {
                 inlineSearch(width: searchWidth)
                     .transition(.identity)
@@ -207,5 +250,31 @@ struct NoteDetailColumn: View {
             }
         )
         .fixedSize()
+    }
+}
+
+/// Makes an otherwise empty part of a hosted toolbar item act like the title bar.
+struct ToolbarDragSpace: View {
+    var minLength: CGFloat
+
+    var body: some View {
+        Spacer(minLength: minLength)
+            .frame(height: 36)
+            .background { DragSurface() }
+            .accessibilityHidden(true)
+    }
+
+    private struct DragSurface: NSViewRepresentable {
+        func makeNSView(context: Context) -> DragView { DragView() }
+
+        func updateNSView(_ view: DragView, context: Context) {}
+    }
+
+    private final class DragView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
     }
 }

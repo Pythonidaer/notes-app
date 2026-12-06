@@ -2,7 +2,6 @@ import SwiftUI
 
 struct NoteListColumn: View {
     @ObservedObject var store: LibraryStore
-    var compactHeader = false
     var onOpenInNewWindow: (String) -> Void = { _ in }
 
     var body: some View {
@@ -38,28 +37,6 @@ struct NoteListColumn: View {
                     onOpenInNewWindow: onOpenInNewWindow
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background {
-            if !compactHeader {
-                Color.clear
-                    .navigationTitle(NoteListHeader.title(for: store))
-                    .navigationSubtitle(NoteListHeader.subtitle(for: store, count: notes.count))
-            }
-        }
-        .navigationSplitViewColumnWidth(min: 200, ideal: 320, max: 420)
-        .toolbar {
-            if !compactHeader {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        NoteListMenuActions(arrangement: $store.listArrangement)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .menuIndicator(.hidden)
-                    .help("More")
-                    .accessibilityLabel("More")
-                }
             }
         }
     }

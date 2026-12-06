@@ -557,6 +557,12 @@ struct NoteToolbarSizing: NSViewRepresentable {
     static let itemIdentifier = NSToolbarItem.Identifier("note-controls")
     static let minimumWidth: CGFloat = 168
     var compactHeader = false
+    var onWindowWidthChange: ((CGFloat) -> Void)? = nil
+
+    /// Caps space for the formatting pill when compact chrome frees extra native toolbar space.
+    static func formattingBudget(toolbarWidth: CGFloat, layoutWidth: CGFloat, reservedWidth: CGFloat) -> CGFloat {
+        min(toolbarWidth, layoutWidth) - reservedWidth
+    }
 
     static func configure(_ item: NSToolbarItem) {
         let minimum = NSSize(width: minimumWidth, height: 42)
@@ -574,23 +580,29 @@ struct NoteToolbarSizing: NSViewRepresentable {
 
     func updateNSView(_ view: WindowAnchor, context: Context) {
         view.compactHeader = compactHeader
+        view.onWindowWidthChange = onWindowWidthChange
         view.configureToolbar()
+        view.reportWindowWidth()
     }
 
     final class WindowAnchor: NSView {
         private var observers: [NSObjectProtocol] = []
+        private var lastWindowWidth: CGFloat?
         var compactHeader = false
+        var onWindowWidthChange: ((CGFloat) -> Void)?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers.removeAll()
+            lastWindowWidth = nil
             guard let window else { return }
             let center = NotificationCenter.default
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification] {
                 observers.append(center.addObserver(forName: name, object: window, queue: .main) {
                     [weak self] _ in
                     self?.configureToolbar()
+                    self?.reportWindowWidth()
                 })
             }
             observers.append(center.addObserver(forName: NSToolbar.willAddItemNotification,
@@ -603,7 +615,18 @@ struct NoteToolbarSizing: NSViewRepresentable {
             // The initial native toolbar layout can follow the view attachment.
             DispatchQueue.main.async { [weak self] in
                 self?.configureToolbar()
+                self?.reportWindowWidth()
                 self?.window?.contentView?.superview?.needsLayout = true
+            }
+        }
+
+        func reportWindowWidth() {
+            guard let width = window?.frame.width, width != lastWindowWidth, onWindowWidthChange != nil else { return }
+            lastWindowWidth = width
+            // AppKit can send resize notifications while SwiftUI is updating this view.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window?.frame.width == width else { return }
+                self.onWindowWidthChange?(width)
             }
         }
 
@@ -618,12 +641,6 @@ struct NoteToolbarSizing: NSViewRepresentable {
                 $0.itemIdentifier == NoteToolbarSizing.itemIdentifier
             }) {
                 NoteToolbarSizing.configure(item)
-            }
-            if #available(macOS 15.0, *) {
-                for case let separator as NSTrackingSeparatorToolbarItem in toolbar.items
-                    where separator.dividerIndex == 1 && separator.isHidden != compactHeader {
-                    separator.isHidden = compactHeader
-                }
             }
         }
 

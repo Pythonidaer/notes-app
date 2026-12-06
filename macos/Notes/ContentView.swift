@@ -44,24 +44,20 @@ struct ContentView: View {
                                 }
                             }
                         }
-                } content: {
-                    NoteListColumn(store: store, compactHeader: compactHeader) { noteID in
-                        noteWindows.openNoteInNewWindow(noteID)
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                        if width > 0 {
-                            noteListWidth = width
-                            updateSidebarAvailability()
-                        }
-                    }
                 } detail: {
-                    NoteDetailColumn(
+                    NoteWorkspace(
                         store: store,
                         windowWidth: windowWidth,
-                        folderSidebarRequested: sidebarOpen,
-                        compactHeader: compactHeader
+                        compactHeader: compactHeader,
+                        onOpenInNewWindow: { noteID in noteWindows.openNoteInNewWindow(noteID) },
+                        onListWidthChange: { noteListWidth = $0 },
+                        onWindowWidthChange: { width in
+                            windowWidth = width
+                            updateSidebarAvailability()
+                        }
                     )
                 }
+                .navigationSplitViewStyle(.balanced)
                 .toolbar {
                     if !sidebarOpen {
                         ToolbarItem(id: "folder-sidebar-toggle", placement: .navigation) {
@@ -86,10 +82,6 @@ struct ContentView: View {
                     }
                 }
             }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-            windowWidth = $0
-            updateSidebarAvailability()
         }
         .onReceive(NotificationCenter.default.publisher(for: .showAudioTranscriptionResults)) { _ in
             showsBatchResults = true
@@ -162,20 +154,20 @@ struct ContentView: View {
 
     private func toggleFolderSidebar() {
         prefersFolderSidebar.toggle()
-        splitVisibility = sidebarOpen ? .all : .doubleColumn
+        splitVisibility = sidebarOpen ? .all : .detailOnly
     }
 
     private func updateSidebarAvailability() {
         guard windowWidth > 0 else { return }
-        // Fit the folder sidebar's 180-point minimum alongside the current note list
-        // and enough detail width for the editor. Leave margin before reopening it.
-        let minimumOpenWidth = 180 + noteListWidth + 280
+        // Fit the folder sidebar, current note list, and enough detail width for the editor.
+        // Leave margin before reopening the folder sidebar.
+        let minimumOpenWidth = FolderSidebar.minimumWidth + noteListWidth + 280
         if windowWidth < minimumOpenWidth && !sidebarCollapsedForWidth {
             sidebarCollapsedForWidth = true
-            splitVisibility = .doubleColumn
+            splitVisibility = .detailOnly
         } else if windowWidth >= minimumOpenWidth + 60 && sidebarCollapsedForWidth {
             sidebarCollapsedForWidth = false
-            splitVisibility = prefersFolderSidebar ? .all : .doubleColumn
+            splitVisibility = prefersFolderSidebar ? .all : .detailOnly
         }
     }
 

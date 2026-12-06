@@ -215,11 +215,22 @@ final class NoteSearchFieldToolbarTests: XCTestCase {
 
     private struct ResizeToolbarHost: View {
         @ObservedObject var model: SearchModel
+        var onWindowWidthChange: (CGFloat) -> Void
 
         var body: some View {
-            Color.clear
-                .background { NoteToolbarSizing().frame(width: 0, height: 0) }
+            HSplitView {
+                Color.clear.frame(minWidth: 200)
+                Color.clear.frame(minWidth: 160)
+            }
+                .padding(.top, 1)
+                .background {
+                    NoteToolbarSizing(onWindowWidthChange: onWindowWidthChange)
+                        .frame(width: 0, height: 0)
+                }
                 .toolbar {
+                    ToolbarItem(id: "note-list-more", placement: .primaryAction) {
+                        Button("More") {}
+                    }
                     ToolbarItem(id: NoteToolbarSizing.itemIdentifier.rawValue, placement: .primaryAction) {
                         HStack {
                             Spacer(minLength: 0)
@@ -314,7 +325,10 @@ final class NoteSearchFieldToolbarTests: XCTestCase {
     }
 
     func testNativeToolbarShrinksAndRegrowsTheSameSearchItem() throws {
-        let hosting = NSHostingController(rootView: ResizeToolbarHost(model: model))
+        var reportedWindowWidth: CGFloat?
+        let hosting = NSHostingController(rootView: ResizeToolbarHost(model: model) {
+            reportedWindowWidth = $0
+        })
         hosting.sceneBridgingOptions = .toolbars
         window.contentViewController = hosting
         let identifier = NoteToolbarSizing.itemIdentifier
@@ -329,15 +343,62 @@ final class NoteSearchFieldToolbarTests: XCTestCase {
 
         for _ in 0..<3 {
             window.setContentSize(NSSize(width: 620, height: 350))
-            pump(until: { width() < wideWidth - 40 })
+            pump(until: { width() < wideWidth - 40 && reportedWindowWidth == self.window.frame.width })
             XCTAssertLessThan(width(), wideWidth - 40)
+            XCTAssertEqual(reportedWindowWidth, window.frame.width)
             XCTAssertTrue(window.toolbar?.visibleItems?.contains { $0 === item } == true)
             XCTAssertNotNil(searchTextField())
 
             window.setContentSize(NSSize(width: 900, height: 400))
-            pump(until: { width() >= wideWidth - 1 })
+            pump(until: { width() >= wideWidth - 1 && reportedWindowWidth == self.window.frame.width })
             XCTAssertGreaterThanOrEqual(width(), wideWidth - 1)
+            XCTAssertEqual(reportedWindowWidth, window.frame.width)
             XCTAssertTrue(window.toolbar?.visibleItems?.contains { $0 === item } == true)
+        }
+    }
+
+    func testCompactChromeDoesNotRestoreFormattingAsWindowNarrows() {
+        // Search icon, overflow, Create Note, and the gap before the pill.
+        let reservedWidth: CGFloat = 44 + 40 + 36 + 8
+        let layouts: [(toolbar: CGFloat, layout: CGFloat, budget: CGFloat)] = [
+            (292, 257, 129),
+            (215, 180, 52),
+            (364, 175, 47),
+            (290, 101, -27),
+        ]
+
+        for layout in layouts + Array(layouts.reversed()) {
+            XCTAssertEqual(NoteToolbarSizing.formattingBudget(
+                toolbarWidth: layout.toolbar,
+                layoutWidth: layout.layout,
+                reservedWidth: reservedWidth
+            ), layout.budget)
+        }
+    }
+
+    func testContentDividerDoesNotReallocateToolbar() throws {
+        let hosting = NSHostingController(rootView: ResizeToolbarHost(model: model) { _ in })
+        hosting.sceneBridgingOptions = .toolbars
+        window.contentViewController = hosting
+        window.setContentSize(NSSize(width: 657, height: 400))
+
+        let identifier = NoteToolbarSizing.itemIdentifier
+        pump(until: {
+            self.window.toolbar?.visibleItems?.contains { $0.itemIdentifier == identifier } == true
+        })
+        let split = try XCTUnwrap(view(in: hosting.view) { $0 is NSSplitView } as? NSSplitView)
+        let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier == identifier })
+        let itemWidth = try XCTUnwrap(item.view?.frame.width)
+        let windowWidth = window.frame.width
+
+        for position in [220.0, 360.0, 220.0] {
+            split.setPosition(position, ofDividerAt: 0)
+            pump(until: { abs(split.arrangedSubviews[0].frame.maxX - position) <= 1 })
+            XCTAssertEqual(split.arrangedSubviews[0].frame.maxX, position, accuracy: 1)
+            XCTAssertEqual(window.frame.width, windowWidth)
+            XCTAssertEqual(try XCTUnwrap(item.view?.frame.width), itemWidth, accuracy: 1)
+            XCTAssertTrue(window.toolbar?.visibleItems?.contains { $0 === item } == true)
+            XCTAssertFalse(window.toolbar?.items.contains { $0 is NSTrackingSeparatorToolbarItem } == true)
         }
     }
 
