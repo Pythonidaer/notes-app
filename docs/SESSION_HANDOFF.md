@@ -915,3 +915,21 @@ On December 6, 2026, Johnny accepted the separate bullet after Monostyled text a
 - **Unverified observations.** The ordinary empty-paragraph bullet report did not reproduce and remains open. The startup timing samples do not establish a speed improvement. Live WebKit failure was not forced.
 - **Production promotion.** Neither fix has been promoted to the production app.
 - **Next editor appearance assessment.** Compare checklist circles and wrapped rows, the pink insertion caret, toolbar-to-timestamp spacing, and Title-to-Body spacing against Apple Notes. Folders, note-list scrolling, and advanced tables remain outside this assessment. Future feature work stays in the roadmap.
+
+### Editor appearance assessment
+
+On December 6, 2026, the accepted fixes were pushed in `ff20d439db7e96cfb8bd0d55e1da548a178dad8e`. Before the appearance comparison, PID `82342` held the private fixture from the checkout's `macos/.derived/dev-launch.GQURuR/Build/Products/Development/Notes Dev.app`. After a normal quit, the supported launcher opened the exact signed review bundle recorded above on **Notes Dev Title Review q4J5z5** as PID `88627`. Its mapped executable, open database, saved fixture choice, signature hash, and bundled editor assets were verified.
+
+The comparison used synthetic text in the private Notes Dev fixture and a scratch note in system Apple Notes. The Notes Dev comparison row is `0f91f99e-7c03-40fe-accb-7e08bf9643e0`. Exploratory synthetic row `8f7eadbc-122e-4e85-9345-2e198cc16f4d` was retained. Apple Notes scratch **Editor Appearance Sample** is `x-coredata://4FA451D4-DA00-41DC-B543-4763EB330CC7/ICNote/p497` in the private iCloud account. Formatting and checklist toggles were exercised through the UI. Captures are private in `/private/tmp/notes-appearance.RHXg2A`. Cursor was brought forward with the Notes Dev comparison still open.
+
+Measurements are approximate screen points from 2× dark-mode captures on macOS 26.6.2. The checklist sample wrapped at different words because the editor panes had different widths.
+
+| Item | Notes Dev | Apple Notes |
+| --- | --- | --- |
+| Checklist control | 12 pt rounded square. Gray outline when unchecked, pink fill with white tick when checked. Center about 7 pt above first-line text center. | 16–17 pt circle. Dark gray outline when unchecked, pink fill with dark tick when checked. Center aligned with first-line text center. |
+| Checklist wrapping | Continuation lines share the first line's text inset. The visible gap from the control to the text is about 9–10 pt. | Continuation lines share the first line's text inset. The visible gap from the control to the text is about 6 pt. |
+| Focused insertion caret | Neutral gray in the capture, approximately RGB 143/143/143. | Pink-purple in the capture, approximately RGB 154/85/163 under this Mac's accent setting. |
+| Toolbar separator to first timestamp ink | About 6 pt. | About 11–12 pt. |
+| Title ink to following Body ink | About 16 pt. | About 5–6 pt. |
+
+Proposed first pass is limited to the editor stylesheet. Keep the existing task input and style its circular visual, align it to the first text line, and scope paragraph spacing inside checklist rows. Set the insertion caret color and adjust the timestamp and designated Title-to-Body margins. The editor schema, command handling, toolbar, save path, and launch routing stay outside this proposal. Appearance work remains pending. This comparison did not establish light-mode or other accent behavior.
