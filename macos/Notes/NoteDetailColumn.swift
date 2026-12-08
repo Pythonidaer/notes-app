@@ -5,8 +5,10 @@ struct NoteWorkspace: View {
     @ObservedObject var store: LibraryStore
     var windowWidth: CGFloat
     var compactHeader: Bool
+    var preferredFolderWidth: CGFloat?
+    var fitFolderOnShow: Bool
+    var onFolderWidthChange: (CGFloat) -> Void
     var onOpenInNewWindow: (String) -> Void
-    var onListWidthChange: (CGFloat) -> Void
     var onWindowWidthChange: (CGFloat) -> Void
     @StateObject private var editor = EditorBridge()
     @State private var allocatedToolbarWidth: CGFloat?
@@ -17,16 +19,19 @@ struct NoteWorkspace: View {
     var body: some View {
         HSplitView {
             NoteListColumn(store: store, onOpenInNewWindow: onOpenInNewWindow)
-                .frame(minWidth: 200, idealWidth: 320, maxWidth: 420)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    if width > 0 { onListWidthChange(width) }
-                }
+                .frame(minWidth: FolderSplitLayout.fileListMinimumWidth, idealWidth: 320, maxWidth: .infinity)
             noteContent
         }
         // A native split flush to the safe-area edge can extend into the unified toolbar.
         .padding(.top, 1)
         .background {
-            NoteToolbarSizing(compactHeader: compactHeader, onWindowWidthChange: onWindowWidthChange)
+            NoteToolbarSizing(
+                compactHeader: compactHeader,
+                onWindowWidthChange: onWindowWidthChange,
+                onFolderWidthChange: onFolderWidthChange,
+                preferredFolderWidth: preferredFolderWidth,
+                fitFolderOnShow: fitFolderOnShow
+            )
                 .frame(width: 0, height: 0)
         }
         .background {

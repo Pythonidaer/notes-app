@@ -93,7 +93,10 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
         case .allNotes:
             cell.configure(symbol: "tray.full", title: "All notes", count: row.count, folderID: nil)
         case .folder(let folder):
-            cell.configure(symbol: "folder", title: folder.name, count: row.count, folderID: folder.id)
+            cell.configure(
+                symbol: "folder", title: folder.name, count: row.count, folderID: folder.id,
+                isNested: outlineView.level(forItem: item) > 0
+            )
         }
         return cell
     }

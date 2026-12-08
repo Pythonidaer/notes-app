@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension Notification.Name {
@@ -7,13 +8,13 @@ extension Notification.Name {
 struct ContentView: View {
     @ObservedObject var store: LibraryStore
     @StateObject private var noteWindows = NoteWindowPresenter()
-    @State private var splitVisibility = NavigationSplitViewVisibility.automatic
-    @State private var prefersFolderSidebar = true
-    @State private var sidebarCollapsedForWidth = false
+    @State private var sidebarVisibility = FolderSidebarVisibility.shown
+    @State private var sidebarFrameTarget: CGFloat?
+    @State private var preferredFolderWidth: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var newFolderShown = false
     @State private var showsBatchResults = false
     @State private var windowWidth: CGFloat = 0
-    @State private var noteListWidth: CGFloat = 320
     @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
@@ -27,8 +28,8 @@ struct ContentView: View {
             } else if store.snapshot == nil {
                 ProgressView("Loading")
             } else {
-                NavigationSplitView(columnVisibility: .constant(splitVisibility)) {
-                    FolderSidebar(store: store, newFolderShown: $newFolderShown)
+                NavigationSplitView(columnVisibility: .constant(sidebarOpen ? .all : .detailOnly)) {
+                    FolderSidebar(store: store, newFolderShown: $newFolderShown, preferredWidth: preferredFolderWidth)
                         .toolbar(removing: .sidebarToggle)
                         .toolbar {
                             if sidebarOpen {
@@ -49,8 +50,10 @@ struct ContentView: View {
                         store: store,
                         windowWidth: windowWidth,
                         compactHeader: compactHeader,
+                        preferredFolderWidth: preferredFolderWidth,
+                        fitFolderOnShow: sidebarOpen && sidebarFrameTarget == nil,
+                        onFolderWidthChange: { preferredFolderWidth = $0 },
                         onOpenInNewWindow: { noteID in noteWindows.openNoteInNewWindow(noteID) },
-                        onListWidthChange: { noteListWidth = $0 },
                         onWindowWidthChange: { width in
                             windowWidth = width
                             updateSidebarAvailability()
@@ -120,7 +123,7 @@ struct ContentView: View {
     }
 
     private var sidebarOpen: Bool {
-        prefersFolderSidebar && !sidebarCollapsedForWidth
+        sidebarVisibility.isOpen
     }
 
     private var compactHeader: Bool {
@@ -146,29 +149,81 @@ struct ContentView: View {
     }
 
     private var sidebarToggleTitle: String {
-        if sidebarCollapsedForWidth {
-            return prefersFolderSidebar ? "Keep Sidebar Hidden" : "Show Sidebar When Space Allows"
-        }
-        return sidebarOpen ? "Hide Sidebar" : "Show Sidebar"
+        sidebarOpen ? "Hide Sidebar" : "Show Sidebar"
     }
 
+    private var folderColumnWidth: CGFloat {
+        preferredFolderWidth ?? FolderSidebar.minimumWidth
+    }
+
+    private var minimumOpenWidth: CGFloat {
+        FolderSplitLayout.minimumOpenWidth(folderWidth: FolderSidebar.minimumWidth)
+    }
+
+    private static let sidebarTransitionDuration = 0.25
+
     private func toggleFolderSidebar() {
-        prefersFolderSidebar.toggle()
-        splitVisibility = sidebarOpen ? .all : .detailOnly
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: Self.sidebarTransitionDuration)
+        if sidebarOpen {
+            withAnimation(animation) { sidebarVisibility.hide() }
+            return
+        }
+
+        if let target = sidebarFrameTarget {
+            withAnimation(animation) { sidebarVisibility.show(at: target) }
+            return
+        }
+
+        guard let window = NSApp.keyWindow, let screen = window.screen,
+              window.frame.width < FolderSplitLayout.minimumOpenWidth(folderWidth: folderColumnWidth) else {
+            withAnimation(animation) { sidebarVisibility.show(at: windowWidth) }
+            return
+        }
+
+        let frame = window.frame
+        let visible = screen.visibleFrame
+        let width = min(visible.width, frame.width + folderColumnWidth + FolderSplitLayout.folderLeadingSpace)
+        guard width > frame.width else {
+            withAnimation(animation) { sidebarVisibility.show(at: frame.width) }
+            return
+        }
+        let leadingX = frame.maxX - width
+        let x = leadingX >= visible.minX
+            ? leadingX
+            : max(visible.minX, min(frame.minX, visible.maxX - width))
+        let expanded = NSRect(x: x, y: frame.minY, width: width, height: frame.height)
+
+        if reduceMotion {
+            window.setFrame(expanded, display: true)
+            windowWidth = window.frame.width
+            sidebarVisibility.show(at: windowWidth)
+            return
+        }
+
+        sidebarFrameTarget = width
+        withAnimation(animation) { sidebarVisibility.show(at: width) }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.sidebarTransitionDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            window.animator().setFrame(expanded, display: true)
+        } completionHandler: {
+            Task { @MainActor in
+                sidebarFrameTarget = nil
+                windowWidth = window.frame.width
+                if sidebarOpen {
+                    sidebarVisibility.show(at: windowWidth)
+                }
+            }
+        }
     }
 
     private func updateSidebarAvailability() {
-        guard windowWidth > 0 else { return }
-        // Fit the folder sidebar, current note list, and enough detail width for the editor.
-        // Leave margin before reopening the folder sidebar.
-        let minimumOpenWidth = FolderSidebar.minimumWidth + noteListWidth + 280
-        if windowWidth < minimumOpenWidth && !sidebarCollapsedForWidth {
-            sidebarCollapsedForWidth = true
-            splitVisibility = .detailOnly
-        } else if windowWidth >= minimumOpenWidth + 60 && sidebarCollapsedForWidth {
-            sidebarCollapsedForWidth = false
-            splitVisibility = prefersFolderSidebar ? .all : .detailOnly
-        }
+        guard sidebarFrameTarget == nil else { return }
+        sidebarVisibility.update(
+            for: windowWidth,
+            minimumOpenWidth: minimumOpenWidth,
+            automaticReopenWidth: FolderSplitLayout.minimumOpenWidth(folderWidth: folderColumnWidth) + 60
+        )
     }
 
     private var confirmationPresented: Binding<Bool> {

@@ -2,17 +2,19 @@ import AppKit
 import SwiftUI
 
 struct FolderSidebar: View {
-    static let minimumWidth: CGFloat = 200
+    static let minimumWidth = FolderSplitLayout.folderMinimumWidth
+    static let maximumWidth = FolderSplitLayout.folderMaximumWidth
 
     @ObservedObject var store: LibraryStore
     @Binding var newFolderShown: Bool
+    var preferredWidth: CGFloat? = nil
     @State private var newFolderName = "New Folder"
 
     var body: some View {
         FolderSourceList(store: store)
             .navigationTitle("Notes")
             .frame(minWidth: Self.minimumWidth)
-            .navigationSplitViewColumnWidth(min: Self.minimumWidth, ideal: 220, max: 320)
+            .navigationSplitViewColumnWidth(min: Self.minimumWidth, ideal: preferredWidth ?? 220, max: Self.maximumWidth)
             .sheet(isPresented: $newFolderShown) {
                 NewFolderDialog(
                     name: $newFolderName,

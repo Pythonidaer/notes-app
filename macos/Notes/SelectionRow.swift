@@ -43,7 +43,7 @@ final class NotesSelectionRow: NSTableRowView {
         super.draw(dirtyRect)
         // Note rows draw their own pill so it can share the title block's insets.
         guard selectionIsActive, kind == .folder else { return }
-        let rect = bounds.insetBy(dx: 8, dy: 3)
+        let rect = NSRect(x: bounds.minX + 10, y: bounds.minY, width: bounds.width - 22, height: bounds.height)
         let radius: CGFloat = 6
         fillColor.setFill()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
@@ -86,10 +86,7 @@ final class NotesSelectionRow: NSTableRowView {
     private var fillColor: NSColor {
         switch kind {
         case .folder:
-            if enclosingFolderOutline(of: self)?.showsAccentSelection == true {
-                return .controlAccentColor
-            }
-            return Self.quietSelectionFill
+            return enclosingFolderOutline(of: self)?.selectionFill ?? Self.quietSelectionFill
         case .note:
             if enclosingNoteList(of: self)?.showsAccentSelection == true {
                 return .controlAccentColor
@@ -100,7 +97,7 @@ final class NotesSelectionRow: NSTableRowView {
         }
     }
 
-    /// Gray used for a note row, and for a folder once the sidebar is no longer the active column.
+    /// Gray used for quiet note selection.
     static let quietSelectionFill = NSColor(name: nil) { appearance in
         let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if dark {

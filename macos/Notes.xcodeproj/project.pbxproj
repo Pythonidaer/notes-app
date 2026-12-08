@@ -85,6 +85,7 @@
 		A10000000000000000000053 /* NoteCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCanvas.swift; sourceTree = "<group>"; };
 		A10000000000000000000054 /* NoteWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000055 /* OpenNoteWindows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenNoteWindows.swift; sourceTree = "<group>"; };
+		A10000000000000000000155 /* FolderSidebarVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebarVisibility.swift; sourceTree = "<group>"; };
 		A10000000000000000000056 /* OpenNoteWindowsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenNoteWindowsTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000057 /* LibraryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStoreTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000058 /* NoteSearchFieldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchFieldTests.swift; sourceTree = "<group>"; };
@@ -146,7 +147,9 @@
 		B10000000000000000000053 /* NoteCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000053; };
 		B10000000000000000000054 /* NoteWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000054; };
 		B10000000000000000000055 /* OpenNoteWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055; };
+		B10000000000000000000155 /* FolderSidebarVisibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000155; };
 		B10000000000000000000056 /* OpenNoteWindows.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055; };
+		B10000000000000000000156 /* FolderSidebarVisibility.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000155; };
 		B10000000000000000000057 /* OpenNoteWindowsTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000056; };
 		B10000000000000000000037 /* NoteTypography.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023; };
 		B10000000000000000000021 /* LibraryModels.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011; };
@@ -253,6 +256,7 @@
 				A10000000000000000000023 /* NoteTypography.swift */,
 				A10000000000000000000046 /* NoteAutosave.swift */,
 				A10000000000000000000055 /* OpenNoteWindows.swift */,
+				A10000000000000000000155 /* FolderSidebarVisibility.swift */,
 				A10000000000000000000016 /* EditorFileServer.swift */,
 			);
 			path = NotesCore;
@@ -427,6 +431,7 @@
 				B10000000000000000000030 /* NoteTypography.swift in Sources */,
 				B10000000000000000000046 /* NoteAutosave.swift in Sources */,
 				B10000000000000000000055 /* OpenNoteWindows.swift in Sources */,
+				B10000000000000000000155 /* FolderSidebarVisibility.swift in Sources */,
 				B10000000000000000000016 /* EditorFileServer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -489,6 +494,7 @@
 				B10000000000000000000047 /* NoteAutosave.swift in Tests */,
 				B10000000000000000000048 /* NoteAutosaveTests.swift in Tests */,
 				B10000000000000000000056 /* OpenNoteWindows.swift in Tests */,
+				B10000000000000000000156 /* FolderSidebarVisibility.swift in Tests */,
 				B10000000000000000000057 /* OpenNoteWindowsTests.swift in Tests */,
 				B10000000000000000000026 /* EditorFileServer.swift in Tests */,
 				B10000000000000000000058 /* LibraryStore.swift in Tests */,

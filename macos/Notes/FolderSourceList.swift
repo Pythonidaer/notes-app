@@ -82,8 +82,8 @@ final class OutlineItem: NSObject {
 }
 
 final class FolderOutlineView: NSOutlineView {
-    /// Matches the folder icon's leading inset so the disclosure triangle sits against the icon.
-    static let iconInset: CGFloat = 10
+    /// Places the icon slightly into the outline column's reserved leading space.
+    static let iconInset: CGFloat = -2
 
     /// A click outside the sidebar draws the selected folder in the quiet gray style.
     var sidebarSelectionIsQuiet = false
@@ -93,6 +93,53 @@ final class FolderOutlineView: NSOutlineView {
     var showsAccentSelection: Bool {
         guard let window, window.isKeyWindow else { return false }
         return !sidebarSelectionIsQuiet
+    }
+
+    private var usesDarkAppearance: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    var selectionFill: NSColor {
+        if showsAccentSelection {
+            return usesDarkAppearance
+                ? Self.color(188, 87, 186)
+                : Self.color(158, 50, 151)
+        }
+        if window?.isKeyWindow == true {
+            return usesDarkAppearance
+                ? Self.color(36, 40, 44)
+                : Self.color(239, 237, 239)
+        }
+        return usesDarkAppearance
+            ? Self.color(49, 54, 57)
+            : Self.color(237, 237, 237)
+    }
+
+    var selectedLabelColor: NSColor {
+        if showsAccentSelection { return .white }
+        if window?.isKeyWindow == true {
+            return usesDarkAppearance
+                ? Self.color(196, 94, 194)
+                : Self.color(153, 43, 146)
+        }
+        return usesDarkAppearance
+            ? Self.color(127, 78, 129)
+            : Self.color(197, 142, 192)
+    }
+
+    func countColor(isSelected: Bool) -> NSColor {
+        if isSelected && showsAccentSelection { return .white }
+        if window?.isKeyWindow != true {
+            return usesDarkAppearance ? Self.color(100, 104, 106) : Self.color(176, 176, 176)
+        }
+        if isSelected {
+            return usesDarkAppearance ? Self.color(92, 94, 97) : Self.color(179, 175, 178)
+        }
+        return usesDarkAppearance ? Self.color(86, 91, 94) : Self.color(184, 184, 184)
+    }
+
+    private static func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
+        NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
     }
 
     func refreshSelectionAppearance() {
@@ -143,6 +190,9 @@ final class FolderOutlineView: NSOutlineView {
 }
 
 final class FolderCell: NSTableCellView {
+    private static let iconSize: CGFloat = 21
+    private static let rootIconConfiguration = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+    private static let childIconConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
     let countField = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
@@ -176,12 +226,12 @@ final class FolderCell: NSTableCellView {
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: FolderOutlineView.iconInset),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 16),
-            icon.heightAnchor.constraint(equalToConstant: 16),
-            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+            icon.widthAnchor.constraint(equalToConstant: Self.iconSize),
+            icon.heightAnchor.constraint(equalToConstant: Self.iconSize),
+            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
             countField.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8),
-            countField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            countField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             countField.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
     }
@@ -190,9 +240,10 @@ final class FolderCell: NSTableCellView {
         nil
     }
 
-    func configure(symbol: String, title: String, count: Int, folderID: String?) {
-        imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        imageView?.contentTintColor = .labelColor
+    func configure(symbol: String, title: String, count: Int, folderID: String?, isNested: Bool = false) {
+        let configuration = isNested ? Self.childIconConfiguration : Self.rootIconConfiguration
+        imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
         textField?.stringValue = title
         textField?.identifier = folderID.map { NSUserInterfaceItemIdentifier($0) }
         countField.stringValue = "\(count)"
@@ -204,24 +255,15 @@ final class FolderCell: NSTableCellView {
     }
 
     private func applyColors() {
-        let selected = rowIsSelected
-        let accent = selected && enclosingFolderOutline(of: self)?.showsAccentSelection == true
-        if accent {
-            textField?.textColor = .white
-            countField.textColor = NSColor.white.withAlphaComponent(0.9)
-            imageView?.contentTintColor = .white
-        } else if selected {
-            textField?.textColor = .labelColor
-            countField.textColor = .secondaryLabelColor
-            imageView?.contentTintColor = .controlAccentColor
+        let selected = notesRowIsSelected(self)
+        let outline = enclosingFolderOutline(of: self)
+        countField.textColor = outline?.countColor(isSelected: selected) ?? .secondaryLabelColor
+        if selected, let outline {
+            textField?.textColor = outline.selectedLabelColor
+            imageView?.contentTintColor = outline.selectedLabelColor
         } else {
             textField?.textColor = .labelColor
-            countField.textColor = .secondaryLabelColor
             imageView?.contentTintColor = .secondaryLabelColor
         }
-    }
-
-    private var rowIsSelected: Bool {
-        notesRowIsSelected(self)
     }
 }
