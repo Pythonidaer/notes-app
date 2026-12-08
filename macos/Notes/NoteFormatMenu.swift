@@ -153,7 +153,7 @@ struct FormatStyleMenu: View {
             style("Dashed List", command: "dash", checked: false, prefix: "–", titleFont: bodyFont)
             style("Numbered List", command: "ordered", checked: false, prefix: "1.", titleFont: bodyFont)
             Divider()
-            style("Block Quote", command: "quote", checked: false, quote: true, titleFont: bodyFont)
+            style("Block Quote", command: "quote", checked: false, prefix: "|", titleFont: bodyFont)
         }
         .frame(width: 220)
         .padding(.vertical, 4)
@@ -205,7 +205,6 @@ struct FormatStyleMenu: View {
         command: String,
         checked: Bool,
         prefix: String? = nil,
-        quote: Bool = false,
         titleFont: Font
     ) -> some View {
         Button {
@@ -219,14 +218,10 @@ struct FormatStyleMenu: View {
                     .font(.system(size: 12, weight: .semibold))
                     .opacity(checked ? 1 : 0)
                     .frame(width: 14)
-                if quote {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(Color.primary.opacity(0.55))
-                        .frame(width: 3, height: 16)
-                }
                 if let prefix {
                     Text(prefix)
                         .font(.system(size: 14))
+                        .foregroundStyle(prefix == "|" ? Color.primary.opacity(0.55) : Color.primary)
                         .frame(width: prefix == "1." ? 22 : 16, alignment: .leading)
                 }
                 Text(title)
@@ -238,6 +233,7 @@ struct FormatStyleMenu: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     private func apply(_ command: String) {

@@ -324,6 +324,68 @@ final class EditorRoundTripTests: XCTestCase {
     }
 
     @MainActor
+    func testBulletedListExitsMonostyledAtEndWithoutTrailingNewline() async throws {
+        let webView = try await session.load(session.page)
+        let codeStart = #"<pre class="nn-code-block"><code>"#
+        let body = codeStart + "Monostyled sample</code></pre><p></p>"
+        let styled = codeStart + "Monostyled sample</code></pre><ul><li><p></p></li></ul><p></p>"
+        try await session.evaluate("""
+            notesEditor.setNote('Bullet review', \(session.json(body)));
+            const editor = document.querySelector('.ProseMirror').editor;
+            const doc = editor.state.doc;
+            editor.commands.setTextSelection(doc.child(0).nodeSize + doc.child(1).nodeSize - 1);
+            notesEditor.rememberSelection();
+            notesEditor.format('bullet');
+            """, in: webView)
+        let formatted = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(formatted, styled)
+        try await session.evaluate("notesEditor.insertHTML('Bullet marker')", in: webView)
+        let saved = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(
+            saved,
+            styled.replacingOccurrences(of: "<li><p></p>", with: "<li><p>Bullet marker</p>")
+        )
+    }
+
+    @MainActor
+    func testBulletedListOnEmptyParagraphAfterMonostyledPreservesCode() async throws {
+        let webView = try await session.load(session.page)
+        let codeStart = #"<pre class="nn-code-block"><code>"#
+        let body = codeStart + "Monostyled sample</code></pre><p></p>"
+        try await session.evaluate("""
+            notesEditor.setNote('Bullet review', \(session.json(body)));
+            const editor = document.querySelector('.ProseMirror').editor;
+            const doc = editor.state.doc;
+            // Caret in the empty paragraph after the code block, matching a clicked blank line.
+            editor.commands.setTextSelection(doc.child(0).nodeSize + doc.child(1).nodeSize + 1);
+            notesEditor.rememberSelection();
+            notesEditor.format('bullet');
+            """, in: webView)
+        let formatted = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(
+            formatted,
+            codeStart + "Monostyled sample</code></pre><ul><li><p></p></li></ul><p></p>"
+        )
+    }
+
+    @MainActor
+    func testBulletedListUsesRememberedSelectionForEmptyBodyParagraph() async throws {
+        let webView = try await session.load(session.page)
+        try await session.evaluate("""
+            notesEditor.setNote('Bullet review', '<p>Preceding body</p><p></p><p>Following body</p>');
+            const editor = document.querySelector('.ProseMirror').editor;
+            const doc = editor.state.doc;
+            editor.commands.setTextSelection(doc.child(0).nodeSize + doc.child(1).nodeSize + 1);
+            notesEditor.rememberSelection();
+            editor.commands.setTextSelection(1);
+            notesEditor.format('bullet');
+            notesEditor.insertHTML('Bullet marker');
+            """, in: webView)
+        let saved = try await session.string("notesEditor.getHTML()", in: webView)
+        XCTAssertEqual(saved, "<p>Preceding body</p><ul><li><p>Bullet marker</p></li></ul><p>Following body</p>")
+    }
+
+    @MainActor
     func testUndoStaysInTheOpenNote() async throws {
         let webView = try await session.load(session.page)
         try await session.evaluate(

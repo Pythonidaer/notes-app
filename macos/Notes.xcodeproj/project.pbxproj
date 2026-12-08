@@ -68,6 +68,7 @@
 		A10000000000000000000027 /* NoteSearchSuggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchSuggestions.swift; sourceTree = "<group>"; };
 		A10000000000000000000026 /* NoteListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteListRow.swift; sourceTree = "<group>"; };
 		A10000000000000000000038 /* NoteFindTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindTests.swift; sourceTree = "<group>"; };
+		A1000000000000000000007A /* NoteFindKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindKeyTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000006 /* NoteReadWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteReadWebView.swift; sourceTree = "<group>"; };
 		A10000000000000000000007 /* NoteEditorWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorWebView.swift; sourceTree = "<group>"; };
 		A10000000000000000000008 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
@@ -129,6 +130,7 @@
 		B10000000000000000000045 /* NoteSearchSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027; };
 		B10000000000000000000043 /* NoteListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026; };
 		B10000000000000000000044 /* NoteFindTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038; };
+		B1000000000000000000007A /* NoteFindKeyTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A1000000000000000000007A; };
 		B10000000000000000000006 /* NoteReadWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006; };
 		B10000000000000000000007 /* NoteEditorWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007; };
 		B10000000000000000000008 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008; };
@@ -281,6 +283,7 @@
 				A10000000000000000000067 /* AudioSegmentsTests.swift */,
 				A10000000000000000000035 /* EditorRoundTripTests.swift */,
 				A10000000000000000000038 /* NoteFindTests.swift */,
+				A1000000000000000000007A /* NoteFindKeyTests.swift */,
 				A10000000000000000000047 /* NoteAutosaveTests.swift */,
 				A10000000000000000000056 /* OpenNoteWindowsTests.swift */,
 				A10000000000000000000037 /* EditorPlaybackTests.swift */,
@@ -514,6 +517,7 @@
 				B10000000000000000000075 /* AudioRecordingService.swift in Tests */,
 				B10000000000000000000035 /* EditorRoundTripTests.swift in Tests */,
 				B10000000000000000000044 /* NoteFindTests.swift in Tests */,
+				B1000000000000000000007A /* NoteFindKeyTests.swift in Tests */,
 				B10000000000000000000039 /* EditorPlaybackTests.swift in Tests */,
 				B10000000000000000000038 /* NoteDateLayoutTests.swift in Tests */,
 			);

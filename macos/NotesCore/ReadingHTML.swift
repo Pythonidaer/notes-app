@@ -541,7 +541,7 @@ private enum ReadingStyle {
       flex-direction: column;
     }
     .noteText p.note-date {
-      margin: 2px 0 0;
+      margin: 11px 0 0;
       padding: 0;
       text-align: center;
       font-family: -apple-system, BlinkMacSystemFont, sans-serif;

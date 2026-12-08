@@ -1,22 +1,54 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 extension Notification.Name {
-    /// Command-F. Finds inside the open note and does not filter the note list.
+    /// Command-F or Control-F. Finds inside the open note and does not filter the note list.
     static let showNoteFind = Notification.Name("notes.showNoteFind")
 }
 
-/// Command-F opens the note find bar. The web view and the library search field both see the key.
+/// Command-F or Control-F opens the note find bar. The web view and the library search field both see Command-F.
 func noteFindKeyEquivalent(_ event: NSEvent) -> Bool {
     guard isNoteFindKeyEquivalent(event) else { return false }
     NotificationCenter.default.post(name: .showNoteFind, object: event.window)
     return true
 }
 
-/// Whether `event` is Command-F, with no other modifiers.
+/// Whether `event` is Command-F or Control-F, with no other modifiers.
 func isNoteFindKeyEquivalent(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-    return flags == .command && event.charactersIgnoringModifiers?.lowercased() == "f"
+    guard event.charactersIgnoringModifiers?.lowercased() == "f" else { return false }
+    return flags == .command || flags == .control
+}
+
+/// Command-F is handled window-wide. Control-F is only for the note editor, not unrelated fields.
+func shouldHandleNoteFindKeyEquivalent(_ event: NSEvent, in window: NSWindow) -> Bool {
+    guard isNoteFindKeyEquivalent(event) else { return false }
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    if flags == .command { return true }
+    return firstResponderIsNoteFindTarget(window.firstResponder)
+}
+
+private func firstResponderIsNoteFindTarget(_ responder: NSResponder?) -> Bool {
+    var current = responder
+    while let next = current {
+        if next is WKWebView { return true }
+        if let view = next as? NSView {
+            if view.identifier?.rawValue == "notes.find.query" { return true }
+            if viewIsInsideNoteWebView(view) { return true }
+        }
+        current = next.nextResponder
+    }
+    return false
+}
+
+private func viewIsInsideNoteWebView(_ view: NSView) -> Bool {
+    var current: NSView? = view
+    while let next = current {
+        if next is WKWebView { return true }
+        current = next.superview
+    }
+    return false
 }
 
 /// Find and replace for the open note. A panel over the note, under the note controls.
@@ -29,6 +61,7 @@ struct NoteFindBar: View {
     @Binding var showsReplace: Bool
     var matchCount: Int
     var focused: Bool
+    var selectToken: Int = 0
     var onPrevious: () -> Void
     var onNext: () -> Void
     var onReplace: () -> Void
@@ -62,15 +95,18 @@ struct NoteFindBar: View {
         .onExitCommand(perform: onDone)
         .onAppear {
             if focused {
-                fieldFocus = .query
+                focusFindQuery()
             }
         }
         .onChange(of: focused) { _, isFocused in
             if isFocused {
-                fieldFocus = .query
+                focusFindQuery()
             } else if fieldFocus == .query {
                 fieldFocus = nil
             }
+        }
+        .onChange(of: selectToken) { _, _ in
+            focusFindQuery()
         }
         .onChange(of: fieldFocus) { _, newValue in
             let queryFocused = newValue == .query
@@ -98,6 +134,7 @@ struct NoteFindBar: View {
                 .focusEffectDisabled()
                 .onSubmit(onNext)
                 .accessibilityLabel("Find")
+                .background(FindQueryFieldIdentity())
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !query.isEmpty {
                 if !NoteSearch.terms(in: query).isEmpty {
@@ -211,6 +248,41 @@ struct NoteFindBar: View {
         }
     }
 
+    /// Empty fields keep the caret. An existing query is selected so the next key replaces it.
+    private func selectFindQuery() {
+        DispatchQueue.main.async {
+            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+        }
+    }
+
+    /// Control-F can open the bar before AppKit has fully attached the field editor.
+    /// Retry focus briefly so the caret lands in Find on first key press.
+    private func focusFindQuery() {
+        fieldFocus = .query
+        selectFindQuery()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            fieldFocus = .query
+            selectFindQuery()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            fieldFocus = .query
+            selectFindQuery()
+        }
+    }
+
+}
+
+/// Marks the find query field so Control-F can recognize it without affecting other text fields.
+private struct FindQueryFieldIdentity: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.identifier = NSUserInterfaceItemIdentifier("notes.find.query")
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        nsView.identifier = NSUserInterfaceItemIdentifier("notes.find.query")
+    }
 }
 
 private enum FindField: Hashable {

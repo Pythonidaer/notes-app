@@ -36,7 +36,7 @@ body {
 }
 
 .noteText p.note-date {
-  margin: 7px 0 0;
+  margin: 11px 0 0;
   padding: 0;
   text-align: center;
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
@@ -100,6 +100,13 @@ body {
 
 .noteText p {
   margin: 0.45rem 0;
+}
+
+/* Empty body lines keep a full line hit target so Aa commands land on them. */
+.noteText > p:not(.note-title):not([data-note-title]):has(br.ProseMirror-trailingBreak:only-child),
+.noteText > p:not(.note-title):not([data-note-title]):empty {
+  min-height: 16px;
+  padding-block: 2px;
 }
 
 .noteText p.note-title,

@@ -59,6 +59,12 @@ final class EditorBridge: ObservableObject {
         _ = try? await webView.evaluateJavaScript("window.notesEditor.format(\(literal))")
     }
 
+    /// Remembers the editor caret before Aa steals focus, so format commands keep the intended block.
+    func rememberSelection() async {
+        guard let webView else { return }
+        _ = try? await webView.evaluateJavaScript("window.notesEditor.rememberSelection()")
+    }
+
     /// Puts the insertion point at the start of the note so typing begins in the title.
     func focusAtStart() async {
         guard let webView else { return }
@@ -270,6 +276,7 @@ struct NoteEditorWebView: NSViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "audioSelected")
         configuration.userContentController.add(context.coordinator, name: "audioToggle")
         configuration.userContentController.add(context.coordinator, name: "audioMetadata")
+        configuration.userContentController.add(context.coordinator, name: "openLink")
         let editorDirectory = Bundle.main.resourceURL?.appendingPathComponent("Editor", isDirectory: true)
         if let editorDirectory {
             #if NOTES_DEV
@@ -346,7 +353,7 @@ struct NoteEditorWebView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
-        for name in ["noteChanged", "audioSelected", "audioToggle", "audioMetadata", "moveAudioMenu"] {
+        for name in ["noteChanged", "audioSelected", "audioToggle", "audioMetadata", "moveAudioMenu", "openLink"] {
             webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
         }
         coordinator.cancelLoad()
@@ -676,17 +683,26 @@ struct NoteEditorWebView: NSViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
+            if navigationAction.navigationType == .linkActivated,
+               let url = navigationAction.request.url,
+               Self.openExternalLink(url) {
+                decisionHandler(.cancel)
+                return
+            }
             #if NOTES_DEV
             let isEditorPage = navigationAction.request.url == EditorFileServer.pageURL
             decisionHandler(isEditorPage && navigationAction.targetFrame?.isMainFrame == true ? .allow : .cancel)
             #else
-            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-                NSWorkspace.shared.open(url)
-                decisionHandler(.cancel)
-                return
-            }
             decisionHandler(.allow)
             #endif
+        }
+
+        fileprivate static func openExternalLink(_ url: URL) -> Bool {
+            guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+                return false
+            }
+            NSWorkspace.shared.open(url)
+            return true
         }
 
         func userContentController(
@@ -696,6 +712,12 @@ struct NoteEditorWebView: NSViewRepresentable {
             guard message.frameInfo.isMainFrame, message.webView === bridge.webView else { return }
             if message.name == "moveAudioMenu" {
                 showMoveAudioMenu(message)
+                return
+            }
+            if message.name == "openLink" {
+                if let href = message.body as? String, let url = URL(string: href) {
+                    _ = Self.openExternalLink(url)
+                }
                 return
             }
             if ["audioSelected", "audioToggle", "audioMetadata"].contains(message.name) {

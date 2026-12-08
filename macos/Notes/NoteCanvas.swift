@@ -42,6 +42,7 @@ struct NoteCanvas: View {
     @State private var replaceShown = false
     @State private var findCount = 0
     @State private var findFocused = false
+    @State private var findSelectToken = 0
     /// Height of the find panel, so the note starts under it instead of running through it.
     @State private var findPanelHeight: CGFloat = 0
     @State private var hostWindow: NSWindow?
@@ -303,6 +304,7 @@ struct NoteCanvas: View {
             showsReplace: $replaceShown,
             matchCount: findCount,
             focused: findFocused,
+            selectToken: findSelectToken,
             onPrevious: { Task { await stepFind(by: -1) } },
             onNext: { Task { await stepFind(by: 1) } },
             onReplace: { Task { await replaceFind(everyMatch: false) } },
@@ -342,6 +344,7 @@ struct NoteCanvas: View {
         guard note != nil else { return }
         findBarShown = true
         findFocused = true
+        findSelectToken += 1
         Task { await refreshFind() }
     }
 
@@ -447,6 +450,11 @@ struct NoteFormatControls: View {
                     .transition(.opacity)
             }
         }
+        .onChange(of: formatMenuShown) { _, shown in
+            if !shown {
+                formatMenuClosedAt = Date()
+            }
+        }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: visibleCount)
         .onChange(of: noteID) { _, _ in
             formatMenuShown = false
@@ -484,7 +492,12 @@ struct NoteFormatControls: View {
                 Button("Create a note", systemImage: "square.and.pencil", action: createNoteInOverflow)
             }
             if visibleCount < 1 {
-                Button("Format…") { formatMenuShown = true }
+                Button("Format…") {
+                    Task {
+                        await editor.rememberSelection()
+                        formatMenuShown = true
+                    }
+                }
                     .disabled(!enabled)
             }
             if visibleCount < 2 {
@@ -541,7 +554,15 @@ struct NoteFormatControls: View {
             if Date().timeIntervalSince(formatMenuClosedAt) < 0.3 {
                 return
             }
-            formatMenuShown.toggle()
+            if formatMenuShown {
+                formatMenuShown = false
+                return
+            }
+            // Capture the caret before the popover steals first responder.
+            Task {
+                await editor.rememberSelection()
+                formatMenuShown = true
+            }
         } label: {
             Text("Aa")
                 .font(.system(size: 18))
@@ -555,11 +576,6 @@ struct NoteFormatControls: View {
         .disabled(!enabled)
         .popover(isPresented: $formatMenuShown, arrowEdge: .top) {
             FormatStyleMenu(editor: editor, chosen: $highlightColor)
-        }
-        .onChange(of: formatMenuShown) { _, shown in
-            if !shown {
-                formatMenuClosedAt = Date()
-            }
         }
     }
 
@@ -759,7 +775,8 @@ private final class HostWindowView: NSView {
         if install {
             guard findMonitor == nil else { return }
             findMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let window, event.window === window, isNoteFindKeyEquivalent(event) else {
+                guard let self, let window, event.window === window,
+                      shouldHandleNoteFindKeyEquivalent(event, in: window) else {
                     return event
                 }
                 onFind()

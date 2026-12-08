@@ -212,7 +212,11 @@ struct NoteSearchField: View {
         if install {
             guard findMonitor == nil else { return }
             findMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard isNoteFindKeyEquivalent(event), let fieldWindow = clickMonitor.capsule?.window,
+                // Keep Control-F for ordinary text editing in Search. Only Command-F routes to note Find.
+                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                guard flags == .command,
+                      event.charactersIgnoringModifiers?.lowercased() == "f",
+                      let fieldWindow = clickMonitor.capsule?.window,
                       event.window === fieldWindow else { return event }
                 NotificationCenter.default.post(name: .showNoteFind, object: fieldWindow)
                 return nil

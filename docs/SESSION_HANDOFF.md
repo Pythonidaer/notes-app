@@ -1157,3 +1157,52 @@ The signed correction (`62127`, CDHash `d7f6f88e73c91179f411056b513575bfd69c8aca
 The verified bundle was installed by atomic exchange at `macos/.derived/Build/Products/Debug/Notes.app`. The installed signature, executable, production database handle, and full-screen review note were confirmed on relaunch as PID `65387`. The source patch is the one that passed 193 macOS and 12 editor tests. Notes Dev and Apple Notes were left running.
 
 Backup and rollback root: `~/NotesBackups/notes-app/menu-hover-production-20261208-pFAFWs/`. `prior/Notes.app` is the previously running release; `canonical-prior/Notes.app` is the former canonical bundle (`f603b7eea082334b14c9aee04217dfa8eb8c1adf`). `snapshot/`, `restore-check/` and `evidence/` contain the baseline, independent restore and verification records. The private top-strip recording, pixel measurements, geometry and handoff logs are under `/private/tmp/notes-prod-hover.pFAFWs/`. No data restore or migration was performed.
+
+### Note-text reports (Notes Dev)
+
+On December 8, 2026, the [note-text brief](NEXT_SESSION_NOTE_TEXT.md) was implemented and verified in Notes Dev only on fixture **Notes Dev Title Review q4J5z5**. Production baseline `9611764` was not launched or changed.
+
+**Cause and fixes**
+
+- **Bullets / wrong line.** Opening Aa stole WebKit focus, so Bulleted List often targeted the wrong block. The editor bookmarks the selection before the Format popover opens (`rememberSelection` / `lastSelection`) and restores it in the command chain. When the caret is in a Monostyled `codeBlock`, `applyBulletedList` exits the code block (consuming a trailing newline when present) and then toggles the list so Monostyled text stays intact. Empty Body paragraphs keep the existing bullet path. Coverage is in `EditorRoundTripTests` (including remembered selection).
+- **Aa / Block Quote.** Block Quote uses a single `|` prefix in `NoteFormatMenu.swift` (accessible label unchanged; the pipe is not inserted as note text).
+- **Find.** Command-F and Control-F both open in-note Find. Command-F remains window-wide; Control-F is limited to the note editor / Find field. Reopening Find selects an existing query. `NoteFindKeyTests` and the Search-field Command-F regression cover this.
+- **Timestamp.** `.note-date` top margin is `11px` in the editor CSS and reading HTML. Measured on the review window: scroll content top 127 → date ink 138 (11 pt inside the note); toolbar Format bottom 116 → date 138 (22 pt including chrome).
+- **Links.** TipTap keeps `openOnClick: false` so the caret stays editable. Notes Dev no longer cancels external HTTPS without an open path: Cmd-click posts `openLink` and `NoteEditorWebView` opens via `NSWorkspace` without navigating the editor WebView. Paste of `https://floatingpla.net` stores a real `href`; Cmd-click opened Chrome to that URL.
+
+**Live verification (signed review build)**
+
+- Monostyled scratch `cc605f18-dce6-4260-b9f7-730cab8d9662`: after clickback bullet and typing, saved `<pre>…Before…</pre><ul><li><p>After</p></li></ul>` with Before still Monostyled.
+- Blank-line bullet: live Aa → Bulleted List on the empty paragraph between Before and Following left neighbors ordinary; saved samples include `2030623c-ae31-412f-b405-233da6b43db0` (`<p>Before</p><ul><li><p>After</p></li></ul><p>Following</p>`).
+- Find: Command-F and Control-F opened the Find field with focus. Aa showed Block Quote. Link note `7e5bf513-46a5-4df4-9470-06b111cd5199` recognized and Cmd-clicked successfully.
+- `npm run test:dev`: 198 macOS and 12 editor tests, 0 failures.
+
+**Review instance left open**
+
+- Bundle: `/private/tmp/notes-note-text.4b9124/review/Build/Products/Development/Notes Dev.app`
+- Fixture: **Notes Dev Title Review q4J5z5**
+- PID `56560`, CDHash `c804dac1fb53ed5f74ebe54e915a30551a90c0c2`
+- Foreground note: pasted link scratch `7e5bf513-46a5-4df4-9470-06b111cd5199` (`https://floatingpla.net`)
+- Private evidence under `/private/tmp/notes-note-text.4b9124/` (Aa quote crop, timestamp crop, link Cmd-click, mono/blank captures). Changes are uncommitted. Link preview / Edit Link menus remain deferred.
+
+### Production deployment of the note-text fixes
+
+On December 8, 2026, Johnny requested installation in production after Notes Dev verification, including the Ctrl-F Find-focus follow-up. The previous project Notes (`69340`, started 14:27, CDHash at quit of on-disk `af090cc8…`) quit normally. Apple Notes and Notes Dev were left running.
+
+A fresh private backup at `~/NotesBackups/notes-app/note-text-production-20261208-nTx7Kp/` captured the production SQLite database (Online Backup API, integrity `ok`), managed audio, legacy audio, and practice tree. Baseline counts: **339 notes**, **23 folders**, 259 managed audio files, 44 legacy audio files, 1 practice file. An independent restore-check of the snapshot database matched those counts. The previous on-disk canonical bundle was saved under `prior/Notes.app`.
+
+The signed production candidate was built into the backup `staging/DerivedData` tree, signature-verified, and installed by atomic exchange at `macos/.derived/Build/Products/Debug/Notes.app`. Installed CDHash `b79f4dfaccb0b936e7da868acb571f27dab23f4d`. The bundle includes `rememberSelection` / bullet exit, Find focus retry and WKWebView-descendant Ctrl-F targeting, Block Quote `|`, date margin `11px`, and Cmd-click `openLink` → `NSWorkspace`. LaunchServices opened the installed app as PID `25427` with the production database handle. **Sidebar and Editor Production Review — 57a7283** (`2524cebb-e654-453b-908d-af712046d81c`) is selected. Post-launch note and folder counts still match the baseline. No note content was edited during install.
+
+`npm run test:dev` previously passed 198 macOS and 12 editor tests for this source, including `NoteFindKeyTests`. Changes remain uncommitted. Link preview / Edit Link menus remain deferred.
+
+**Acceptance for Johnny (production)**
+
+1. Click in a note body → **Control-F**: Find opens with the caret in the Find field; typing goes there, not the note.
+2. **Command-F** from the note and from toolbar Search: same in-note Find behavior.
+3. Monostyled → Return → Aa Bulleted List → type after: Monostyled line stays; new bullet is separate.
+4. Empty Body line between two plain paragraphs → Aa Bulleted List: neighbors stay plain.
+5. Aa Block Quote row shows `|` (not inserted as note text).
+6. Paste or type `https://floatingpla.net`, then **Command-click**: opens in the default browser; note WebView stays on the note.
+7. Timestamp still scrolls with the note and has a little more room above the date.
+
+Rollback: restore `prior/Notes.app` over the canonical path, or use the menu-hover backup prior (`d7f6f88e…`) if needed. Library snapshot is under the same backup root; no data restore was performed.

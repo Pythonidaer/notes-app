@@ -27,6 +27,8 @@ let moveLock;
 let awaitingLoadAcknowledgement = false;
 let preparedAudioMove;
 let nextAudioID = 0;
+let rememberedSelection = null;
+let lastSelection = { from: 1, to: 1 };
 const originalAudio = new Map();
 const protectedAudio = new Set();
 // Persist the designated line's presentation without duplicating its text in the body.
@@ -68,12 +70,20 @@ const editor = new Editor({
     handleDoubleClick(view, _pos, event) {
       return selectClickedTitle(view, event);
     },
+    handleClick(view, _pos, event) {
+      return openClickedLink(view, event);
+    },
     handleKeyDown(view, event) {
       if (event.key === "Enter") return splitTitle(view);
       if (event.key === "Backspace" && !view.composing) return backspaceAtLineStart(view.state, view.dispatch);
       return false;
     },
   },
+});
+
+editor.on("selectionUpdate", ({ editor: current }) => {
+  const { from, to } = current.state.selection;
+  lastSelection = { from, to };
 });
 
 const purifyConfig = {
@@ -365,19 +375,74 @@ function applyHeading() {
   }).run();
 }
 
-function applyBulletedList(chain) {
-  const { empty, $from } = editor.state.selection;
+function rememberSelection() {
+  rememberedSelection = { ...lastSelection };
+}
+
+function takeCommandSelection() {
+  const source = rememberedSelection || lastSelection;
+  rememberedSelection = null;
+  const size = editor.state.doc.content.size;
+  if (size < 1) return null;
+  const from = Math.min(Math.max(source.from, 1), size);
+  const to = Math.min(Math.max(source.to, 1), size);
+  return { from, to };
+}
+
+function commandChain() {
+  let chain = editor.chain().focus();
+  const selection = takeCommandSelection();
+  if (selection) chain = chain.setTextSelection(selection);
+  return chain;
+}
+
+function applyBulletedList(chain, bookmark) {
+  // Prefer the Aa bookmark; fall back to the live caret.
+  let empty = editor.state.selection.empty;
+  let $from = editor.state.selection.$from;
+  if (bookmark && bookmark.from === bookmark.to) {
+    try {
+      $from = editor.state.doc.resolve(bookmark.from);
+      empty = true;
+    } catch {
+      // Keep the live selection when the bookmark is stale.
+    }
+  }
   const block = $from.parent;
-  if (empty && block.type.name === "codeBlock" && $from.parentOffset === block.content.size &&
-      block.textContent.endsWith("\n")) {
-    // Enter leaves a newline in a code block. Put the bullet on that empty line.
-    chain.deleteRange({ from: $from.pos - 1, to: $from.pos }).exitCode();
+  if (block.type.name === "codeBlock") {
+    // Bulleted List after Monostyled should keep the code block. Near-miss clicks and
+    // Aa focus loss often leave the caret inside it; always start the list afterward.
+    if (empty && $from.parentOffset === block.content.size && block.textContent.endsWith("\n")) {
+      chain.deleteRange({ from: $from.pos - 1, to: $from.pos }).exitCode();
+    } else {
+      const afterCode = $from.after($from.depth);
+      if (afterCode < editor.state.doc.content.size) {
+        chain.setTextSelection(Math.min(afterCode + 1, editor.state.doc.content.size));
+      } else {
+        chain.exitCode();
+      }
+    }
   }
   return chain.toggleBulletList().run();
 }
 
+function openClickedLink(view, event) {
+  const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+  const link = target?.closest?.("a[href]");
+  if (!link || !view.dom.contains(link)) return false;
+  // Keep plain clicks for editing. Command-click opens in the default browser.
+  if (!event.metaKey) return false;
+  const href = String(link.getAttribute("href") || "");
+  if (!/^https?:\/\//i.test(href)) return false;
+  event.preventDefault();
+  window.webkit?.messageHandlers?.openLink?.postMessage(href);
+  return true;
+}
+
 function runCommand(command) {
-  const chain = editor.chain().focus();
+  // Snapshot before commandChain consumes the bookmark via focus → setTextSelection.
+  const bookmark = rememberedSelection ? { ...rememberedSelection } : { ...lastSelection };
+  const chain = commandChain();
   if (command === "bold") chain.toggleBold().run();
   else if (command === "italic") chain.toggleItalic().run();
   else if (command === "underline") chain.toggleUnderline().run();
@@ -386,7 +451,7 @@ function runCommand(command) {
   else if (command === "heading") applyHeading();
   else if (command === "subheading" || command === "body") applyStyledBlock(command);
   else if (command === "monostyled") chain.toggleCodeBlock().run();
-  else if (command === "bullet") applyBulletedList(chain);
+  else if (command === "bullet") applyBulletedList(chain, bookmark);
   else if (command === "dash") chain.toggleDashList().run();
   else if (command === "ordered") chain.toggleOrderedList().run();
   else if (command === "quote") chain.toggleBlockquote().run();
@@ -717,6 +782,9 @@ window.notesEditor = {
   },
   format(command) {
     runCommand(String(command || ""));
+  },
+  rememberSelection() {
+    rememberSelection();
   },
   selectAll() {
     editor.chain().focus().selectAll().run();
