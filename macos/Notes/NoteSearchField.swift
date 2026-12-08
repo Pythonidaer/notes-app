@@ -552,232 +552,12 @@ final class SearchClickMonitor: ObservableObject {
     }
 }
 
-/// Keeps the native splitters independent when there is room for both columns.
-@MainActor
-private final class LibrarySplitSizing {
-    private weak var window: NSWindow?
-    private weak var outer: NSSplitView?
-    private weak var inner: NSSplitView?
-    private var splitObserver: NSObjectProtocol?
-    private var eventMonitor: Any?
-    private var heldEditorWidth: CGFloat?
-    private var preferredFolderWidth: CGFloat?
-    private var folderFitTask: Task<Void, Never>?
-    private var filesWidthBeforeShow: CGFloat?
-    var preferredWidthForShow: CGFloat?
-    var fitFolderOnShow = false {
-        didSet {
-            guard fitFolderOnShow != oldValue else { return }
-            folderFitTask?.cancel()
-            folderFitTask = nil
-            if fitFolderOnShow {
-                filesWidthBeforeShow = inner?.arrangedSubviews.first?.frame.width
-                scheduleFolderFit()
-            }
-        }
-    }
-    var onFolderWidthChange: ((CGFloat) -> Void)?
-    private var startingWidths: (folders: CGFloat, files: CGFloat)?
-    private var isAdjusting = false
-
-    func attach(to window: NSWindow) {
-        detach()
-        self.window = window
-        guard refreshSplits() else { return }
-        if let preferredWidthForShow {
-            preferredFolderWidth = preferredWidthForShow
-        } else {
-            reportPreferredFolderWidth()
-        }
-        if fitFolderOnShow { scheduleFolderFit() }
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
-            self?.trackFolderDivider(event)
-            return event
-        }
-    }
-
-    private func refreshSplits() -> Bool {
-        guard let content = window?.contentView else { return false }
-        func verticalSplits(in view: NSView) -> [NSSplitView] {
-            let children = view.subviews.flatMap(verticalSplits(in:))
-            guard let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count == 2 else {
-                return children
-            }
-            return [split] + children
-        }
-        let splits = verticalSplits(in: content)
-        guard splits.count == 2 else { return false }
-        if outer !== splits[0] {
-            if let splitObserver { NotificationCenter.default.removeObserver(splitObserver) }
-            outer = splits[0]
-            splitObserver = NotificationCenter.default.addObserver(
-                forName: NSSplitView.didResizeSubviewsNotification, object: splits[0], queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.folderDividerDidMove() }
-            }
-        }
-        inner = splits[1]
-        return true
-    }
-
-    func detach() {
-        folderFitTask?.cancel()
-        folderFitTask = nil
-        if let splitObserver { NotificationCenter.default.removeObserver(splitObserver) }
-        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
-        splitObserver = nil
-        eventMonitor = nil
-        heldEditorWidth = nil
-        preferredFolderWidth = nil
-        filesWidthBeforeShow = nil
-        startingWidths = nil
-        window = nil
-        outer = nil
-        inner = nil
-    }
-
-    private func trackFolderDivider(_ event: NSEvent) {
-        guard event.window === window else { return }
-        heldEditorWidth = nil
-        guard event.type == .leftMouseDown, let outer, let inner, let folder = visibleFolder(in: outer),
-              let editor = inner.arrangedSubviews.last else { return }
-        let point = outer.convert(event.locationInWindow, from: nil)
-        if outer.bounds.contains(point), abs(point.x - folder.frame.maxX) < 5 {
-            folderFitTask?.cancel()
-            heldEditorWidth = editor.frame.width
-        }
-    }
-
-    private func folderDividerDidMove() {
-        guard !isAdjusting, let outer, let inner else { return }
-        if let heldEditorWidth {
-            let width = FolderSplitLayout.filesWidth(in: inner.bounds.width, holdingEditorWidth: heldEditorWidth)
-            moveDivider(in: inner, to: width)
-            reportPreferredFolderWidth()
-        } else if visibleFolder(in: outer) != nil, window?.inLiveResize != true {
-            // Native restoration and Show Sidebar can finish one layout pass after the window.
-            DispatchQueue.main.async { [weak self] in
-                self?.keepFolderInsideWindow()
-            }
-        }
-    }
-
-    private func scheduleFolderFit() {
-        folderFitTask?.cancel()
-        folderFitTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(320))
-            var fitted = false
-            for _ in 0..<8 {
-                guard !Task.isCancelled, let self else { return }
-                let matches = self.fitFolderWidth()
-                if fitted && matches { return }
-                fitted = matches
-                try? await Task.sleep(for: .milliseconds(60))
-            }
-        }
-    }
-
-    private func fitFolderWidth() -> Bool {
-        guard refreshSplits(), let window, !window.inLiveResize, let outer, let inner,
-              let folder = visibleFolder(in: outer), let files = inner.arrangedSubviews.first,
-              let preferred = preferredWidthForShow ?? preferredFolderWidth
-        else { return false }
-
-        let widths = FolderSplitLayout.restoredWidths(
-            in: window.frame.width, preferredFolderWidth: preferred,
-            preferredFilesWidth: filesWidthBeforeShow ?? files.frame.width
-        )
-        let divider = widths.folders + FolderSplitLayout.folderLeadingSpace
-        let folderMatches = abs(folder.frame.maxX - divider) <= 1
-        let filesMatch = abs(files.frame.width - widths.files) <= 1
-        guard !folderMatches || !filesMatch else { return true }
-
-        moveDivider(in: inner, to: widths.files)
-        moveDivider(in: outer, to: divider)
-        moveDivider(in: inner, to: widths.files)
-        keepFolderInsideWindow()
-        return false
-    }
-
-    private func reportPreferredFolderWidth() {
-        guard let outer, let folder = outer.arrangedSubviews.first else { return }
-        let width = folder.frame.width - FolderSplitLayout.folderLeadingSpace
-        guard (FolderSplitLayout.folderMinimumWidth...FolderSplitLayout.folderMaximumWidth).contains(width) else { return }
-        preferredFolderWidth = width
-        DispatchQueue.main.async { [weak self] in self?.onFolderWidthChange?(width) }
-    }
-
-    func windowDidResize() {
-        guard !isAdjusting, let window, window.inLiveResize, let outer, let inner else { return }
-        if startingWidths == nil, let files = inner.arrangedSubviews.first {
-            let folder = outer.arrangedSubviews.first?.frame.width ?? 0
-            startingWidths = (
-                preferredFolderWidth ?? max(FolderSplitLayout.folderMinimumWidth, folder - FolderSplitLayout.folderLeadingSpace),
-                files.frame.width
-            )
-        }
-        guard let startingWidths else { return }
-        let width = window.frame.width
-        if visibleFolder(in: outer) == nil {
-            moveDivider(in: inner, to: FolderSplitLayout.filesWidth(in: width, preferredWidth: startingWidths.files))
-            return
-        }
-        guard width >= FolderSplitLayout.minimumOpenWidth(folderWidth: FolderSplitLayout.folderMinimumWidth) else { return }
-
-        let folders = FolderSplitLayout.folderWidth(for: width, preferredWidth: startingWidths.folders)
-        let outerDivider = folders + FolderSplitLayout.folderLeadingSpace
-        moveDivider(in: outer, to: outerDivider)
-        let files = FolderSplitLayout.filesWidth(in: inner.bounds.width, preferredWidth: startingWidths.files)
-        moveDivider(in: inner, to: files)
-        keepFolderInsideWindow()
-    }
-
-    func windowDidEndLiveResize() {
-        startingWidths = nil
-        keepFolderInsideWindow()
-    }
-
-    private func keepFolderInsideWindow() {
-        guard !isAdjusting, let outer, let inner, let folder = visibleFolder(in: outer),
-              let window, window.frame.width >= FolderSplitLayout.minimumOpenWidth(folderWidth: FolderSplitLayout.folderMinimumWidth)
-        else { return }
-        let leadingOverflow = -outer.convert(outer.bounds, to: nil).minX
-        let overlap = outer.convert(folder.frame, to: nil).maxX - inner.convert(inner.bounds, to: nil).minX
-        // Ignore in-flight coordinates while the native split host is being attached.
-        let nativeInset = FolderSplitLayout.folderLeadingSpace
-        let preferred = preferredWidthForShow ?? preferredFolderWidth ?? FolderSplitLayout.folderMinimumWidth
-        let nearPreferredWidth = window.frame.width <= FolderSplitLayout.minimumOpenWidth(folderWidth: preferred) + 2 * nativeInset
-        let settledOverlap = overlap <= nativeInset && nearPreferredWidth ? overlap : 0
-        let correction = max(2 * leadingOverflow, settledOverlap)
-        guard correction > 0.5 else { return }
-        let minimum = FolderSplitLayout.folderMinimumWidth + FolderSplitLayout.folderLeadingSpace
-        moveDivider(in: outer, to: max(minimum, folder.frame.maxX - ceil(correction)))
-    }
-
-    private func visibleFolder(in split: NSSplitView) -> NSView? {
-        guard let folder = split.arrangedSubviews.first, !split.isSubviewCollapsed(folder),
-              folder.frame.width > 0 else { return nil }
-        return folder
-    }
-
-    private func moveDivider(in split: NSSplitView, to position: CGFloat) {
-        guard let first = split.arrangedSubviews.first, abs(first.frame.maxX - position) >= 1 else { return }
-        isAdjusting = true
-        split.setPosition(position, ofDividerAt: 0)
-        isAdjusting = false
-    }
-}
-
 /// Gives the native toolbar a stable range independently of the row's current contents.
 struct NoteToolbarSizing: NSViewRepresentable {
     static let itemIdentifier = NSToolbarItem.Identifier("note-controls")
     static let minimumWidth: CGFloat = 168
-    var compactHeader = false
     var onWindowWidthChange: ((CGFloat) -> Void)? = nil
-    var onFolderWidthChange: ((CGFloat) -> Void)? = nil
-    var preferredFolderWidth: CGFloat? = nil
-    var fitFolderOnShow = false
-
+    var onFullScreenChange: ((Bool) -> Void)? = nil
     /// Caps space for the formatting pill when compact chrome frees extra native toolbar space.
     static func formattingBudget(toolbarWidth: CGFloat, layoutWidth: CGFloat, reservedWidth: CGFloat) -> CGFloat {
         min(toolbarWidth, layoutWidth) - reservedWidth
@@ -798,48 +578,39 @@ struct NoteToolbarSizing: NSViewRepresentable {
     func makeNSView(context: Context) -> WindowAnchor { WindowAnchor() }
 
     func updateNSView(_ view: WindowAnchor, context: Context) {
-        view.compactHeader = compactHeader
         view.onWindowWidthChange = onWindowWidthChange
-        view.onFolderWidthChange = onFolderWidthChange
-        view.updateFolderFit(preferredWidth: preferredFolderWidth, shouldFit: fitFolderOnShow)
+        view.onFullScreenChange = onFullScreenChange
         view.configureToolbar()
         view.reportWindowWidth()
+        view.reportFullScreen()
     }
 
     final class WindowAnchor: NSView {
         private var observers: [NSObjectProtocol] = []
         private var lastWindowWidth: CGFloat?
-        private let librarySplitSizing = LibrarySplitSizing()
-        var compactHeader = false
+        private var lastFullScreen: Bool?
         var onWindowWidthChange: ((CGFloat) -> Void)?
-        var onFolderWidthChange: ((CGFloat) -> Void)? {
-            didSet { librarySplitSizing.onFolderWidthChange = onFolderWidthChange }
-        }
-
-        func updateFolderFit(preferredWidth: CGFloat?, shouldFit: Bool) {
-            librarySplitSizing.preferredWidthForShow = preferredWidth
-            librarySplitSizing.fitFolderOnShow = shouldFit
-        }
+        var onFullScreenChange: ((Bool) -> Void)?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers.removeAll()
             lastWindowWidth = nil
-            librarySplitSizing.detach()
+            lastFullScreen = nil
             guard let window else { return }
             let center = NotificationCenter.default
-            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification] {
+            for name in [
+                NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification,
+                NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification
+            ] {
                 observers.append(center.addObserver(forName: name, object: window, queue: .main) {
                     [weak self] _ in
-                    self?.librarySplitSizing.windowDidResize()
                     self?.configureToolbar()
                     self?.reportWindowWidth()
+                    self?.reportFullScreen()
                 })
             }
-            observers.append(center.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) {
-                [weak self] _ in self?.librarySplitSizing.windowDidEndLiveResize()
-            })
             observers.append(center.addObserver(forName: NSToolbar.willAddItemNotification,
                                                 object: nil, queue: .main) { [weak self] notification in
                 guard let self, (notification.object as? NSToolbar) === self.window?.toolbar else { return }
@@ -851,10 +622,8 @@ struct NoteToolbarSizing: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 self?.configureToolbar()
                 self?.reportWindowWidth()
+                self?.reportFullScreen()
                 self?.window?.contentView?.superview?.needsLayout = true
-                if let self, self.onWindowWidthChange != nil, let window = self.window {
-                    self.librarySplitSizing.attach(to: window)
-                }
             }
         }
 
@@ -868,13 +637,22 @@ struct NoteToolbarSizing: NSViewRepresentable {
             }
         }
 
+        func reportFullScreen() {
+            guard let window, onFullScreenChange != nil else { return }
+            let fullScreen = window.styleMask.contains(.fullScreen)
+            guard lastFullScreen != fullScreen else { return }
+            lastFullScreen = fullScreen
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, self.window === window,
+                      window?.styleMask.contains(.fullScreen) == fullScreen else { return }
+                self.onFullScreenChange?(fullScreen)
+            }
+        }
+
         func configureToolbar() {
             guard let window, let toolbar = window.toolbar else { return }
-            // An empty navigation title still reserves the native title's minimum width.
-            let titleVisibility: NSWindow.TitleVisibility = compactHeader ? .hidden : .visible
-            if window.titleVisibility != titleVisibility {
-                window.titleVisibility = titleVisibility
-            }
+            if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+            if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
             if let item = toolbar.items.first(where: {
                 $0.itemIdentifier == NoteToolbarSizing.itemIdentifier
             }) {

@@ -64,22 +64,15 @@ final class OpenNoteWindowsTests: XCTestCase {
         XCTAssertTrue(sidebar.isOpen)
     }
 
-    func testRestoringFoldersUsesTheChosenWidthAndReservesSpaceForTheEditor() {
-        let wide = FolderSplitLayout.restoredWidths(in: 812, preferredFolderWidth: 300, preferredFilesWidth: 371)
-        XCTAssertEqual(wide.folders, 300)
-        XCTAssertEqual(wide.files, 203)
-
-        let narrow = FolderSplitLayout.restoredWidths(in: 812, preferredFolderWidth: 245, preferredFilesWidth: 371)
-        XCTAssertEqual(narrow.folders, 245)
-        XCTAssertEqual(narrow.files, 258)
-
-        let constrained = FolderSplitLayout.restoredWidths(in: 773, preferredFolderWidth: 300, preferredFilesWidth: 371)
-        XCTAssertEqual(constrained.folders, 264)
-        XCTAssertEqual(constrained.files, 200)
-
-        let roomy = FolderSplitLayout.restoredWidths(in: 1050, preferredFolderWidth: 300, preferredFilesWidth: 371)
-        XCTAssertEqual(roomy.folders, 300)
-        XCTAssertEqual(roomy.files, 371)
+    func testFolderAndFilesPreferencesSurviveCompressionAndReopening() {
+        func columns(_ width: CGFloat, _ reveal: CGFloat) -> FolderSplitLayout.Columns {
+            FolderSplitLayout.columns(in: width, folderPreference: 300, filesPreference: 371, reveal: reveal)
+        }
+        XCTAssertEqual(columns(1050, 1), .init(folders: 308, files: 371, editor: 370))
+        XCTAssertEqual(columns(812, 1), .init(folders: 303, files: 208, editor: 300))
+        XCTAssertEqual(columns(650, 0), .init(folders: 0, files: 349, editor: 300))
+        XCTAssertEqual(columns(812, 1), .init(folders: 303, files: 208, editor: 300))
+        XCTAssertEqual(columns(1050, 1), .init(folders: 308, files: 371, editor: 370))
     }
 
     func testFoldersDividerGivesItsWidthChangeToFilesUntilTheyReachTheirMinimum() {
@@ -89,6 +82,56 @@ final class OpenNoteWindowsTests: XCTestCase {
         XCTAssertEqual(FolderSplitLayout.filesWidth(in: 551, holdingEditorWidth: 370), 200)
         XCTAssertEqual(FolderSplitLayout.filesWidth(in: 515, preferredWidth: 371), 214)
         XCTAssertEqual(FolderSplitLayout.filesWidth(in: 501, preferredWidth: 371), 200)
+    }
+
+    func testAdoptingLegacySidebarWidthIgnoresCollapsedAndInvalidFrames() {
+        XCTAssertEqual(FolderSplitLayout.savedFolderPreference(
+            from: ["0.000000, 0.000000, 308.000000, 650.000000, NO, NO"]
+        ), 300)
+        XCTAssertNil(FolderSplitLayout.savedFolderPreference(from: ["0, 0, 148, 650, YES, NO"]))
+        XCTAssertNil(FolderSplitLayout.savedFolderPreference(from: ["0, 0, 410, 650, NO, NO"]))
+        XCTAssertNil(FolderSplitLayout.savedFolderPreference(from: ["invalid"]))
+        XCTAssertNil(FolderSplitLayout.savedFolderPreference(from: nil))
+    }
+
+    func testFolderHeaderEndsAtTheActualColumnBoundaryInWindowAndFullScreen() throws {
+        let cases: [(CGFloat, CGFloat)] = [(1050, 245), (812, 300), (1512, 320)]
+        for (width, folder) in cases {
+            let columns = FolderSplitLayout.columns(
+                in: width, folderPreference: folder, filesPreference: 300, reveal: 1
+            )
+            for origin in [CGFloat(6), 92] {
+                let space = try XCTUnwrap(columns.folderHeaderLeadingSpace(toolbarOrigin: origin, controlsWidth: 88))
+                XCTAssertEqual(origin + space + 88, columns.folders)
+            }
+        }
+        let hidden = FolderSplitLayout.columns(
+            in: 1050, folderPreference: 300, filesPreference: 300, reveal: 0
+        )
+        XCTAssertNil(hidden.folderHeaderLeadingSpace(toolbarOrigin: 92, controlsWidth: 88))
+    }
+
+    func testRightEdgeReversalAndFolderAnimationHaveOneWidthBudget() {
+        for reveal in [CGFloat(0), 0.25, 0.5, 0.75, 1] {
+            let widths = Array(stride(from: 501, through: 1100, by: 1))
+            func columns(_ width: Int) -> FolderSplitLayout.Columns {
+                FolderSplitLayout.columns(
+                    in: CGFloat(width), folderPreference: 300, filesPreference: 371, reveal: reveal
+                )
+            }
+            let growing = widths.map(columns)
+            XCTAssertEqual(growing, Array(widths.reversed().map(columns).reversed()))
+            for (width, columns) in zip(widths, growing) {
+                XCTAssertEqual(columns.folders + columns.files + columns.editor + 1, CGFloat(width), accuracy: 0.001)
+                XCTAssertGreaterThanOrEqual(columns.files, 200)
+                XCTAssertGreaterThanOrEqual(columns.editor, 300)
+            }
+            for (previous, current) in zip(growing, growing.dropFirst()) {
+                XCTAssertGreaterThanOrEqual(current.folders, previous.folders)
+                XCTAssertGreaterThanOrEqual(current.files, previous.files)
+                XCTAssertGreaterThanOrEqual(current.editor, previous.editor)
+            }
+        }
     }
 
     func testEditorPresentationOnlyExposesTheReadyNote() {

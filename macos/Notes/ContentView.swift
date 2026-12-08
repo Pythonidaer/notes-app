@@ -10,12 +10,11 @@ struct ContentView: View {
     @StateObject private var noteWindows = NoteWindowPresenter()
     @State private var sidebarVisibility = FolderSidebarVisibility.shown
     @State private var sidebarFrameTarget: CGFloat?
-    @State private var preferredFolderWidth: CGFloat?
+    @SceneStorage("library.folders.width") private var preferredFolderWidth = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var newFolderShown = false
     @State private var showsBatchResults = false
     @State private var windowWidth: CGFloat = 0
-    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         Group {
@@ -28,62 +27,20 @@ struct ContentView: View {
             } else if store.snapshot == nil {
                 ProgressView("Loading")
             } else {
-                NavigationSplitView(columnVisibility: .constant(sidebarOpen ? .all : .detailOnly)) {
-                    FolderSidebar(store: store, newFolderShown: $newFolderShown, preferredWidth: preferredFolderWidth)
-                        .toolbar(removing: .sidebarToggle)
-                        .toolbar {
-                            if sidebarOpen {
-                                // The sidebar's toolbar segment ends at its tracking separator.
-                                ToolbarItem(id: "folder-header-space", placement: .primaryAction) {
-                                    Spacer(minLength: 0)
-                                }
-                                ToolbarItem(id: "new-folder", placement: .primaryAction) {
-                                    newFolderButton
-                                }
-                                ToolbarItem(id: "folder-header-toggle", placement: .primaryAction) {
-                                    sidebarToggle
-                                }
-                            }
-                        }
-                } detail: {
-                    NoteWorkspace(
-                        store: store,
-                        windowWidth: windowWidth,
-                        compactHeader: compactHeader,
-                        preferredFolderWidth: preferredFolderWidth,
-                        fitFolderOnShow: sidebarOpen && sidebarFrameTarget == nil,
-                        onFolderWidthChange: { preferredFolderWidth = $0 },
-                        onOpenInNewWindow: { noteID in noteWindows.openNoteInNewWindow(noteID) },
-                        onWindowWidthChange: { width in
-                            windowWidth = width
-                            updateSidebarAvailability()
-                        }
-                    )
-                }
-                .navigationSplitViewStyle(.balanced)
-                .toolbar {
-                    if !sidebarOpen {
-                        ToolbarItem(id: "folder-sidebar-toggle", placement: .navigation) {
-                            sidebarToggle
-                        }
+                NoteWorkspace(
+                    store: store,
+                    windowWidth: windowWidth,
+                    compactHeader: compactHeader,
+                    sidebarOpen: sidebarOpen,
+                    preferredFolderWidth: folderColumnWidth,
+                    newFolderShown: $newFolderShown, onToggleSidebar: toggleFolderSidebar,
+                    onFolderWidthChange: { preferredFolderWidth = Double($0) },
+                    onOpenInNewWindow: { noteID in noteWindows.openNoteInNewWindow(noteID) },
+                    onWindowWidthChange: { width in
+                        windowWidth = width
+                        updateSidebarAvailability()
                     }
-                    if compactHeader {
-                        ToolbarItem(id: "compact-note-list-title", placement: .navigation) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(NoteListHeader.title(for: store))
-                                    .font(.system(size: 13, weight: .bold))
-                                Text(NoteListHeader.subtitle(for: store, count: store.notesMatchingSearch().count))
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .lineLimit(1)
-                            .frame(width: 51, alignment: .leading)
-                            .opacity(appearsActive ? 1 : 0.48)
-                            .accessibilityElement(children: .combine)
-                        }
-                        .compactTitleBackground()
-                    }
-                }
+                )
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .showAudioTranscriptionResults)) { _ in
@@ -130,30 +87,12 @@ struct ContentView: View {
         windowWidth > 0 && windowWidth < 580
     }
 
-    private var newFolderButton: some View {
-        Button {
-            newFolderShown = true
-        } label: {
-            Image(systemName: "folder.badge.plus")
-        }
-        .help("New Folder")
-        .accessibilityLabel("New Folder")
-    }
-
-    private var sidebarToggle: some View {
-        Button(action: toggleFolderSidebar) {
-            Image(systemName: "sidebar.left")
-        }
-        .help(sidebarToggleTitle)
-        .accessibilityLabel(sidebarToggleTitle)
-    }
-
-    private var sidebarToggleTitle: String {
-        sidebarOpen ? "Hide Sidebar" : "Show Sidebar"
-    }
+    private static let initialFolderWidth = FolderSplitLayout.savedFolderPreference(
+        from: UserDefaults.standard.stringArray(forKey: "NSSplitView Subview Frames main, SidebarNavigationSplitView")
+    ) ?? 220
 
     private var folderColumnWidth: CGFloat {
-        preferredFolderWidth ?? FolderSidebar.minimumWidth
+        preferredFolderWidth > 0 ? CGFloat(preferredFolderWidth) : Self.initialFolderWidth
     }
 
     private var minimumOpenWidth: CGFloat {
@@ -175,7 +114,7 @@ struct ContentView: View {
         }
 
         guard let window = NSApp.keyWindow, let screen = window.screen,
-              window.frame.width < FolderSplitLayout.minimumOpenWidth(folderWidth: folderColumnWidth) else {
+              window.frame.width < minimumOpenWidth else {
             withAnimation(animation) { sidebarVisibility.show(at: windowWidth) }
             return
         }

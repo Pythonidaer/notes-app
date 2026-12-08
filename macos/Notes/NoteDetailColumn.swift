@@ -5,43 +5,55 @@ struct NoteWorkspace: View {
     @ObservedObject var store: LibraryStore
     var windowWidth: CGFloat
     var compactHeader: Bool
-    var preferredFolderWidth: CGFloat?
-    var fitFolderOnShow: Bool
+    var sidebarOpen: Bool
+    var preferredFolderWidth: CGFloat
+    @Binding var newFolderShown: Bool
+    var onToggleSidebar: () -> Void
     var onFolderWidthChange: (CGFloat) -> Void
     var onOpenInNewWindow: (String) -> Void
     var onWindowWidthChange: (CGFloat) -> Void
+    @SceneStorage("library.files.width") private var preferredFilesWidth = 320.0
+    @State private var dragOrigin: FolderSplitLayout.Columns?
     @StateObject private var editor = EditorBridge()
     @State private var allocatedToolbarWidth: CGFloat?
+    @State private var headerOrigin: CGFloat = 92
+    @State private var fullScreen = false
     @State private var searchPresentation = NoteSearchPresentation()
     @State private var focusSearchOnExpansion = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HSplitView {
-            NoteListColumn(store: store, onOpenInNewWindow: onOpenInNewWindow)
-                .frame(minWidth: FolderSplitLayout.fileListMinimumWidth, idealWidth: 320, maxWidth: .infinity)
-            noteContent
+        GeometryReader { geometry in
+            LibraryWorkspaceColumns(
+                width: geometry.size.width, reveal: sidebarOpen ? 1 : 0, fullScreen: fullScreen,
+                folderPreference: preferredFolderWidth, filesPreference: CGFloat(preferredFilesWidth),
+                folder: FolderSidebar(store: store, newFolderShown: $newFolderShown),
+                files: NoteListColumn(store: store, onOpenInNewWindow: onOpenInNewWindow),
+                editor: noteContent,
+                onDrag: { column, translation in
+                    resizeColumn(column, by: translation, availableWidth: geometry.size.width)
+                },
+                onEndDrag: { dragOrigin = nil }
+            )
         }
-        // A native split flush to the safe-area edge can extend into the unified toolbar.
-        .padding(.top, 1)
         .background {
             NoteToolbarSizing(
-                compactHeader: compactHeader,
-                onWindowWidthChange: onWindowWidthChange,
-                onFolderWidthChange: onFolderWidthChange,
-                preferredFolderWidth: preferredFolderWidth,
-                fitFolderOnShow: fitFolderOnShow
+                onWindowWidthChange: onWindowWidthChange, onFullScreenChange: { fullScreen = $0 }
             )
                 .frame(width: 0, height: 0)
         }
-        .background {
-            if !compactHeader {
-                Color.clear
-                    .navigationTitle(NoteListHeader.title(for: store))
-                    .navigationSubtitle(NoteListHeader.subtitle(for: store, count: store.notesMatchingSearch().count))
-            }
-        }
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar {
+            if #available(macOS 26.0, *) {
+                ToolbarItem(id: "workspace-headers", placement: .navigation) {
+                    workspaceHeader
+                }
+                .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(id: "workspace-headers", placement: .navigation) {
+                    workspaceHeader
+                }
+            }
             if !compactHeader {
                 ToolbarItem(id: "note-list-more", placement: .primaryAction) {
                     Menu {
@@ -70,6 +82,43 @@ struct NoteWorkspace: View {
         }
         .onChange(of: showsSearchField) { _, shown in
             if !shown { focusSearchOnExpansion = false }
+        }
+    }
+
+    private var workspaceHeader: some View {
+        LibraryWorkspaceHeader(
+            windowWidth: windowWidth, origin: headerOrigin, reveal: sidebarOpen ? 1 : 0, fullScreen: fullScreen,
+            folderPreference: preferredFolderWidth, filesPreference: CGFloat(preferredFilesWidth),
+            compact: compactHeader, title: NoteListHeader.title(for: store),
+            count: NoteListHeader.subtitle(for: store, count: store.notesMatchingSearch().count),
+            sidebarOpen: sidebarOpen,
+            onNewFolder: { newFolderShown = true }, onToggle: onToggleSidebar
+        )
+        .background {
+            ToolbarHeaderOrigin { headerOrigin = $0 }
+                .frame(width: 0, height: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func resizeColumn(_ column: WorkspaceDivider.Column, by translation: CGFloat, availableWidth: CGFloat) {
+        guard abs(translation) > 0.5 || dragOrigin != nil else { return }
+        let origin = dragOrigin ?? FolderSplitLayout.columns(
+            in: availableWidth, folderPreference: preferredFolderWidth,
+            filesPreference: CGFloat(preferredFilesWidth), reveal: sidebarOpen ? 1 : 0
+        )
+        dragOrigin = origin
+        if column == .folders {
+            let initialWidth = origin.folders - FolderSplitLayout.folderLeadingSpace
+            let preference = FolderSplitLayout.folderPreference(after: translation, from: initialWidth)
+            let current = FolderSplitLayout.folderWidth(for: availableWidth, preferredWidth: preference)
+            onFolderWidthChange(preference)
+            let workspace = availableWidth - current - FolderSplitLayout.folderLeadingSpace
+            preferredFilesWidth = Double(FolderSplitLayout.filesWidth(in: workspace, holdingEditorWidth: origin.editor))
+        } else {
+            preferredFilesWidth = Double(FolderSplitLayout.filesWidth(
+                in: availableWidth - origin.folders, preferredWidth: origin.files + translation
+            ))
         }
     }
 
@@ -280,6 +329,235 @@ struct ToolbarDragSpace: View {
 
         override func mouseDown(with event: NSEvent) {
             window?.performDrag(with: event)
+        }
+    }
+}
+
+/// Aligns the toolbar content with the same edges used by the workspace below it.
+private struct LibraryWorkspaceHeader: View, Animatable {
+    var windowWidth: CGFloat
+    var origin: CGFloat
+    var reveal: CGFloat
+    var fullScreen: Bool
+    var folderPreference: CGFloat
+    var filesPreference: CGFloat
+    var compact: Bool
+    var title: String
+    var count: String
+    var sidebarOpen: Bool
+    var onNewFolder: () -> Void
+    var onToggle: () -> Void
+    @Environment(\.appearsActive) private var appearsActive
+    private let buttonWidth: CGFloat = 44
+
+    var animatableData: CGFloat {
+        get { reveal }
+        set { reveal = newValue }
+    }
+
+    var body: some View {
+        let widths = FolderSplitLayout.columns(
+            in: windowWidth, folderPreference: folderPreference, filesPreference: filesPreference, reveal: reveal
+        )
+        let showsNewFolder = sidebarOpen
+            && widths.folderHeaderLeadingSpace(toolbarOrigin: origin, controlsWidth: 2 * buttonWidth) != nil
+        let controlsWidth = showsNewFolder ? 2 * buttonWidth : buttonWidth
+        let leadingSpace = widths.folderHeaderLeadingSpace(toolbarOrigin: origin, controlsWidth: controlsWidth) ?? 0
+        let titlePadding: CGFloat = compact || widths.folders == 0 ? 4 : 16
+        let controlsEdge = origin + leadingSpace + controlsWidth
+        let titleSpace = max(0, widths.folders + widths.files - controlsEdge - titlePadding - 8)
+        HStack(spacing: 0) {
+            Color.clear.frame(width: leadingSpace, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            if showsNewFolder {
+                headerButton("New Folder", symbol: "folder.badge.plus", action: onNewFolder)
+            }
+            headerButton(sidebarOpen ? "Hide Sidebar" : "Show Sidebar", symbol: "sidebar.left", action: onToggle)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .bold))
+                Text(count).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .frame(width: min(compact ? 51 : 112, titleSpace), alignment: .leading)
+            .padding(.leading, titlePadding)
+            .opacity(appearsActive ? 1 : 0.48)
+            .accessibilityElement(children: .combine)
+        }
+        .frame(height: 36)
+        .background(alignment: .leading) {
+            if fullScreen && widths.folders > 9 {
+                // In a full-screen space AppKit clips the workspace backing at the toolbar edge.
+                FolderSidebarSurface(fullScreen: true, titlebarCap: true)
+                    .frame(width: widths.folders - 9, height: 45)
+                    .frame(height: 44, alignment: .top)
+                    .clipped()
+                    .offset(x: 8 - origin, y: 4)
+            }
+        }
+    }
+
+    private func headerButton(_ label: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17))
+                .frame(width: buttonWidth, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Reads the native toolbar's leading margin, which changes in full screen.
+private struct ToolbarHeaderOrigin: NSViewRepresentable {
+    var onChange: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ anchor: Anchor, context: Context) {
+        anchor.onChange = onChange
+        anchor.report()
+    }
+
+    final class Anchor: NSView {
+        var onChange: ((CGFloat) -> Void)?
+        private var lastOrigin: CGFloat?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            report()
+        }
+
+        override func layout() {
+            super.layout()
+            report()
+        }
+
+        func report() {
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil else { return }
+                let origin = self.convert(.zero, to: nil).x.rounded()
+                guard self.lastOrigin != origin else { return }
+                self.lastOrigin = origin
+                self.onChange?(origin)
+            }
+        }
+    }
+}
+
+/// A single layout owns the columns. The reveal fraction is the only animated sizing input.
+private struct LibraryWorkspaceColumns<Folder: View, Files: View, Editor: View>: View, Animatable {
+    var width: CGFloat
+    var reveal: CGFloat
+    var fullScreen: Bool
+    var folderPreference: CGFloat
+    var filesPreference: CGFloat
+    var folder: Folder
+    var files: Files
+    var editor: Editor
+    var onDrag: (WorkspaceDivider.Column, CGFloat) -> Void
+    var onEndDrag: () -> Void
+
+    var animatableData: CGFloat {
+        get { reveal }
+        set { reveal = newValue }
+    }
+
+    var body: some View {
+        let widths = FolderSplitLayout.columns(
+            in: width, folderPreference: folderPreference, filesPreference: filesPreference, reveal: reveal
+        )
+        let paneWidth = max(0, widths.folders - 1)
+        let revealedWidth = FolderSplitLayout.folderWidth(for: width, preferredWidth: folderPreference)
+            + FolderSplitLayout.folderLeadingSpace - 1
+        HStack(spacing: 0) {
+            folder.padding(.leading, FolderSplitLayout.folderLeadingSpace)
+                .frame(width: min(width, revealedWidth))
+                .frame(width: paneWidth, alignment: .trailing)
+                .padding(.bottom, 8)
+                .clipped()
+                .background {
+                    FolderSidebarSurface(fullScreen: fullScreen)
+                        .padding(.leading, 8)
+                        .padding(.top, 8)
+                        .padding(.bottom, 8)
+                        .ignoresSafeArea(.container, edges: .top)
+                }
+                .accessibilityHidden(reveal < 1 || widths.folders == 0)
+                .allowsHitTesting(reveal >= 1 && widths.folders > 0)
+            Color.clear
+                .frame(width: min(1, widths.folders))
+                .accessibilityHidden(true)
+            files.frame(width: widths.files).clipped()
+            Rectangle().fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+                .accessibilityHidden(true)
+            editor.frame(width: widths.editor).clipped()
+        }
+        .frame(maxHeight: .infinity)
+        .overlay(alignment: .topLeading) {
+            GeometryReader { geometry in
+                if reveal >= 1 && widths.folders > 0 {
+                    divider(.folders, name: "Folders divider", edge: widths.folders, height: geometry.size.height)
+                }
+                divider(.files, name: "Files divider", edge: widths.folders + widths.files, height: geometry.size.height)
+            }
+        }
+    }
+
+    private func divider(_ column: WorkspaceDivider.Column, name: String, edge: CGFloat, height: CGFloat) -> some View {
+        WorkspaceDivider(onDrag: { onDrag(column, $0) }, onEnd: onEndDrag)
+            .frame(width: 9, height: height)
+            .offset(x: edge - 4.5)
+            .accessibilityLabel(name)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: onDrag(column, 10)
+                case .decrement: onDrag(column, -10)
+                @unknown default: return
+                }
+                onEndDrag()
+            }
+    }
+}
+
+/// Keeps the visible rule thin while giving the pointer a native resize cursor and a wider target.
+private struct WorkspaceDivider: NSViewRepresentable {
+    enum Column { case folders, files }
+
+    var onDrag: (CGFloat) -> Void
+    var onEnd: () -> Void
+
+    func makeNSView(context: Context) -> Handle { Handle() }
+
+    func updateNSView(_ handle: Handle, context: Context) {
+        handle.onDrag = onDrag
+        handle.onEnd = onEnd
+    }
+
+    final class Handle: NSView {
+        var onDrag: ((CGFloat) -> Void)?
+        var onEnd: (() -> Void)?
+        private var start: CGFloat?
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: .resizeLeftRight)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            start = event.locationInWindow.x
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start else { return }
+            onDrag?(event.locationInWindow.x - start)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            start = nil
+            onEnd?()
         }
     }
 }

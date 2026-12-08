@@ -7,14 +7,11 @@ struct FolderSidebar: View {
 
     @ObservedObject var store: LibraryStore
     @Binding var newFolderShown: Bool
-    var preferredWidth: CGFloat? = nil
     @State private var newFolderName = "New Folder"
 
     var body: some View {
         FolderSourceList(store: store)
-            .navigationTitle("Notes")
-            .frame(minWidth: Self.minimumWidth)
-            .navigationSplitViewColumnWidth(min: Self.minimumWidth, ideal: preferredWidth ?? 220, max: Self.maximumWidth)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .sheet(isPresented: $newFolderShown) {
                 NewFolderDialog(
                     name: $newFolderName,
@@ -28,6 +25,52 @@ struct FolderSidebar: View {
             .onChange(of: newFolderShown) { _, shown in
                 if !shown { newFolderName = "New Folder" }
             }
+    }
+}
+
+/// The inset folders panel uses the system sidebar material and a hairline edge.
+struct FolderSidebarSurface: View {
+    var fullScreen = false
+    var titlebarCap = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 18, bottomLeadingRadius: titlebarCap ? 0 : 18,
+            bottomTrailingRadius: titlebarCap ? 0 : 18, topTrailingRadius: 18
+        )
+        SidebarVisualEffect()
+            .overlay {
+                if colorScheme == .dark {
+                    if fullScreen {
+                        Color(red: 0.063, green: 0.075, blue: 0.073).opacity(0.86)
+                    } else {
+                        Color(red: 0.012, green: 0.033, blue: 0.044).opacity(0.74)
+                    }
+                }
+            }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(borderColor, lineWidth: 0.5) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var borderColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.54, green: 0.64, blue: 0.68).opacity(0.28)
+            : .primary.opacity(0.12)
+    }
+
+    private struct SidebarVisualEffect: NSViewRepresentable {
+        func makeNSView(context: Context) -> NSVisualEffectView {
+            let view = NSVisualEffectView()
+            view.material = .sidebar
+            view.blendingMode = .behindWindow
+            view.state = .followsWindowActiveState
+            return view
+        }
+
+        func updateNSView(_ view: NSVisualEffectView, context: Context) {}
     }
 }
 

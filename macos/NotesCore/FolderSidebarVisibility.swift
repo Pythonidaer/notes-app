@@ -16,14 +16,41 @@ enum FolderSplitLayout {
         return max(folderMinimumWidth, min(preferredWidth, available - edgeAllowance))
     }
 
-    /// Fits a saved folder width in a settled window without carrying over live-resize edge allowance.
-    static func restoredWidths(
-        in windowWidth: CGFloat, preferredFolderWidth: CGFloat, preferredFilesWidth: CGFloat
-    ) -> (folders: CGFloat, files: CGFloat) {
-        let available = windowWidth - folderLeadingSpace - minimumWorkspaceWidth
-        let folders = max(folderMinimumWidth, min(preferredFolderWidth, available))
-        let workspace = windowWidth - folders - folderLeadingSpace
-        return (folders, filesWidth(in: workspace, preferredWidth: preferredFilesWidth))
+    struct Columns: Equatable {
+        var folders: CGFloat
+        var files: CGFloat
+        var editor: CGFloat
+
+        /// Places the folder controls at the pane's trailing edge if they fit beside the window controls.
+        func folderHeaderLeadingSpace(toolbarOrigin: CGFloat, controlsWidth: CGFloat) -> CGFloat? {
+            let remaining = folders - toolbarOrigin - controlsWidth
+            return remaining >= 0 ? remaining : nil
+        }
+    }
+
+    /// Allocates all three columns from the same width, including during a reversed opening.
+    static func columns(
+        in width: CGFloat, folderPreference: CGFloat, filesPreference: CGFloat, reveal: CGFloat
+    ) -> Columns {
+        let folderTarget = folderWidth(for: width, preferredWidth: folderPreference) + folderLeadingSpace
+        let folderBudget = max(0, width - minimumWorkspaceWidth)
+        let folders = min(folderTarget * min(1, max(0, reveal)), folderBudget)
+        let workspace = max(0, width - folders)
+        let files = min(workspace, filesWidth(in: workspace, preferredWidth: filesPreference))
+        return Columns(folders: folders, files: files, editor: max(0, workspace - files - 1))
+    }
+
+    /// Imports a valid folder width from the former AppKit split's autosave record.
+    static func savedFolderPreference(from splitFrames: [String]?) -> CGFloat? {
+        guard let field = splitFrames?.first?.split(separator: ",").dropFirst(2).first,
+              let width = Double(field.trimmingCharacters(in: .whitespaces))
+        else { return nil }
+        let preference = CGFloat(width) - folderLeadingSpace
+        return (folderMinimumWidth...folderMaximumWidth).contains(preference) ? preference : nil
+    }
+
+    static func folderPreference(after translation: CGFloat, from width: CGFloat) -> CGFloat {
+        min(folderMaximumWidth, max(folderMinimumWidth, width + translation))
     }
 
     static func filesWidth(in workspaceWidth: CGFloat, preferredWidth: CGFloat) -> CGFloat {
