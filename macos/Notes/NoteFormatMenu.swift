@@ -209,14 +209,10 @@ struct FormatStyleMenu: View {
         titleFont: Font
     ) -> some View {
         Button {
-            #if NOTES_DEV
             Task {
                 await editor.format(command)
                 dismiss()
             }
-            #else
-            apply(command)
-            #endif
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")

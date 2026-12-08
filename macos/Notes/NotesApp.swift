@@ -4,12 +4,9 @@ import SwiftUI
 
 @main
 struct NotesApp: App {
-    #if NOTES_DEV
-    @NSApplicationDelegateAdaptor(NotesDevApplicationDelegate.self) private var developmentDelegate
-    private var store: LibraryStore { developmentDelegate.store }
-    #else
-    @StateObject private var store = LibraryStore()
-    #endif
+    @NSApplicationDelegateAdaptor(NotesApplicationDelegate.self) private var applicationDelegate
+    private var store: LibraryStore { applicationDelegate.store }
+
     #if NOTES_DEV
     private static let developmentStartup = Result {
         let library = try DevelopmentLibrary.runtime()
@@ -162,8 +159,10 @@ private final class NotesDevInstanceLock {
     deinit { close(descriptor) }
 }
 
+#endif
+
 @MainActor
-private final class NotesDevApplicationDelegate: NSObject, NSApplicationDelegate {
+private final class NotesApplicationDelegate: NSObject, NSApplicationDelegate {
     let store = LibraryStore()
     private var isSaving = false
 
@@ -172,20 +171,19 @@ private final class NotesDevApplicationDelegate: NSObject, NSApplicationDelegate
         isSaving = true
         Task {
             do {
-                try await store.saveBeforeDevelopmentQuit()
+                try await store.saveBeforeQuitting()
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {
                 isSaving = false
                 sender.reply(toApplicationShouldTerminate: false)
                 let alert = NSAlert(error: error)
-                alert.messageText = "Notes Dev could not save before quitting"
+                alert.messageText = "Could not save notes before quitting"
                 alert.runModal()
             }
         }
         return .terminateLater
     }
 }
-#endif
 
 private struct BatchTranscriptionMenu: View {
     @ObservedObject var store: LibraryStore

@@ -254,18 +254,6 @@ struct NoteCanvas: View {
                         })
                         AudioImportReaderDropView(target: audioDropTarget(for: note.id), content: reader)
                     } else {
-                        #if !NOTES_DEV
-                        if editorPresentation == .loading {
-                            NoteReadWebView(
-                                html: note.bodyHTML,
-                                title: note.title,
-                                dateHeading: NoteCalendar.heading(note.createdAtSource),
-                                colorScheme: colorSchemeName
-                            )
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                        }
-                        #endif
                         let showsEditor = editorPresentation.showsEditor(for: note.id)
                         NoteEditorWebView(
                             bridge: editor,

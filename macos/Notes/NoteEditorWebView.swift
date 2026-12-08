@@ -56,13 +56,7 @@ final class EditorBridge: ObservableObject {
 
     func format(_ command: String) async {
         guard let webView, let literal = jsonLiteral(command) else { return }
-        #if NOTES_DEV
-        _ = try? await webView.evaluateJavaScript(
-            "window.notesEditor.format(\(literal), { preserveNoteTitle: true, keepMonostyledBlock: true })"
-        )
-        #else
         _ = try? await webView.evaluateJavaScript("window.notesEditor.format(\(literal))")
-        #endif
     }
 
     /// Puts the insertion point at the start of the note so typing begins in the title.

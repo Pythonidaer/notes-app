@@ -311,47 +311,6 @@ function styleBlockAsTitle() {
   }).run();
 }
 
-function applyTitle() {
-  const block = selectedBlock(editor.state);
-  if (!block) return false;
-  if (block.node.attrs.isNoteTitle) return true;
-  return editor
-    .chain()
-    .focus()
-    .command(({ state, tr }) => {
-      const current = selectedBlock(state);
-      if (!current || current.node.attrs.isNoteTitle) return true;
-      const schema = state.schema;
-      const noteTitle = schema.nodes.noteTitle;
-      const paragraph = schema.nodes.paragraph;
-      const previousTitle = designatedTitle(state.doc);
-      if (current.depth !== 1) {
-        const nodes = [noteTitle.create({ isNoteTitle: true }, current.node.content)];
-        state.doc.forEach((node, offset) => {
-          nodes.push(offset === previousTitle?.offset ? paragraph.create(null, node.content) : node);
-        });
-        replaceDocument(tr, state, nodes);
-        return true;
-      }
-      const nodes = [];
-      let chosen = null;
-      state.doc.forEach((node, offset) => {
-        if (offset === current.pos) {
-          chosen = noteTitle.create({ isNoteTitle: true }, node.content);
-          return;
-        }
-        if (offset === previousTitle?.offset) nodes.push(paragraph.create(null, node.content));
-        else nodes.push(node);
-      });
-      if (!chosen) return false;
-      replaceDocument(tr, state, [chosen, ...nodes]);
-      const cursor = Math.max(1, chosen.nodeSize - 1);
-      tr.setSelection(TextSelection.create(tr.doc, cursor));
-      return true;
-    })
-    .run();
-}
-
 function applyStyledBlock(name) {
   if (!editor.isActive("noteTitle", { isNoteTitle: true })) {
     const chain = editor.chain().focus();
@@ -417,21 +376,17 @@ function applyBulletedList(chain) {
   return chain.toggleBulletList().run();
 }
 
-function runCommand(command, { preserveNoteTitle = false, keepMonostyledBlock = false } = {}) {
+function runCommand(command) {
   const chain = editor.chain().focus();
   if (command === "bold") chain.toggleBold().run();
   else if (command === "italic") chain.toggleItalic().run();
   else if (command === "underline") chain.toggleUnderline().run();
   else if (command === "strike") chain.toggleStrike().run();
-  else if (command === "title") {
-    if (preserveNoteTitle) styleBlockAsTitle();
-    else applyTitle();
-  }
-  else if (command === "heading" && preserveNoteTitle) applyHeading();
-  else if (command === "heading" || command === "subheading" || command === "body") applyStyledBlock(command);
+  else if (command === "title") styleBlockAsTitle();
+  else if (command === "heading") applyHeading();
+  else if (command === "subheading" || command === "body") applyStyledBlock(command);
   else if (command === "monostyled") chain.toggleCodeBlock().run();
-  else if (command === "bullet" && keepMonostyledBlock) applyBulletedList(chain);
-  else if (command === "bullet") chain.toggleBulletList().run();
+  else if (command === "bullet") applyBulletedList(chain);
   else if (command === "dash") chain.toggleDashList().run();
   else if (command === "ordered") chain.toggleOrderedList().run();
   else if (command === "quote") chain.toggleBlockquote().run();
@@ -760,8 +715,8 @@ window.notesEditor = {
   insertTranscript(storagePath, paragraphs) {
     return dispatchIfAny(insertTranscriptTransaction(editor.state, String(storagePath ?? ""), paragraphs));
   },
-  format(command, options) {
-    runCommand(String(command || ""), options);
+  format(command) {
+    runCommand(String(command || ""));
   },
   selectAll() {
     editor.chain().focus().selectAll().run();

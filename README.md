@@ -22,6 +22,8 @@ The toolbar appearance and interactions are accepted in Notes Dev and production
 
 Johnny accepted the folders sidebar in Notes Dev on December 7, 2026. The accepted scope includes the larger, leading-aligned root icons, smaller nested icons with the same label size, selection and count colors, highlight spacing, independent divider movement, and sidebar shrink, collapse, and reopening. At the matched 812-point window width, a chosen 300-point pane reopened at 295 points, and a chosen 245-point pane reopened at 245. Notes Dev leaves more room for the editor than Apple Notes after reopening at that width. The reported files-behind-folders overlap and window snap-back remain unreproduced. The sidebar checkpoint passed 189 macOS tests and 12 editor tests. Production acceptance remains separate. [Sidebar acceptance](docs/SESSION_HANDOFF.md#johnnys-folders-sidebar-acceptance)
 
+The pending production release includes the accepted sidebar and editor appearance, shared Title and Heading behavior, Aa dismissal after block formatting, and conversion of the empty line after Monostyled text into a separate bullet. The editor pane stays blank until WebKit acknowledges the current note and load generation. Normal quit captures and saves pending editor changes before exiting. The insertion caret uses fixed pink-purple colors for light and dark appearances. [Release inventory and verification](docs/SESSION_HANDOFF.md#shared-editor-release-correction)
+
 ## Isolated development
 
 Use the **Notes Dev** scheme for development and recorder testing. The app has its own bundle ID and separate Notes Dev window titles. It can run alongside Notes. The existing `npm run app` command still builds and opens Notes with the production configuration.

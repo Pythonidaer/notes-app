@@ -126,14 +126,14 @@ final class EditorRoundTripTests: XCTestCase {
         try await session.evaluate("""
             notesEditor.setNote('Original title', \(session.json(body)));
             notesEditor.selectText('First style');
-            notesEditor.format('title', { preserveNoteTitle: true });
+            notesEditor.format('title');
             """, in: webView)
         try await assertContent(title: "Original title", body: firstStyled)
 
         try await session.evaluate("""
             notesEditor.selectText('nd style');
-            notesEditor.format('title', { preserveNoteTitle: true });
-            notesEditor.format('title', { preserveNoteTitle: true });
+            notesEditor.format('title');
+            notesEditor.format('title');
             """, in: webView)
         try await assertContent(title: "Original title", body: bothStyled)
 
@@ -180,7 +180,7 @@ final class EditorRoundTripTests: XCTestCase {
         try await session.evaluate("""
             notesEditor.setNote('Original title', \(session.json(body)));
             notesEditor.selectText('candidate');
-            notesEditor.format('title', { preserveNoteTitle: true });
+            notesEditor.format('title');
             notesEditor.insertHTML('new ');
             """, in: webView)
         let afterTyping = try await session.string("notesEditor.getHTML()", in: webView)
@@ -206,7 +206,7 @@ final class EditorRoundTripTests: XCTestCase {
         XCTAssertEqual(selections, #"{"selections":["Original title","First new candidate","Later Title"],"handled":false}"#)
 
         try await session.evaluate("""
-            notesEditor.format('title', { preserveNoteTitle: true });
+            notesEditor.format('title');
             """, in: webView)
         let stillSelected = try await session.string("notesEditor.selectionText()", in: webView)
         XCTAssertEqual(stillSelected, "Later Title")
@@ -242,7 +242,7 @@ final class EditorRoundTripTests: XCTestCase {
             notesEditor.setNote(\(session.json(title)), \(session.json(body)));
             const original = document.querySelector('.ProseMirror').firstElementChild;
             original.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
-            notesEditor.format('heading', { preserveNoteTitle: true });
+            notesEditor.format('heading');
             """, in: webView)
         try await assertState("h2", title: title, body: styledBody, selection: title)
         try await session.evaluate("notesEditor.undo()", in: webView)
@@ -266,8 +266,8 @@ final class EditorRoundTripTests: XCTestCase {
 
         try await session.evaluate("""
             notesEditor.selectText('title');
-            notesEditor.format('title', { preserveNoteTitle: true });
-            notesEditor.format('heading', { preserveNoteTitle: true });
+            notesEditor.format('title');
+            notesEditor.format('heading');
             notesEditor.insertHTML('edited ');
             """, in: webView)
         try await assertState("h2", title: "Original edited title", body: styledBody, selection: "")
@@ -288,7 +288,7 @@ final class EditorRoundTripTests: XCTestCase {
             const editor = document.querySelector('.ProseMirror').editor;
             const doc = editor.state.doc;
             editor.commands.setTextSelection(doc.child(0).nodeSize + doc.child(1).nodeSize - 1);
-            notesEditor.format('bullet', { keepMonostyledBlock: true });
+            notesEditor.format('bullet');
             """, in: webView)
         let formatted = try await session.string("notesEditor.getHTML()", in: webView)
         XCTAssertEqual(formatted, styled)
@@ -316,7 +316,7 @@ final class EditorRoundTripTests: XCTestCase {
             const editor = document.querySelector('.ProseMirror').editor;
             const doc = editor.state.doc;
             editor.commands.setTextSelection(doc.child(0).nodeSize + doc.child(1).nodeSize + 1);
-            notesEditor.format('bullet', { keepMonostyledBlock: true });
+            notesEditor.format('bullet');
             notesEditor.insertHTML('Bullet marker');
             """, in: webView)
         let saved = try await session.string("notesEditor.getHTML()", in: webView)
@@ -383,7 +383,7 @@ final class EditorRoundTripTests: XCTestCase {
     }
 
     @MainActor
-    func testTitleBlockUpdatesTheListTitle() async throws {
+    func testBlockStylesPreserveTheListTitle() async throws {
         let index = session.page
         let webView = try await session.load(index)
         try await session.evaluate(
@@ -401,12 +401,12 @@ final class EditorRoundTripTests: XCTestCase {
         try await session.evaluate("window.notesEditor.selectText(\"Say no offense\")", in: webView)
         try await session.evaluate("window.notesEditor.format(\"title\")", in: webView)
         let updatedTitle = try await session.string("window.notesEditor.getTitle()", in: webView)
-        XCTAssertEqual(updatedTitle, "Say no offense")
+        XCTAssertEqual(updatedTitle, "Thursday Off Cabot")
         let renamed = try await session.string("window.notesEditor.getHTML()", in: webView)
         XCTAssertFalse(renamed.contains("<h1"), renamed)
-        XCTAssertFalse(renamed.contains("data-note-title"), renamed)
-        XCTAssertFalse(renamed.contains("Say no offense"), renamed)
-        XCTAssertTrue(renamed.contains("Thursday Off Cabot"), renamed)
+        XCTAssertTrue(renamed.contains("data-note-title"), renamed)
+        XCTAssertTrue(renamed.contains("Say no offense"), renamed)
+        XCTAssertFalse(renamed.contains("Thursday Off Cabot"), renamed)
         XCTAssertTrue(renamed.contains("Sing the song"), renamed)
 
         try await session.evaluate("window.notesEditor.selectText(\"Sing the song\")", in: webView)
@@ -414,7 +414,7 @@ final class EditorRoundTripTests: XCTestCase {
         let headed = try await session.string("window.notesEditor.getHTML()", in: webView)
         XCTAssertTrue(headed.contains("<h2"), headed)
         let keptTitle = try await session.string("window.notesEditor.getTitle()", in: webView)
-        XCTAssertEqual(keptTitle, "Say no offense")
+        XCTAssertEqual(keptTitle, "Thursday Off Cabot")
 
         try await session.evaluate("window.notesEditor.selectText(\"Sing the song\")", in: webView)
         try await session.evaluate("window.notesEditor.format(\"subheading\")", in: webView)
@@ -438,7 +438,7 @@ final class EditorRoundTripTests: XCTestCase {
             """,
             in: webView
         )
-        XCTAssertEqual(selected, "Say no offense")
+        XCTAssertEqual(selected, "Thursday Off Cabot")
     }
 
     @MainActor
