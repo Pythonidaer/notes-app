@@ -44,37 +44,22 @@ struct NoteWorkspace: View {
         }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar {
-            if #available(macOS 26.0, *) {
-                ToolbarItem(id: "workspace-headers", placement: .navigation) {
-                    workspaceHeader
-                }
-                .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(id: "workspace-headers", placement: .navigation) {
-                    workspaceHeader
-                }
-            }
-            if !compactHeader {
-                ToolbarItem(id: "note-list-more", placement: .primaryAction) {
-                    Menu {
-                        NoteListMenuActions(arrangement: $store.listArrangement)
-                    } label: {
-                        Image(systemName: "ellipsis")
+            if #available(macOS 26.0, *), fullScreen {
+                FullScreenWorkspaceToolbar(windowWidth: windowWidth) {
+                    HStack(spacing: 8) {
+                        workspaceHeader
+                            .accessibilityElement(children: .contain)
+                        if !compactHeader {
+                            listMoreMenu
+                                .frame(width: 36, height: 36)
+                                .glassEffect(.regular.interactive(), in: .circle)
+                        }
+                        styledNoteControls
                     }
-                    .menuIndicator(.hidden)
-                    .help("More")
-                    .accessibilityLabel("More")
+                    .accessibilityElement(children: .contain)
                 }
-            }
-            if #available(macOS 26.1, *) {
-                glassNoteControls.visibilityPriority(.high)
-            } else if #available(macOS 26.0, *) {
-                glassNoteControls
             } else {
-                ToolbarItem(id: NoteToolbarSizing.itemIdentifier.rawValue, placement: .primaryAction) {
-                    noteControls(createButton: createNoteButton.buttonStyle(.bordered),
-                                 compactSearchButton: compactSearchButton.buttonStyle(.bordered))
-                }
+                standardToolbar
             }
         }
         .onChange(of: roomySearch) { _, roomy in
@@ -83,6 +68,38 @@ struct NoteWorkspace: View {
         .onChange(of: showsSearchField) { _, shown in
             if !shown { focusSearchOnExpansion = false }
         }
+    }
+
+    @ToolbarContentBuilder private var standardToolbar: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(id: "workspace-headers", placement: .navigation) { workspaceHeader }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(id: "workspace-headers", placement: .navigation) { workspaceHeader }
+        }
+        if !compactHeader {
+            ToolbarItem(id: "note-list-more", placement: .primaryAction) { listMoreMenu }
+        }
+        if #available(macOS 26.1, *) {
+            glassNoteControls.visibilityPriority(.high)
+        } else if #available(macOS 26.0, *) {
+            glassNoteControls
+        } else {
+            ToolbarItem(id: NoteToolbarSizing.itemIdentifier.rawValue, placement: .primaryAction) {
+                styledNoteControls
+            }
+        }
+    }
+
+    private var listMoreMenu: some View {
+        Menu {
+            NoteListMenuActions(arrangement: $store.listArrangement)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuIndicator(.hidden)
+        .help("More")
+        .accessibilityLabel("More")
     }
 
     private var workspaceHeader: some View {
@@ -177,6 +194,13 @@ struct NoteWorkspace: View {
     @available(macOS 26.0, *)
     private var glassNoteControls: some CustomizableToolbarContent {
         ToolbarItem(id: NoteToolbarSizing.itemIdentifier.rawValue, placement: .primaryAction) {
+            styledNoteControls
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+
+    @ViewBuilder private var styledNoteControls: some View {
+        if #available(macOS 26.0, *) {
             noteControls(
                 createButton: createNoteButton
                     .buttonStyle(.glass)
@@ -187,8 +211,10 @@ struct NoteWorkspace: View {
                     .buttonBorderShape(.circle)
                     .controlSize(.small)
             )
+        } else {
+            noteControls(createButton: createNoteButton.buttonStyle(.bordered),
+                         compactSearchButton: compactSearchButton.buttonStyle(.bordered))
         }
-        .sharedBackgroundVisibility(.hidden)
     }
 
     private var formattingLayoutWidth: CGFloat {

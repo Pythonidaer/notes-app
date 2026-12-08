@@ -402,6 +402,61 @@ final class NoteSearchFieldToolbarTests: XCTestCase {
         }
     }
 
+    func testFullScreenRowDoesNotMoveWhenLeadingControlsAppear() throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("Uses the macOS 26 toolbar spacer") }
+        final class LeadingControls: ObservableObject {
+            @Published var width: CGFloat = 8
+        }
+        struct Host: View {
+            @ObservedObject var leading: LeadingControls
+            var body: some View {
+                GeometryReader { geometry in
+                    Color.clear.toolbar {
+                        ToolbarItem(id: "test-leading", placement: .navigation) {
+                            Color.clear.frame(width: leading.width, height: 24)
+                        }
+                        FullScreenWorkspaceToolbar(windowWidth: geometry.size.width) {
+                            HStack {
+                                Text("Folder")
+                                Spacer()
+                                Text("Search")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The extra navigation item supplies a changeable leading inset without
+        // changing Spaces or relying on a global pointer event in the test suite.
+        let leading = LeadingControls()
+        window.styleMask = [.titled]
+        window.titleVisibility = .hidden
+        let hosting = NSHostingController(rootView: Host(leading: leading))
+        hosting.sceneBridgingOptions = .toolbars
+        window.contentViewController = hosting
+        window.setContentSize(NSSize(width: 1050, height: 400))
+        func frame(_ id: String) -> CGRect? {
+            let item = window.toolbar?.visibleItems?.first { $0.itemIdentifier.rawValue == id }
+            guard let view = item?.view else { return nil }
+            return view.convert(view.bounds, to: nil)
+        }
+        let rowID = "fullscreen-workspace"
+        pump(until: {
+            guard let row = frame(rowID) else { return false }
+            return row.width > 900 && row.minX > 0 && row.maxX <= window.frame.width && frame("test-leading") != nil
+        })
+        let initial = try XCTUnwrap(frame(rowID))
+        XCTAssertGreaterThan(initial.width, 900)
+        let initialLeading = try XCTUnwrap(frame("test-leading"))
+        for width in [44.0, 8.0, 44.0, 8.0] {
+            leading.width = width
+            let expectedWidth = initialLeading.width + width - 8
+            pump(until: { abs((frame("test-leading")?.width ?? 0) - expectedWidth) <= 1 })
+            XCTAssertEqual(try XCTUnwrap(frame("test-leading")).width, expectedWidth, accuracy: 1)
+            XCTAssertEqual(try XCTUnwrap(frame(rowID)), initial)
+        }
+    }
+
     private func searchTextField() -> NSTextField? {
         guard let root = window.contentView?.superview else { return nil }
         return textField(in: root)

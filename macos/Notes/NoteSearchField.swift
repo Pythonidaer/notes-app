@@ -552,6 +552,23 @@ final class SearchClickMonitor: ObservableObject {
     }
 }
 
+/// Keeps the workspace controls at the same screen positions while AppKit reveals
+/// and retracts the traffic lights at the leading edge of a full-screen window.
+@available(macOS 26.0, *)
+struct FullScreenWorkspaceToolbar<Content: View>: ToolbarContent {
+    let windowWidth: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    var body: some ToolbarContent {
+        ToolbarSpacer(.flexible, placement: .primaryAction)
+        ToolbarItem(id: "fullscreen-workspace", placement: .primaryAction) {
+            // Budget 96 pt for the revealed controls plus the native item's margins.
+            content().frame(width: max(0, windowWidth - 96 - 16))
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
 /// Gives the native toolbar a stable range independently of the row's current contents.
 struct NoteToolbarSizing: NSViewRepresentable {
     static let itemIdentifier = NSToolbarItem.Identifier("note-controls")
