@@ -74,7 +74,7 @@ struct NotesApp: App {
     #if NOTES_DEV
     private static func runDevelopmentCommand() {
         guard let command = CommandLine.arguments.dropFirst().first,
-              ["--seed-dev-library", "--reset-dev-library", "--check-dev-library", "--update-dev-library"].contains(command)
+              ["--seed-dev-library", "--reset-dev-library", "--check-dev-library", "--update-dev-library", "--prepare-dev-library"].contains(command)
         else { return }
         do {
             let library = try DevelopmentLibrary.runtime()
@@ -84,6 +84,11 @@ struct NotesApp: App {
                     let storage = try library.validatedStorage()
                     _ = try LibraryDatabase.open(file: storage.database, readOnly: true).loadLibrarySnapshot()
                     print("Notes Dev database: \(storage.database.path)")
+                    return
+                }
+                if command == "--prepare-dev-library" {
+                    try library.prepareReviewNotes()
+                    print("Notes Dev review notes are ready at \(library.root.path)")
                     return
                 }
                 if command == "--reset-dev-library" {

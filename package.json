@@ -8,6 +8,7 @@
     "test:editor": "node --test 'macos/editor/*.test.js'",
     "app:dev": "sh scripts/notes-dev.sh app",
     "dev:seed": "sh scripts/notes-dev.sh seed",
+    "dev:prepare": "sh scripts/notes-dev.sh prepare",
     "dev:update": "sh scripts/notes-dev.sh update",
     "dev:reset": "sh scripts/notes-dev.sh reset",
     "test:dev": "sh scripts/notes-dev.sh test",

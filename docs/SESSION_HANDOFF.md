@@ -1,5 +1,7 @@
 # Notes Dev session handoff
 
+Start with the [session workflow](WORKFLOW.md) and the [current checkpoint](#efficient-notes-dev-review-workflow). The next task is [Pin the local Swift Notes app to the Dock](#next-session-pin-the-local-swift-notes-app-to-the-dock). Earlier entries record project history and evidence.
+
 ## Repository state
 
 The checkpoint includes native audio import and explicit saved-file batch transcription in production and Notes Dev. Saved-transcript replacement remains Notes Dev only. Both builds use the same capability-based on-device engine selection, and adding transcript text to a note remains manual. The production import acceptance and final checkpoint validation are recorded below.
@@ -1206,3 +1208,23 @@ The signed production candidate was built into the backup `staging/DerivedData` 
 7. Timestamp still scrolls with the note and has a little more room above the date.
 
 Rollback: restore `prior/Notes.app` over the canonical path, or use the menu-hover backup prior (`d7f6f88e…`) if needed. Library snapshot is under the same backup root; no data restore was performed.
+
+### Efficient Notes Dev review workflow
+
+On December 12, 2026, Johnny chose two environments. Use Notes Dev for ordinary development with at most 24 seeded review notes. Use local production for separately approved release checks. There is no standing third review build. [Session workflow](WORKFLOW.md) describes where to find project instructions, architecture and current state, and when to reuse builds and test results.
+
+The launcher now verifies the mapped executable and open database before returning success. An explicit bundle or fixture mismatch stops the launch. A fresh seed contains 21 notes. Comedy has 15 synthetic notes in a section dated a week before seeding and one archive singleton. Search Comedy for **Train station callback** to reduce the list to one result. The prior formatting and audio samples remain included. `dev:prepare` adds the same review cases once to an existing validated library if the total would stay at or below 24.
+
+The remembered fixture is now **Notes Dev Review**, served by `/Users/johnnyhammond/Documents/notes-app/macos/.derived/dev-review.qqFTCD/Build/Products/Development/Notes Dev.app`, PID `81024`, CDHash `6bab9f59c6cb5c87ddc3cdd266b32e6c58cc1f55`. A plain `npm run app:dev` reused that process after checking the executable and database. The earlier 59-note **Notes Dev Title Review q4J5z5** fixture was preserved and its app quit normally. No note content was entered during the switch. Cursor was brought forward at handoff.
+
+The serial suite passed 198 macOS and 12 editor tests. The signed runtime checks verified named seeding, idempotent preparation, separate mismatch rejection for bundle and fixture, successful launch, and instance reuse. Production was untouched. Changes are local and uncommitted. Sticky note-list headers and section separators are still assessment only.
+
+### Next session: Pin the local Swift Notes app to the Dock
+
+Johnny wants a persistent Dock icon for his locally built Swift Notes app. The proposed destination is `~/Applications/Notes.app`. Use the project's existing local signing configuration. This task is for use on this Mac. Developer ID, notarization, and App Store distribution are outside its scope.
+
+- [ ] Read the current workflow checkpoint. Verify the running project Notes, its bundle path, signature and source revision where available. Confirm the exact release bundle Johnny wants pinned. Identify Apple Notes separately at `/System/Applications/Notes.app`.
+- [ ] Check whether `~/Applications/Notes.app` exists. Create `~/Applications` if needed. Stage the complete verified project bundle and verify its signature and CDHash before copying it into place. Preserve the canonical project bundle and any existing destination. Ask before replacing an existing destination or switching production bundles if the current approval does not cover that action.
+- [ ] Once the production launch is authorized, confirm pending saves and normally quit only the running project Notes instance. Open `~/Applications/Notes.app` by exact path. Confirm the mapped executable is inside that bundle and the app opened the intended existing library. Keep the library, signing configuration, and rollback materials in place.
+- [ ] Control-click the running project's Dock icon and choose **Options → Keep in Dock**. Verify by normally quitting project Notes and clicking the pinned icon. Confirm the mapped executable again and use **Show in Finder** to verify the Dock item points to `~/Applications/Notes.app`. [Apple Dock instructions](https://support.apple.com/en-il/guide/mac-help/mh35859/mac)
+- [ ] Record the pinned path, verified bundle ID and CDHash, exact reopening procedure, and results. Keep the note-list assessment separate.

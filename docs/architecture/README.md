@@ -61,3 +61,7 @@ Run `npm run dev:seed` for a new fixture, `npm run dev:update` for the speech up
 6. Phase 5 adds laughter detection and laughs-per-minute analytics.
 
 The [session handoff](../SESSION_HANDOFF.md) describes the verification sequence for the safety checkpoint. The linked design proposals cover other product work such as Memorize by Heart.
+
+### Review environments
+
+Use Notes Dev with synthetic storage for everyday UI checks and local production for separately approved release checks. The two builds share the product UI and editor assets. Dev keeps its own signing identity, sandbox, and guarded storage. The fixture seed includes a compact note-list dataset, and the launcher verifies the mapped executable and open database before returning success. See the [session workflow](../WORKFLOW.md) for commands and fixture maintenance.

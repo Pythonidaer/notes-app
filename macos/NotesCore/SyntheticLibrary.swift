@@ -83,6 +83,47 @@ extension DevelopmentLibrary {
         ) + figure(path: "fixture/export/missing.wav", name: "Missing audio.wav", bytes: 0), folderID: rehearsal.id)
         try addNote("", html: "<p></p>", folderID: LibraryDatabase.comedyFolderID)
         try installSpeechFixtures(knownSpeech: speechBytes, database: database, folderID: rehearsal.id)
+        try installReviewNotes(in: database, referenceDate: date)
+    }
+
+    /// Adds the note-list review cases once without replacing an existing note.
+    func prepareReviewNotes(referenceDate: Date = Date()) throws {
+        let database = try LibraryDatabase.open(file: validatedStorage().database)
+        try installReviewNotes(in: database, referenceDate: referenceDate)
+    }
+
+    private func installReviewNotes(in database: LibraryDatabase, referenceDate: Date) throws {
+        try database.transaction {
+            if try !database.query("SELECT value FROM app_meta WHERE key = 'synthetic_list_review_v1'").isEmpty {
+                return
+            }
+
+            let titles = [
+                "Lighthouse opening", "Market rehearsal", "Train station callback", "A deliberately long title for checking note-list truncation at narrow widths",
+                "Late bus", "Quiet audience", "Second pass", "Rainy afternoon", "New closing", "Dress rehearsal",
+                "Studio notes", "Weekend review", "Evening rehearsal", "Sound check", "First draft"
+            ]
+            let snapshot = try database.loadLibrarySnapshot()
+            guard snapshot.notes.count + titles.count + 1 <= 24 else {
+                throw Self.error("These review cases would exceed 24 notes. Seed a fresh named Dev fixture to preserve this library.")
+            }
+
+            let calendar = Calendar.current
+            for (title, age) in titles.map({ ($0, -7) }) + [("Archive singleton", -400)] {
+                let date = calendar.date(byAdding: .day, value: age, to: referenceDate) ?? referenceDate
+                let timestamp = LibraryDatabase.timestamp(date, timeZone: calendar.timeZone)
+                let note = try database.createNote(folderID: LibraryDatabase.comedyFolderID)
+                _ = try database.saveNote(
+                    id: note.id, title: title, bodyHTML: "<p>Synthetic note-list review sample.</p>",
+                    createdAtSource: timestamp
+                )
+                _ = try database.execute(
+                    "UPDATE notes SET modified_at_source = ?1 WHERE id = ?2",
+                    [.text(timestamp), .text(note.id)]
+                )
+            }
+            _ = try database.execute("INSERT INTO app_meta (key, value) VALUES ('synthetic_list_review_v1', '1')")
+        }
     }
 
     /// Updates only the bundled speech fixtures. The caller holds the exclusive fixture lock.

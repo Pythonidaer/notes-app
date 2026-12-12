@@ -13,37 +13,44 @@ running_gui() {
         while IFS= read -r process; do
             pid=$(printf '%s\n' "$process" | /usr/bin/awk '{print $1}')
             case "$(/bin/ps -p "$pid" -o args=)" in
-                ""|*"Notes Dev --check-dev-library"*|*"Notes Dev --seed-dev-library"*|*"Notes Dev --reset-dev-library"*|*"Notes Dev --update-dev-library"*) continue ;;
+                ""|*"Notes Dev --check-dev-library"*|*"Notes Dev --seed-dev-library"*|*"Notes Dev --reset-dev-library"*|*"Notes Dev --update-dev-library"*|*"Notes Dev --prepare-dev-library"*) continue ;;
             esac
             printf '%s\n' "$process"
         done
 }
 
-if [ "$command" = app ]; then
+case "$command" in
+app|seed|prepare)
     shift
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --fixture) fixture=${2:?Specify a Notes Dev fixture directory name.}; shift ;;
             --bundle) existing_bundle=${2:?Specify a signed Notes Dev bundle.}; shift ;;
-            --modern-file-transcription) ;; # The current policy already selects the on-device engine.
-            *) echo "Unknown Notes Dev launch option: $1" >&2; exit 2 ;;
+            --modern-file-transcription) [ "$command" = app ] || exit 2 ;;
+            *) echo "Unknown Notes Dev option: $1" >&2; exit 2 ;;
         esac
         shift
     done
+    ;;
+esac
 
-    running=$(running_gui)
-    if [ -n "$running" ]; then
-        if [ "$(printf '%s\n' "$running" | wc -l | tr -d ' ')" -ne 1 ]; then
-            printf 'Multiple Notes Dev instances already exist. Inspect these before switching:\n%s\n' "$running" >&2
+running=$(running_gui)
+if [ "$command" = app ] && [ -n "$running" ]; then
+    if [ "$(printf '%s\n' "$running" | wc -l | tr -d ' ')" -ne 1 ]; then
+        echo "Multiple Notes Dev instances exist. Inspect them before switching." >&2
+        exit 1
+    fi
+    executable=$(printf '%s\n' "$running" | sed 's/^[[:space:]]*[0-9][0-9]*[[:space:]]*//')
+    running_bundle=${executable%/Contents/MacOS/Notes Dev}
+    if [ -n "$existing_bundle" ]; then
+        requested_bundle=$(cd "$existing_bundle" && pwd -P)
+        if [ "$requested_bundle" != "$running_bundle" ]; then
+            printf 'Notes Dev bundle mismatch. Running: %s\nRequested: %s\nQuit normally before switching.\n' \
+                "$running_bundle" "$requested_bundle" >&2
             exit 1
         fi
-        pid=$(printf '%s\n' "$running" | /usr/bin/awk '{print $1}')
-        executable=$(printf '%s\n' "$running" | /usr/bin/sed 's/^[[:space:]]*[0-9][0-9]*[[:space:]]*//')
-        printf 'Activating Notes Dev PID %s at %s. The requested build and fixture were not switched.\n' "$pid" "$executable"
-        /usr/sbin/lsof -a -p "$pid" -Fn 2>/dev/null | /usr/bin/sed -n 's/^n\(.*\/notes\.sqlite\)$/Open database: \1/p'
-        exec /usr/bin/open -a "${executable%/Contents/MacOS/Notes Dev}"
     fi
-
+    existing_bundle=$running_bundle
 fi
 
 build() {
@@ -52,7 +59,7 @@ build() {
 }
 
 case "$command" in
-    app|seed|reset|update)
+    app|seed|reset|update|prepare)
         if [ -n "$existing_bundle" ]; then
             app=$(cd "$existing_bundle" && pwd -P)
         else
@@ -88,19 +95,64 @@ case "$command" in
     app)
         set --
         if [ -n "$fixture" ]; then set -- --dev-fixture "$fixture"; fi
-        printf 'Requesting signed Notes Dev bundle %s\n' "$app"
         checked=$("$binary" --check-dev-library "$@")
+        database=${checked#Notes Dev database: }
+        case "$database" in
+            /*/Library/Containers/com.pythonidaer.notes.swift.dev/Data/Library/Application\ Support/*/fixture/notes.sqlite) ;;
+            *) echo "Notes Dev did not report a validated sandbox database." >&2; exit 1 ;;
+        esac
         if [ -n "$fixture" ]; then
-            case "$checked" in
-                "Notes Dev database: "*"/Library/Application Support/$fixture/fixture/notes.sqlite") ;;
-                *) echo 'This bundle did not confirm the requested Notes Dev fixture.' >&2; exit 1 ;;
+            case "$database" in
+                */Library/Application\ Support/"$fixture"/fixture/notes.sqlite) ;;
+                *) echo "Notes Dev did not confirm the requested fixture." >&2; exit 1 ;;
             esac
         fi
-        printf '%s\n' "$checked"
-        if [ "$#" -eq 0 ]; then /usr/bin/open -n -a "$app"
-        else /usr/bin/open -n -a "$app" --args "$@"; fi
+
+        if [ -z "$running" ]; then
+            if [ "$#" -eq 0 ]; then /usr/bin/open -n -a "$app"
+            else /usr/bin/open -n -a "$app" --args "$@"; fi
+        fi
+        attempts=0
+        while [ "$attempts" -lt 40 ]; do
+            current=$(running_gui)
+            case "$current" in
+                *'
+'*) echo "Multiple Notes Dev instances exist." >&2; exit 1 ;;
+            esac
+            if [ -n "$current" ]; then
+                current_binary=$(printf '%s\n' "$current" | sed 's/^[[:space:]]*[0-9][0-9]*[[:space:]]*//')
+                [ "$current_binary" = "$binary" ] || {
+                    printf 'Notes Dev executable mismatch. Running: %s\nRequested: %s\n' "$current_binary" "$binary" >&2
+                    exit 1
+                }
+                pid=$(printf '%s\n' "$current" | awk '{print $1}')
+                mapped_inode=$(/usr/sbin/lsof -a -p "$pid" -d txt -Fin 2>/dev/null |
+                    awk -v path="n$binary" '/^i/ { inode = substr($0, 2) } $0 == path { print inode; exit }')
+                if [ -z "$mapped_inode" ] || [ "$mapped_inode" != "$(/usr/bin/stat -f '%i' "$binary")" ]; then
+                    echo "Notes Dev mapped executable differs from the signed bundle on disk. Quit normally before relaunching." >&2
+                    exit 1
+                fi
+                open_database=$(/usr/sbin/lsof -a -p "$pid" -Fn 2>/dev/null | sed -n 's/^n\(.*\/notes\.sqlite\)$/\1/p' | sort -u)
+                if [ -n "$open_database" ]; then
+                    [ "$open_database" = "$database" ] || {
+                        printf 'Notes Dev fixture mismatch. Open: %s\nRequested: %s\nQuit normally before switching.\n' "$open_database" "$database" >&2
+                        exit 1
+                    }
+                    printf 'Verified Notes Dev PID %s\nExecutable: %s\nOpen database: %s\n' "$pid" "$binary" "$database"
+                    exec /usr/bin/open -a "$app"
+                fi
+            fi
+            attempts=$((attempts + 1))
+            sleep .25
+        done
+        echo "Notes Dev did not open the validated database. Check the app window before continuing." >&2
+        exit 1
         ;;
-    seed) "$binary" --seed-dev-library ;;
+    seed|prepare)
+        set --
+        if [ -n "$fixture" ]; then set -- --dev-fixture "$fixture"; fi
+        "$binary" "--$command-dev-library" "$@"
+        ;;
     update) "$binary" --update-dev-library ;;
     reset) "$binary" --reset-dev-library ;;
 esac

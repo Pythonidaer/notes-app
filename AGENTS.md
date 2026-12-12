@@ -21,6 +21,10 @@ Source: https://www.swift.org/documentation/api-design-guidelines/
 ### Notes Dev reviews
 
 - Before launching, identify running Notes Dev processes, their actual executable paths, and the databases they have open. Reuse and activate the matching review instance. Avoid duplicate instances and concurrent review processes using the same fixture.
-- Verify that the running executable matches the intended build. Use the supported Notes Dev launcher and pass the exact signed bundle and validated fixture name for review relaunches. The launcher activates an existing instance without switching its database. For an approved switch, confirm saves and normally quit the current instance before launching the chosen build and fixture.
+- Verify that the running executable matches the intended build. Use the supported Notes Dev launcher and pass the exact signed bundle and validated fixture name for review relaunches. The launcher activates an existing instance only when its executable and database match. For an approved switch, confirm saves and normally quit the current instance before launching the chosen build and fixture.
 - After confirming saves, normally quit obsolete review instances you started. Preserve unrelated user-started instances, pending edits, and existing production and storage boundaries.
 - At visual handoff, identify the review build and fixture and leave the intended note visible. Record temporary paths, PIDs, note IDs, and session outcomes in `docs/SESSION_HANDOFF.md`.
+
+### Session startup
+
+Read [Session workflow](docs/WORKFLOW.md) and the current entry linked at the top of [Session handoff](docs/SESSION_HANDOFF.md). Open the relevant architecture section and older handoff entries when needed for the task. Reuse the confirmed Notes Dev instance for UI investigation. Run the full serial suite once after product behavior settles.
