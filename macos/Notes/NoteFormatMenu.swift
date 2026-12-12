@@ -65,6 +65,7 @@ struct FormatStyleMenu: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var state = EditorFormatState()
+    @State private var escapeMonitor: Any?
 
     private var current: NoteHighlight {
         NoteHighlight(rawValue: state.highlight) ?? chosen
@@ -102,8 +103,8 @@ struct FormatStyleMenu: View {
                     strike: true
                 )
                 Divider()
-                    .frame(height: 18)
-                    .padding(.horizontal, 4)
+                    .frame(height: 16)
+                    .padding(.horizontal, 2)
                 Button {
                     apply("highlight:\(current.rawValue)")
                 } label: {
@@ -120,21 +121,21 @@ struct FormatStyleMenu: View {
                 .accessibilityLabel("Highlight")
                 highlightColors
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 6)
-            .padding(.bottom, 6)
-            Divider()
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            sectionDivider
             style(
                 "Title",
                 command: "title",
                 checked: state.block == "title",
-                titleFont: .system(size: NoteTypography.editorTitleSize, weight: .bold)
+                titleFont: .system(size: 20, weight: .bold),
+                minHeight: 29
             )
             style(
                 "Heading",
                 command: "heading",
                 checked: state.block == "heading",
-                titleFont: .system(size: NoteTypography.editorHeadingSize, weight: .bold)
+                titleFont: .system(size: 15, weight: .semibold)
             )
             style(
                 "Subheading",
@@ -152,12 +153,37 @@ struct FormatStyleMenu: View {
             style("Bulleted List", command: "bullet", checked: false, prefix: "•", titleFont: bodyFont)
             style("Dashed List", command: "dash", checked: false, prefix: "–", titleFont: bodyFont)
             style("Numbered List", command: "ordered", checked: false, prefix: "1.", titleFont: bodyFont)
-            Divider()
+            sectionDivider
             style("Block Quote", command: "quote", checked: false, prefix: "|", titleFont: bodyFont)
         }
-        .frame(width: 220)
-        .padding(.vertical, 4)
+        .frame(width: 188)
+        .padding(.vertical, 5)
         .task { await refresh() }
+        .onExitCommand { dismiss() }
+        .onAppear {
+            // The editor can keep first responder while the popover is visible.
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard let editorWindow = editor.webView?.window, event.window === editorWindow,
+                      event.characters == "\u{1b}",
+                      event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
+                    return event
+                }
+                dismiss()
+                return nil
+            }
+        }
+        .onDisappear {
+            if let escapeMonitor {
+                NSEvent.removeMonitor(escapeMonitor)
+                self.escapeMonitor = nil
+            }
+        }
+    }
+
+    private var sectionDivider: some View {
+        Divider()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
     }
 
     private var highlightColors: some View {
@@ -193,11 +219,12 @@ struct FormatStyleMenu: View {
                 .font(font)
                 .underline(underline)
                 .strikethrough(strike, color: .primary)
-                .frame(width: 28, height: 28)
+                .frame(width: 26, height: 26)
                 .background(active ? Color.primary.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
     }
 
     private func style(
@@ -205,7 +232,8 @@ struct FormatStyleMenu: View {
         command: String,
         checked: Bool,
         prefix: String? = nil,
-        titleFont: Font
+        titleFont: Font,
+        minHeight: CGFloat = 27
     ) -> some View {
         Button {
             Task {
@@ -213,23 +241,32 @@ struct FormatStyleMenu: View {
                 dismiss()
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 12, weight: .semibold))
                     .opacity(checked ? 1 : 0)
                     .frame(width: 14)
+                    .accessibilityHidden(true)
                 if let prefix {
-                    Text(prefix)
-                        .font(.system(size: 14))
-                        .foregroundStyle(prefix == "|" ? Color.primary.opacity(0.55) : Color.primary)
-                        .frame(width: prefix == "1." ? 22 : 16, alignment: .leading)
+                    Group {
+                        if prefix == "|" {
+                            Capsule()
+                                .fill(.secondary)
+                                .frame(width: 2, height: 11)
+                        } else {
+                            Text(prefix)
+                                .font(bodyFont)
+                        }
+                    }
+                    .frame(width: 16, alignment: .leading)
+                    .accessibilityHidden(true)
                 }
                 Text(title)
                     .font(titleFont)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 10)
+            .frame(minHeight: minHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

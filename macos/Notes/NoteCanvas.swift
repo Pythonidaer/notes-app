@@ -571,6 +571,11 @@ struct NoteFormatControls: View {
                 .modifier(FormatControlBackground(enabled: enabled))
         }
         .buttonStyle(.plain)
+        .onContinuousHover { phase in
+            if case .active = phase {
+                NSCursor.arrow.set()
+            }
+        }
         .help("Format")
         .accessibilityLabel("Format")
         .disabled(!enabled)
