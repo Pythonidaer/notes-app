@@ -1,6 +1,49 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md), the [iPhone editor review handoff](#iphone-editor-review), and the [next-session iPhone TODOs](NEXT_SESSION_IPHONE_UI.md). The latest Mac release is the [Aa formatting production release](#aa-formatting-production-release).
+Start with the [session workflow](WORKFLOW.md) and the [iPhone highlight and Format review](#iphone-highlight-and-format-review). The [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+
+## iPhone highlight and Format review
+
+On December 13, 2026, the `feature/voice-recorder` working tree corrected the iPhone Format panel. The highlight palette displays Blue, Mint, Orange, Pink, and Purple swatches with a white checkmark in a separate column. The swatches match the iPhone reference in sRGB. Tapping Highlight again clears the selected text’s mark or, with the caret inside a highlight, clears that run. Selected formatting buttons fill their entire segment. The indent controls use the same pressed fill when available.
+
+- Device Hub shows **Swift Notes iPhone UI Review**, iPhone 18 Pro on iOS 27.0 (`45BBE496-B506-415D-B9B5-875313B7FD7F`), on **Evening field notes** (`field-notes`) with the palette visible. The review process is PID `96835`. It uses the existing sample library in container `8E779B7D-917D-4113-BA30-5F9238142104`, with 18 notes before and after replacement. The installed executable and debug library matched the signed build at `/private/tmp/notes-iphone-highlight/DerivedData/Build/Products/Debug-iphonesimulator/NotesPhone.app`. The original Stage 1 simulator is separate.
+- Captures and logs are under `/private/tmp/notes-iphone-highlight/`. `picker-purple.png` shows all five swatches and the selection check. `selected-segments.png` shows Bold and Highlight filled through their dividers.
+- On the disposable test simulator, the selected word in note `6a039410-c8e1-415a-9033-9209b102a0e7` saved as a Blue highlight. A separate caret check after relaunch removed the mark and preserved the text. The full serial `npm run test:dev` run passed 198 Mac tests and 12 editor tests.
+- The six existing NotesPhone UI tests passed in `phone.xcresult`. The new highlight regression passed in `highlight-removal.xcresult` after its selector was updated to use WebKit’s line label. It selected a word, applied and removed highlights, and verified both states across relaunches. **Swift Notes iPhone Refinement Test** (`5E9FDF43-2639-4070-88E4-71141BE37385`) is shut down.
+
+### Next session
+
+- The simulator review checklist has one open item. Wire **Record Audio** to the recorder during the [physical iPhone trial](IOS_COMPANION_PLAN.md#build-in-stages). Start by recording the iPhone model, iOS and macOS versions, and typical recording size. Install NotesPhone with Personal Team signing. Verify playback with a sample, then add recording and check microphone permission, relaunch, signing renewal, and export and restore.
+- Reviewable two-device sync and the limited production pilot are subsequent stages in the [companion plan](IOS_COMPANION_PLAN.md#build-in-stages).
+- The [Mac note-text backlog](NEXT_SESSION_NOTE_TEXT.md) still lists Link Preview and the link editing and browser-opening menus as deferred work.
+
+## iPhone visual follow-up
+
+On December 13, 2026, the `feature/voice-recorder` working tree was refined after Johnny's iPhone review. The folder handle starts moving without a long press. Drag along the handle column to reorder siblings or onto the center of a folder row to nest. Drop markers distinguish reordering from nesting. The folder and ellipsis glyphs share the lighter pink accent, and each reorder column joins the horizontal row dividers.
+
+- New Folder opens with the default name selected, a compact clear button, and glass X and checkmark controls.
+- Folder previews use body excerpts with more horizontal inset. The date sections include Yesterday and Previous 7 Days. Section headings use Headline and previews use Subhead. The shared search placeholder is bold. The folder options menu opens over its ellipsis and animates closed after an outside tap.
+- Aa opens a bottom Format panel in place of the keyboard. Paragraph styles, inline styles, highlight, list, and quote controls use the existing editor commands. Closing Format restores the keyboard at the prior selection. Checklist circles match the mobile body line height.
+- The signed build is `/private/tmp/notes-iphone-refinements/DerivedData/Build/Products/Debug-iphonesimulator/NotesPhone.app`. Device Hub shows **Swift Notes iPhone UI Review** in Folders Edit mode on iPhone 18 Pro, iOS 27.0 (`45BBE496-B506-415D-B9B5-875313B7FD7F`). PID `57534` uses the existing sample library in data container `A802E29F-9B03-4D35-9C69-ACE6C5DF54EB`. The installed executable and debug library matched the signed build. The Stage 1 simulator and reviewed draft remain separate.
+- A mouse drag in Device Hub moved Archive above Studio and back. SQLite confirmed both positions and the final order. The visual review also exercised the New Folder selection and clear button, the anchored options menu, and the Aa panel and keyboard on the Studio sample `studio-long`. Captures and logs are under `/private/tmp/notes-iphone-refinements/`.
+- Six serial NotesPhone UI tests passed on **Swift Notes iPhone Refinement Test** (`5E9FDF43-2639-4070-88E4-71141BE37385`). The test draft `e7b7d811-8515-454f-8419-62315819f118` saved both bold and pink highlight markup. The checklist capture shows the empty item beside the caret. The result bundle is `/private/tmp/notes-iphone-refinements/phone.xcresult`, and the test simulator is shut down. The full serial `npm run test:dev` run passed 198 Mac tests and 12 editor tests.
+
+## iPhone browsing and note actions review
+
+On December 13, 2026, the NotesPhone working tree on `feature/voice-recorder` picked up from reviewed Stage 1 commit `72b6afe`. Folders and note lists now use neutral surfaces, system pink folder glyphs, and shared bottom glass search and compose controls. Search uses the Mac note matching and excerpt logic across the iPhone sample library. Top Hits, Notes, and Attachments show counts and matching text. Sample file rows show metadata and open their associated note.
+
+- Folders supports adding, renaming, and deleting subtrees, plus dragging folders between siblings or into and out of a parent. A folder deletion keeps the contents in the default surviving folder. If the deletion removes every folder, Swift Notes creates a Notes folder for recovery. The folder menu also supports moving a folder or moving selected notes.
+- Note lists show the date at the start of the preview line. Sort field, direction, and date grouping persist per folder. The Apple Notes recording showed a submenu opening in front of its smaller, dimmer parent and dissolving back after a choice. Swift Notes uses that motion for Sort By and Group By Date.
+- Open notes use a reading toolbar with Checklist and Attachment and a separate compose button. Compose uses the source note’s folder from both All Notes and Search. Checklist focuses the inserted item and saves it as TipTap checklist HTML. Record Audio opens the device-trial notice. Physical recording, pairing, sync, and production storage follow the [companion plan](IOS_COMPANION_PLAN.md#build-in-stages).
+
+### Verification and review
+
+- All five serial NotesPhone UI tests passed in the disposable **Swift Notes iPhone UI Test** simulator (`DA764BC8-C033-4679-AA84-6A8246A8A7A0`). They covered note editing and formatting, sibling order and drag reparenting with cycle rejection, rename and subtree deletion with note preservation, arrangement persistence, shared search and compose, and checklist persistence for empty and populated notes. The result bundle is `/private/tmp/notes-iphone-ui/verified.xcresult`. The test simulator is shut down.
+- The review simulator also exercised **Move This Folder** and **Select Notes → Move**. The disposable database confirmed Observations was restored under Writing Ideas and `studio-light` was restored under Studio.
+- On the final review build, dark and light Folders, search above the software keyboard, search with the keyboard hidden, clear and dismiss, and the Studio list scrolling under the glass controls were checked visually. The short and long notes were checked in reading and editing. Pulling down revealed the timestamp, and entering editing hid it again. The final menu motion capture is `/private/tmp/notes-iphone-ui/final-arrangement-menus.mp4`.
+- The full serial `npm run test:dev` run passed 198 Mac tests and 12 JavaScript editor tests. The Mac app sources and bundled editor assets stayed at the Stage 1 checkpoint. Build, test, and visual artifacts are under `/private/tmp/notes-iphone-ui/`.
+- The signed review build was `/private/tmp/notes-iphone-ui/DerivedData/Build/Products/Debug-iphonesimulator/NotesPhone.app`. Its executable and debug library matched the installed copy. **Swift Notes iPhone UI Review**, an iPhone 18 Pro on iOS 27.0 (`45BBE496-B506-415D-B9B5-875313B7FD7F`), used `Library/Application Support/Sample Notes.sqlite` in simulator data container `8318FA01-2601-4E35-B6ED-773994902700`. Device Hub showed PID `96332` in dark mode with the software keyboard available. **Ideas for the first warm evening when the courtyard is open again** (`studio-long`) was visible in reading mode.
+- The Stage 1 review fixture and draft `13c4da8e-f5ea-4942-8c09-83882a26d902` remain on the original simulator. The Stage 1 app and the user-started Mac apps stayed running in their existing environments.
 
 ## Repository state
 

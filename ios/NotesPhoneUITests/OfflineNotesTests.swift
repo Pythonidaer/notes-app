@@ -34,7 +34,16 @@ final class OfflineNotesTests: XCTestCase {
         XCTAssertTrue(app.buttons["Text Styles"].waitForExistence(timeout: 5))
         editor.typeText(title + "\n")
         app.buttons["Text Styles"].tap()
+        XCTAssertTrue(app.buttons["Close Format"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["Heading"].tap()
+        XCTAssertTrue(app.buttons["Heading"].isSelected)
+        app.buttons["Body"].tap()
         app.buttons["Bold"].tap()
+        app.buttons["Highlight"].tap()
+        XCTAssertTrue(app.buttons["Highlight"].isSelected)
+        app.buttons["Close Format"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         editor.typeText(body)
         app.buttons["finish-editing"].tap()
         XCTAssertFalse(app.buttons["Text Styles"].exists)
@@ -49,5 +58,337 @@ final class OfflineNotesTests: XCTestCase {
         savedBody.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         app.buttons["finish-editing"].tap()
+    }
+
+    @MainActor
+    func testHighlightColorsAndRemovalAcrossRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let title = "Highlight review \(UUID().uuidString.prefix(6))"
+        app.launch()
+        app.buttons["new-note"].tap()
+        let body = app.webViews.textViews["Note body"]
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        body.typeText(title + "\nWillow Birch")
+
+        let phrase = app.webViews.staticTexts["Willow Birch"]
+        XCTAssertTrue(phrase.waitForExistence(timeout: 5))
+        let willow = phrase.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 18, dy: 0))
+        willow.doubleTap()
+        app.buttons["Text Styles"].tap()
+
+        let highlight = app.buttons["Highlight"]
+        let palette = app.buttons["Highlight Color"]
+        palette.tap()
+        XCTAssertTrue(app.buttons["Pink"].isSelected)
+        app.buttons["Purple"].tap()
+        XCTAssertTrue(highlight.isSelected)
+        XCTAssertEqual(palette.value as? String, "Purple")
+        highlight.tap()
+        XCTAssertFalse(highlight.isSelected)
+
+        palette.tap()
+        XCTAssertTrue(app.buttons["Purple"].isSelected)
+        app.buttons["Blue"].tap()
+        XCTAssertTrue(highlight.isSelected)
+        app.buttons["finish-editing"].tap()
+
+        app.terminate()
+        app.launch()
+        app.buttons["folder-inbox"].tap()
+        app.staticTexts[title].tap()
+        XCTAssertTrue(phrase.waitForExistence(timeout: 10))
+        willow.tap()
+        app.buttons["Text Styles"].tap()
+        XCTAssertTrue(highlight.isSelected)
+        XCTAssertEqual(palette.value as? String, "Blue")
+        highlight.tap()
+        XCTAssertFalse(highlight.isSelected)
+        app.buttons["finish-editing"].tap()
+
+        app.terminate()
+        app.launch()
+        app.buttons["folder-inbox"].tap()
+        app.staticTexts[title].tap()
+        XCTAssertTrue(phrase.waitForExistence(timeout: 10))
+        willow.tap()
+        app.buttons["Text Styles"].tap()
+        XCTAssertFalse(highlight.isSelected)
+    }
+
+    @MainActor
+    func testSharedSearchAndComposeInTheSourceFolder() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+
+        let search = app.textFields["phone-search"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("field")
+        XCTAssertTrue(keyboard.exists)
+        XCTAssertTrue(app.buttons["top-hit-field-notes"].exists)
+        XCTAssertTrue(app.buttons["search-attachment-field-guide"].exists)
+        XCTAssertTrue(app.staticTexts["search-result-count"].exists)
+        search.typeText("\n")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["search-attachment-field-guide"].exists)
+        app.buttons["Clear Search"].tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        search.typeText("Opening lines")
+        app.buttons["top-hit-opening-lines"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Opening lines"].waitForExistence(timeout: 10))
+        let searchDraft = compose(app, prefix: "Search draft")
+
+        goBack(in: app)
+        goBack(in: app)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        app.buttons["Dismiss Search"].tap()
+        app.buttons["folder-all"].tap()
+        XCTAssertTrue(app.buttons["note-opening-lines"].exists)
+        app.buttons["note-opening-lines"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Opening lines"].waitForExistence(timeout: 10))
+        let allNotesDraft = compose(app, prefix: "All Notes draft")
+
+        app.terminate()
+        app.launch()
+        let rootDraft = compose(app, prefix: "Folders draft")
+        goBack(in: app)
+        XCTAssertTrue(app.staticTexts[rootDraft].exists)
+        goBack(in: app)
+        app.buttons["folder-writing"].tap()
+        XCTAssertTrue(app.staticTexts[searchDraft].exists)
+        XCTAssertTrue(app.staticTexts[allNotesDraft].exists)
+
+        // The list entry point uses the same global search as Folders.
+        app.textFields["phone-search"].tap()
+        app.textFields["phone-search"].typeText("Park ambience")
+        app.buttons["search-attachment-park-ambience"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Evening field notes"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testDragFolderIntoAndOutOfAnotherFolder() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["edit-folders"].tap()
+        let observations = app.images["folder-reorder-observations"].firstMatch
+        let studio = app.images["folder-reorder-studio"].firstMatch
+        let writing = app.images["folder-reorder-writing"].firstMatch
+        let archive = app.images["folder-reorder-archive"].firstMatch
+        XCTAssertTrue(observations.waitForExistence(timeout: 5))
+
+        drag(archive, onto: studio, y: 0)
+        XCTAssertLessThan(archive.frame.minY, studio.frame.minY)
+        drag(archive, onto: studio, y: 0)
+        XCTAssertGreaterThan(archive.frame.minY, studio.frame.minY)
+
+        drag(observations, onto: app.staticTexts["Studio"], y: 0)
+        XCTAssertGreaterThan(observations.frame.minY, studio.frame.minY)
+
+        drag(studio, onto: app.staticTexts["Observations"], y: 0)
+        XCTAssertGreaterThan(observations.frame.minY, studio.frame.minY)
+
+        drag(observations, onto: app.staticTexts["Studio"], y: -21)
+        XCTAssertLessThan(observations.frame.minY, studio.frame.minY)
+        app.buttons["Done Editing Folders"].tap()
+        XCTAssertTrue(app.buttons["folder-observations"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["folder-observations"].exists)
+        XCTAssertLessThan(app.buttons["folder-observations"].frame.minY, app.buttons["folder-studio"].frame.minY)
+
+        app.buttons["edit-folders"].tap()
+        drag(observations, onto: app.staticTexts["Writing Ideas"], y: 0)
+        XCTAssertGreaterThan(observations.frame.minY, writing.frame.minY)
+        app.buttons["Done Editing Folders"].tap()
+        XCTAssertFalse(app.buttons["folder-observations"].exists)
+        app.buttons["folder-writing"].tap()
+        XCTAssertTrue(app.buttons["folder-observations"].exists)
+    }
+
+    @MainActor
+    func testFolderEditsAndListArrangementPersistAcrossRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let suffix = UUID().uuidString.prefix(5)
+        let parent = "Review \(suffix)"
+        let child = "Child \(suffix)"
+        let renamed = "Leaf \(suffix)"
+        app.launch()
+
+        app.buttons["New Folder"].tap()
+        saveFolder(named: parent, button: "Add", in: app)
+        app.buttons["edit-folders"].tap()
+        app.buttons["Actions for \(parent)"].tap()
+        app.buttons["Add Folder"].tap()
+        saveFolder(named: child, button: "Add", in: app)
+        app.buttons["Actions for \(child)"].tap()
+        app.buttons["Rename"].tap()
+        saveFolder(named: renamed, button: "Save", in: app)
+        app.buttons["Done Editing Folders"].tap()
+
+        app.staticTexts[parent].tap()
+        XCTAssertTrue(app.staticTexts[renamed].exists)
+        app.staticTexts[renamed].tap()
+        let title = compose(app, prefix: "Keep this note")
+        goBack(in: app)
+        app.buttons["folder-options"].tap()
+        app.buttons["Sort By"].tap()
+        app.buttons["Title"].tap()
+        XCTAssertEqual(app.buttons["Sort By"].value as? String, "Title")
+        app.buttons["Sort By"].tap()
+        app.buttons["Oldest First"].tap()
+        app.buttons["Group By Date"].tap()
+        app.buttons["Off"].tap()
+        XCTAssertEqual(app.buttons["Group By Date"].value as? String, "Off")
+
+        app.terminate()
+        app.launch()
+        app.staticTexts[parent].tap()
+        app.staticTexts[renamed].tap()
+        XCTAssertTrue(app.staticTexts[title].exists)
+        XCTAssertFalse(app.staticTexts["Today"].exists)
+        app.buttons["folder-options"].tap()
+        XCTAssertEqual(app.buttons["Sort By"].value as? String, "Title")
+        XCTAssertEqual(app.buttons["Group By Date"].value as? String, "Off")
+        app.buttons["Sort By"].tap()
+        XCTAssertTrue(app.buttons["Oldest First"].isSelected)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.20)).tap()
+        XCTAssertTrue(app.buttons["Oldest First"].waitForNonExistence(timeout: 5))
+        goBack(in: app)
+        goBack(in: app)
+
+        app.buttons["edit-folders"].tap()
+        app.buttons["Actions for \(parent)"].tap()
+        app.buttons["Delete"].tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["Actions for \(parent)"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Actions for \(renamed)"].exists)
+        app.buttons["Done Editing Folders"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertFalse(app.staticTexts[parent].exists)
+        app.buttons["folder-inbox"].tap()
+        XCTAssertTrue(app.staticTexts[title].exists)
+    }
+
+    @MainActor
+    func testFolderListDateSectionsAndMenuPlacement() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["folder-studio"].tap()
+        XCTAssertTrue(app.staticTexts["Yesterday"].exists)
+        XCTAssertTrue(app.staticTexts["Previous 7 Days"].exists)
+        XCTAssertTrue(app.staticTexts["Previous 30 Days"].exists)
+        let row = app.buttons["note-studio-light"]
+        XCTAssertEqual(row.label, "Window light, Put the lamp on the shelf and read the first page from the doorway.")
+
+        let options = app.buttons["folder-options"]
+        let buttonBottom = options.frame.maxY
+        options.tap()
+        let add = app.buttons["Add Folder"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertLessThan(add.frame.minY, buttonBottom)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.20)).tap()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(options.isHittable)
+    }
+
+    @MainActor
+    func testReadingChecklistAndAttachmentMenu() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["folder-inbox"].tap()
+        app.buttons["note-field-notes"].tap()
+        let sampleTitle = app.webViews.staticTexts["Evening field notes"]
+        XCTAssertTrue(sampleTitle.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["Attachment"].tap()
+        XCTAssertTrue(app.buttons["Record Audio"].waitForExistence(timeout: 3))
+        app.buttons["Record Audio"].tap()
+        app.alerts.buttons["OK"].tap()
+
+        let item = "Review checklist \(UUID().uuidString.prefix(5))"
+        insertChecklistItem(item, in: app)
+        XCTAssertTrue(sampleTitle.exists)
+        XCTAssertTrue(app.webViews.staticTexts[item].exists)
+
+        app.buttons["new-note"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["finish-editing"].tap()
+        let emptyItem = "First checklist \(UUID().uuidString.prefix(5))"
+        insertChecklistItem(emptyItem, in: app)
+
+        app.terminate()
+        app.launch()
+        app.buttons["folder-inbox"].tap()
+        let emptyDraft = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", emptyItem)).firstMatch
+        XCTAssertTrue(emptyDraft.waitForExistence(timeout: 5))
+        emptyDraft.tap()
+        XCTAssertTrue(app.webViews.staticTexts[emptyItem].waitForExistence(timeout: 10))
+        XCTAssertTrue(checklistItem(emptyItem, in: app).exists)
+        goBack(in: app)
+        app.buttons["note-field-notes"].tap()
+        XCTAssertTrue(app.webViews.staticTexts[item].waitForExistence(timeout: 10))
+        XCTAssertTrue(checklistItem(item, in: app).exists)
+    }
+
+    @MainActor
+    private func compose(_ app: XCUIApplication, prefix: String) -> String {
+        let title = "\(prefix) \(UUID().uuidString.prefix(5))"
+        app.buttons["new-note"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Text Styles"].exists)
+        app.webViews.textViews["Note body"].typeText(title)
+        app.buttons["finish-editing"].tap()
+        XCTAssertTrue(app.webViews.staticTexts[title].waitForExistence(timeout: 5))
+        return title
+    }
+
+    @MainActor
+    private func insertChecklistItem(_ item: String, in app: XCUIApplication) {
+        app.buttons["Checklist"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.webViews.textViews["Note body"].typeText(item)
+        app.buttons["finish-editing"].tap()
+        XCTAssertTrue(checklistItem(item, in: app).waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func saveFolder(named name: String, button: String, in app: XCUIApplication) {
+        let field = app.textFields["folder-name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText(name)
+        XCTAssertEqual(field.value as? String, name)
+        let save = app.buttons[button]
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func checklistItem(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.webViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Task item checkbox for \(text)")).firstMatch
+    }
+
+    @MainActor
+    private func goBack(in app: XCUIApplication) {
+        app.navigationBars.buttons.firstMatch.tap()
+    }
+
+    @MainActor
+    private func drag(_ handle: XCUIElement, onto label: XCUIElement, y: CGFloat) {
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        let start = handle.coordinate(withNormalizedOffset: center)
+        let destination = label.coordinate(withNormalizedOffset: center).withOffset(CGVector(dx: 0, dy: y))
+        start.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0.15)
     }
 }

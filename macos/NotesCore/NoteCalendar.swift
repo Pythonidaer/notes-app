@@ -52,6 +52,11 @@ enum NoteCalendar {
         "July", "August", "September", "October", "November", "December"
     ]
 
+    enum RecentSections {
+        case combined
+        case yesterdayAndPreviousWeek
+    }
+
     struct Group: Identifiable, Equatable {
         var key: String
         var label: String
@@ -79,7 +84,8 @@ enum NoteCalendar {
         _ notes: [NoteSummary],
         arrangement: NoteListArrangement = NoteListArrangement(),
         now: Date = Date(),
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        recentSections: RecentSections = .combined
     ) -> [Group] {
         let newestFirst = arrangement.direction == .newestFirst
         if !arrangement.grouping.showsGroups {
@@ -90,7 +96,7 @@ enum NoteCalendar {
         var buckets: [String: (label: String, notes: [DatedNote])] = [:]
         for note in notes {
             let dated = DatedNote(note: note, date: date(for: note, field: arrangement.field, calendar: calendar))
-            let classified = classify(date: dated.date, now: now, calendar: calendar)
+            let classified = classify(date: dated.date, now: now, calendar: calendar, recentSections: recentSections)
             var bucket = buckets[classified.key] ?? (classified.label, [])
             bucket.notes.append(dated)
             buckets[classified.key] = bucket
@@ -107,6 +113,8 @@ enum NoteCalendar {
         }
 
         add("today", "Today")
+        add("yesterday", "Yesterday")
+        add("previous7", "Previous 7 Days")
         add("previous30", "Previous 30 Days")
         for (month, label) in monthLabels.enumerated() {
             add("month-\(month)", label)
@@ -216,7 +224,8 @@ enum NoteCalendar {
     private static func classify(
         date: Date?,
         now: Date,
-        calendar: Calendar
+        calendar: Calendar,
+        recentSections: RecentSections
     ) -> (key: String, label: String) {
         guard let date else {
             return ("unknown", "Unknown Date")
@@ -225,6 +234,12 @@ enum NoteCalendar {
         let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart
         if date >= todayStart && date < tomorrowStart {
             return ("today", "Today")
+        }
+        if recentSections == .yesterdayAndPreviousWeek, date < todayStart,
+           let yesterday = calendar.date(byAdding: .day, value: -1, to: todayStart),
+           let previousWeek = calendar.date(byAdding: .day, value: -7, to: todayStart) {
+            if date >= yesterday { return ("yesterday", "Yesterday") }
+            if date >= previousWeek { return ("previous7", "Previous 7 Days") }
         }
         let previousLower = calendar.date(byAdding: .day, value: -30, to: todayStart) ?? todayStart
         if date >= previousLower && date < todayStart {

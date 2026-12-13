@@ -5,6 +5,8 @@ import WebKit
 final class PhoneEditor: ObservableObject {
     @Published var isEditing = false
     @Published var loadState = LoadState.loading
+    @Published private(set) var showsFormatPanel = false
+    @Published private(set) var formatState = PhoneFormatState()
     weak var webView: WKWebView?
 
     enum LoadState {
@@ -17,13 +19,50 @@ final class PhoneEditor: ObservableObject {
                                      in: nil, in: .page, completionHandler: nil)
     }
 
+    func showFormatPanel() {
+        guard loadState == .ready, let webView else { return }
+        showsFormatPanel = true
+        webView.evaluateJavaScript("window.phoneFormatting.open()") { [weak self] result, _ in
+            self?.updateFormatState(result)
+        }
+    }
+
+    func applyPanelFormat(_ command: String) {
+        guard showsFormatPanel else { return }
+        webView?.callAsyncJavaScript("return window.phoneFormatting.apply(command)",
+                                     arguments: ["command": command], in: nil, in: .page) { [weak self] result in
+            self?.updateFormatState(try? result.get())
+        }
+    }
+
+    func closeFormatPanel(resumeEditing: Bool = true) {
+        guard showsFormatPanel else { return }
+        showsFormatPanel = false
+        if resumeEditing { isEditing = true }
+        webView?.evaluateJavaScript(resumeEditing ? "window.phoneFormatting.close(true)"
+                                                 : "window.phoneFormatting.close(false)")
+    }
+
+    private func updateFormatState(_ value: Any?) {
+        guard showsFormatPanel, let json = value as? String,
+              let state = try? JSONDecoder().decode(PhoneFormatState.self, from: Data(json.utf8)) else { return }
+        formatState = state
+    }
+
+    func insertChecklistAtEnd() {
+        guard loadState == .ready else { return }
+        webView?.evaluateJavaScript("window.insertPhoneChecklistAtEnd()")
+    }
+
     func finishEditing() {
+        closeFormatPanel(resumeEditing: false)
         webView?.endEditing(true)
         webView?.evaluateJavaScript("document.activeElement?.blur()")
         isEditing = false
     }
 
     func reload() {
+        closeFormatPanel(resumeEditing: false)
         loadState = .loading
         webView?.load(URLRequest(url: EditorFileServer.pageURL))
     }
@@ -140,6 +179,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            editor?.closeFormatPanel(resumeEditing: false)
             editor?.isEditing = false
             editor?.loadState = .failed
         }
@@ -171,7 +211,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
         surface.textContent = `
           :root {
             --editor-accent: light-dark(\(PhonePalette.lightAccent), \(PhonePalette.darkAccent));
-            color: light-dark(#241c23, #f1eaf0);
+            color: light-dark(#221f22, #f8f7f8);
           }
           html, body { color: inherit; }
           .noteText {
@@ -179,7 +219,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
             font: -apple-system-body;
             line-height: calc(22em / 17);
             min-height: calc(100% + var(--note-date-height, 0px));
-            padding: 0 25px 34px;
+            padding: 0 24px 80px;
           }
           .noteText p.note-date {
             text-align: center;
@@ -187,7 +227,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
             line-height: calc(18em / 13);
             margin: 0;
             padding: 6px 0;
-            color: light-dark(#6b5b67, #b8a8b5);
+            color: light-dark(#666167, #adabb1);
             pointer-events: none;
             visibility: hidden;
           }
@@ -202,7 +242,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
           }
           .noteText p[data-note-title]:has(> br.ProseMirror-trailingBreak:only-child)::before {
             content: "Title";
-            color: light-dark(#6b5b67, #b8a8b5);
+            color: light-dark(#666167, #adabb1);
             float: left;
             height: 0;
             pointer-events: none;
@@ -218,6 +258,17 @@ struct PhoneEditorWebView: UIViewRepresentable {
             font: -apple-system-subheadline;
             font-weight: 600;
             line-height: calc(20em / 15);
+          }
+          .noteText ul[data-type="taskList"] > li { gap: 10px; }
+          .noteText ul[data-type="taskList"] > li > label {
+            flex: none;
+            font: inherit;
+          }
+          .noteText ul[data-type="taskList"] > li > label > input[type="checkbox"] {
+            font: inherit;
+            width: calc(22em / 17);
+            height: calc(22em / 17);
+            border-width: 1.5px;
           }
           .noteText pre, .noteText .nn-code-block {
             font-size: 1em;
@@ -253,11 +304,94 @@ struct PhoneEditorWebView: UIViewRepresentable {
         }, { passive: true });
         const editable = document.querySelector("#editor");
         editable.addEventListener("focusin", () => {
+          if (root.classList.contains("show-note-date")) {
+            root.classList.remove("show-note-date");
+            if (window.scrollY < dateHeight()) window.scrollTo(0, dateHeight());
+          }
           window.webkit.messageHandlers.noteEditing.postMessage(true);
         });
         editable.addEventListener("focusout", () => {
           window.webkit.messageHandlers.noteEditing.postMessage(false);
         });
+        const phoneFormatState = editor => {
+          const listItem = editor.isActive("taskItem") ? "taskItem" : "listItem";
+          return JSON.stringify({
+            ...JSON.parse(window.notesEditor.formatState()),
+            bullet: editor.isActive("bulletList"),
+            dash: editor.isActive("dashList"),
+            ordered: editor.isActive("orderedList"),
+            quote: editor.isActive("blockquote"),
+            canIndent: editor.can().sinkListItem(listItem),
+            canOutdent: editor.can().liftListItem(listItem)
+          });
+        };
+        window.phoneFormatting = {
+          open() {
+            const field = document.querySelector(".ProseMirror");
+            const editor = field.editor;
+            editor.setEditable(false, false);
+            field.blur();
+            return phoneFormatState(editor);
+          },
+          close(resumeEditing) {
+            const field = document.querySelector(".ProseMirror");
+            const editor = field.editor;
+            editor.setEditable(true, false);
+            if (resumeEditing) {
+              field.focus({ preventScroll: true });
+              editor.view.focus();
+              editor.commands.scrollIntoView();
+            }
+          },
+          apply(command) {
+            const editor = document.querySelector(".ProseMirror").editor;
+            const listItem = editor.isActive("taskItem") ? "taskItem" : "listItem";
+            if (command === "bold") editor.commands.toggleBold();
+            else if (command === "italic") editor.commands.toggleItalic();
+            else if (command === "underline") editor.commands.toggleUnderline();
+            else if (command === "strike") editor.commands.toggleStrike();
+            else if (command === "indent") editor.commands.sinkListItem(listItem);
+            else if (command === "outdent") editor.commands.liftListItem(listItem);
+            else if (command.startsWith("toggle-highlight:")) {
+              const color = command.slice("toggle-highlight:".length);
+              if (editor.getAttributes("highlight").color) {
+                editor.commands.unsetMark("highlight", { extendEmptyMarkRange: true });
+              } else {
+                editor.commands.setMark("highlight", { color });
+              }
+            } else if (command.startsWith("set-highlight:")) {
+              editor.commands.setMark("highlight", { color: command.slice("set-highlight:".length) });
+            } else {
+              window.notesEditor.format(command);
+            }
+            return phoneFormatState(editor);
+          }
+        };
+        window.insertPhoneChecklistAtEnd = () => {
+          const editable = document.querySelector(".ProseMirror");
+          const editor = editable?.editor;
+          if (!editor?.isEditable) return false;
+
+          const { doc } = editor.state;
+          const end = doc.content.size;
+          const lastBlock = doc.lastChild;
+          const start = lastBlock?.type.name === "paragraph" && lastBlock.content.size === 0
+            ? end - lastBlock.nodeSize
+            : end;
+          const checklist = {
+            type: "taskList",
+            content: [{ type: "taskItem", content: [{ type: "paragraph" }] }]
+          };
+          const inserted = editor.chain()
+            .insertContentAt({ from: start, to: end }, checklist, { updateSelection: false })
+            .setTextSelection(start + 3)
+            .run();
+          if (!inserted) return false;
+
+          // Keep the insertion and focus in one native evaluation so the keyboard opens at the item.
+          editable.focus({ preventScroll: true });
+          return editor.commands.focus(start + 3);
+        };
         """
 }
 

@@ -31,7 +31,11 @@ The most useful screenshots are **Folders**, the **note list**, and an **open sa
 
 ## Install and renew the iPhone test app
 
-Add a separate iOS target and bundle identifier. Sign in to a free Apple Account in Xcode, select the **Personal Team** and **Automatically manage signing**, connect and trust the iPhone, enable Developer Mode, then select the phone in Xcode and press **Run**. The simulator is useful for layout and offline editing. Use the actual phone for installation, microphone, playback, and nearby networking. [Run on a device](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices) · [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+1. Open `macos/Notes.xcodeproj` in Xcode and select the **NotesPhone** scheme.
+2. In **Xcode → Settings → Apple Accounts**, add your Apple Account if needed. Select the **NotesPhone** target and open **Signing & Capabilities**. Enable **Automatically manage signing** and select your **Personal Team**. Keep the team setting local to your checkout. [Run on a device](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
+3. Connect and unlock the iPhone. Accept **Trust This Computer** if prompted. Select the iPhone as the NotesPhone run destination in Xcode.
+4. If Xcode asks for Developer Mode, open **Settings → Privacy & Security → Developer Mode** on the iPhone, enable it, and confirm after the restart. [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+5. Press **⌘R** in Xcode. On the iPhone, open **Swift Notes**, create a sample note, then quit and reopen the app to check that the note is still there. Record the iPhone model, iOS and macOS versions, Xcode version, signing team, and bundle identifier.
 
 Apple says a Personal Team provisioning profile expires **seven days after issuance**. Plan to rebuild and install over the existing app from Xcode regularly. Apple documents this as a personal testing route and does not promise a permanent free install. TestFlight requires Apple Developer Program membership and gives a build up to 90 days of testing. [Apple developer accounts](https://developer.apple.com/help/account/basics/about-your-developer-account) · [TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/)
 
@@ -87,15 +91,9 @@ Before device testing, record the iPhone model and iOS version, the Mac version,
 ## Paste-ready prompt
 
 ```text
-Start the Swift Notes iPhone companion on feature/voice-recorder. The latest published Mac checkpoint for this plan is 8909b31. Use the current checkout and preserve the iPhone planning documents already in the workspace.
+I’m starting Stage 2, the physical iPhone trial for Swift Notes, on feature/voice-recorder. I’ll install NotesPhone with Personal Team signing using the “Install and renew the iPhone test app” section of docs/IOS_COMPANION_PLAN.md. Start by checking whether Swift Notes opens on my iPhone and whether a sample note survives a relaunch. If installation is blocked, help me diagnose the exact Xcode or device error.
 
-Read AGENTS.md, docs/WORKFLOW.md, the current entry in docs/SESSION_HANDOFF.md, and docs/IOS_COMPANION_PLAN.md. Use docs/architecture/ios-and-sync.md for the technical background.
+Use the latest pushed checkpoint on feature/voice-recorder. Read AGENTS.md, docs/WORKFLOW.md, the current entry in docs/SESSION_HANDOFF.md, and Stage 2 in docs/IOS_COMPANION_PLAN.md. Record the iPhone model, iOS and macOS versions, Xcode version, signing team, bundle identifier, and typical recording size. Keep the signing choice local.
 
-I will upload screenshots of Apple Notes on my iPhone after this prompt. Wait until I have uploaded them and typed Start before starting UI design, implementation, or builds.
-
-After Start, review the screenshots and the current Swift Notes Mac app. Explain briefly how the folder list, note list, and editor should work on iPhone. Use the screenshots to understand navigation, density, and how editing controls are revealed. Give Swift Notes its own visual treatment.
-
-Then implement and verify Stage 1 only. Build an iOS target with a disposable library and the basic folder, note list, and editor flow. Reuse existing portable models and TipTap where practical. Verify in the iPhone simulator that I can open, create, edit, quit, and reopen a sample note offline. Keep the Mac behavior and production storage boundaries in place. Leave pairing, two-way sync, and any production library access for later stages.
-
-Record what was built and verified in docs/SESSION_HANDOFF.md. Leave the simulator on the sample note and give me a short plain-language checklist to try it. If the simulator or signing genuinely blocks a step, keep working on the parts you can verify and tell me exactly what you need from me.
+Use disposable sample data and the NotesPhone scheme. Start with sample audio playback, then connect Record Audio and verify microphone permission, playback, and persistence after relaunch. Track the signing expiry and renewal check and the independent export and restore check as Stage 2 follow-ups. Keep pairing, sync, and production data outside this trial. Record what we verify on the physical iPhone in docs/SESSION_HANDOFF.md.
 ```

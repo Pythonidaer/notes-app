@@ -57,16 +57,17 @@ Use iOS system text styles and Dynamic Type. The table gives point size and base
 | Folders and note-list screen titles | Large Title, bold | 34 pt / 41 pt |
 | Folder names and editor body | Body, regular | 17 pt / 22 pt |
 | Editor note title | Title 1, bold | 28 pt / 34 pt |
-| Editor heading and note-list title | Headline, semibold | 17 pt / 22 pt |
-| Editor subheading and note-list section label | Subhead, semibold | 15 pt / 20 pt |
+| Editor heading, note-list title, and note-list section label | Headline, semibold | 17 pt / 22 pt |
+| Editor subheading | Subhead, semibold | 15 pt / 20 pt |
 | Note preview and folder count | Subhead, regular | 15 pt / 20 pt |
 | Note timestamp revealed above the editor title | Footnote, regular and centered | 13 pt / 18 pt |
-| Date in a note row | Caption 1, regular | 12 pt / 16 pt |
+| Date in a search result | Caption 1, regular | 12 pt / 16 pt |
 
 ### iPhone Liquid Glass
 
 Use regular Liquid Glass for the formatting bar and a tinted circular glass surface for Done on iOS 26 and later. The older iOS fallback uses a system material for the bar and a filled pink circle for Done. Apply glass to navigation and editing controls over the app's neutral content surfaces. [Apple Liquid Glass overview](https://developer.apple.com/documentation/technologyoverviews/liquid-glass) · [Applying Liquid Glass to custom SwiftUI views](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views)
 
 - The editing bar is a 48 pt capsule, about 24 pt radius, with 8 pt side margins and 6 pt above the keyboard. Each control has a 70 × 48 pt target and a nominal 23 pt symbol. Aa scrolls with the row. These are Swift Notes dimensions informed by the iPhone reference.
+- Aa opens the bottom Format panel and hides the keyboard. The panel shows paragraph styles, inline formatting, highlight colors, and list controls. Closing it restores the keyboard and caret or selection.
 - Done uses a 44 pt circle, a dark pink background, and a 22 pt white checkmark. Its accessibility label is **Done**. [Apple button guidance](https://developer.apple.com/design/human-interface-guidelines/buttons)
 - New notes focus the title and call up the software keyboard. Existing notes enter editing on a tap. The format bar sits above the system keyboard with its predictive text, and the WebKit form accessory is suppressed. Pull down from the top of the note to reveal the centered timestamp.

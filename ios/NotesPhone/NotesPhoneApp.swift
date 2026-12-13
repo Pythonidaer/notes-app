@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct NotesPhoneApp: App {
@@ -10,31 +11,70 @@ struct NotesPhoneApp: App {
     }
 }
 
-private enum PhoneRoute: Hashable {
+enum PhoneRoute: Hashable {
     case folder(String?)
     case note(String, startsEditing: Bool = false)
 }
 
+enum PhoneFolderCommand: Identifiable {
+    case add(parentID: String?)
+    case rename(Folder)
+    case delete(Folder)
+    case moveFolder(Folder)
+    case moveNotes(Set<String>)
+
+    var id: String {
+        switch self {
+        case .add: "add"
+        case .rename: "rename"
+        case .delete: "delete"
+        case .moveFolder: "move-folder"
+        case .moveNotes: "move-notes"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .add(let parentID): parentID == nil ? "New Folder" : "Add Folder"
+        case .rename: "Rename Folder"
+        case .delete: "Delete Folder"
+        case .moveFolder: "Move This Folder"
+        case .moveNotes: "Move Notes"
+        }
+    }
+}
+
 private struct PhoneLibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var library = PhoneLibrary()
     @State private var path: [PhoneRoute] = []
-    @State private var showCreateError = false
+    @State private var folderOptions: PhoneFolderOptionsPresentation?
+    @State private var nameCommand: PhoneFolderCommand?
+    @State private var folderToDelete: Folder?
+    @State private var moveCommand: PhoneFolderCommand?
+    @State private var operationError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
-            folderList
+            PhoneFoldersScreen(library: library, createNote: { createNote(in: nil) },
+                               openNote: openNote, onCommand: present, reportError: report)
                 .navigationTitle("Folders")
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: PhoneRoute.self) { route in
                     switch route {
                     case .folder(let folderID):
-                        PhoneNoteList(library: library, folderID: folderID) { createNote(in: folderID) }
+                        PhoneNoteList(library: library, folderID: folderID, createNote: { createNote(in: folderID) },
+                                      openNote: openNote, onCommand: present, showOptions: showFolderOptions)
                     case .note(let noteID, let startsEditing):
-                        PhoneNoteScreen(library: library, noteID: noteID, startsEditing: startsEditing)
+                        PhoneNoteScreen(library: library, noteID: noteID, startsEditing: startsEditing) {
+                            createNote(in: library.note(id: noteID)?.folderID)
+                        }
+                        .id(noteID)
                     }
                 }
         }
+        .accessibilityHidden(folderOptions != nil)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = library.saveError {
                 HStack {
@@ -48,10 +88,75 @@ private struct PhoneLibraryView: View {
                 .background(PhonePalette.accentSurface)
             }
         }
-        .alert("Couldn’t create a note", isPresented: $showCreateError) {
+        .overlay {
+            GeometryReader { geometry in
+                if let folderOptions {
+                    let frame = geometry.frame(in: .global)
+                    let button = folderOptions.anchor
+                    let top = max(0, button.minY - frame.minY)
+                    let trailing = max(0, frame.maxX - button.maxX)
+                    let center = UnitPoint(x: (button.midX - frame.minX) / max(frame.width, 1),
+                                           y: (button.midY - frame.minY) / max(frame.height, 1))
+                    PhoneFolderOptions(folder: folderOptions.folder, arrangement: folderOptions.arrangement,
+                                       topInset: top, trailingInset: trailing,
+                                       onCommand: { command in
+                                           showFolderOptions(nil)
+                                           present(command)
+                                       },
+                                       selectNotes: {
+                                           showFolderOptions(nil)
+                                           folderOptions.selectNotes()
+                                       },
+                                       dismiss: { showFolderOptions(nil) })
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.22, anchor: center).combined(with: .opacity))
+                }
+            }
+            .ignoresSafeArea(.container)
+        }
+        .sheet(item: $nameCommand) { command in
+            switch command {
+            case .add(let parentID):
+                PhoneFolderNameEditor(title: command.title, saveLabel: "Add", name: "New Folder") { name in
+                    try library.addFolder(named: name, in: parentID)
+                }
+            case .rename(let folder):
+                PhoneFolderNameEditor(title: command.title, saveLabel: "Save", name: folder.name) { name in
+                    try library.renameFolder(id: folder.id, to: name)
+                }
+            default:
+                EmptyView()
+            }
+        }
+        .confirmationDialog("Delete Folder", isPresented: Binding(get: { folderToDelete != nil }, set: {
+            if !$0 { folderToDelete = nil }
+        }), titleVisibility: .visible, presenting: folderToDelete) { folder in
+            Button("Delete", role: .destructive) { perform { try library.deleteFolder(id: folder.id) } }
+        } message: { folder in
+            Text("Delete “\(folder.name)” and its subfolders? Notes inside will be kept in another folder.")
+        }
+        .sheet(item: $moveCommand) { command in
+            PhoneMovePicker(library: library, command: command) { destinationID in
+                perform {
+                    switch command {
+                    case .moveFolder(let folder):
+                        try library.moveFolder(folder.id, into: destinationID)
+                        if path.last == .folder(folder.id) {
+                            path = library.folderIDs(through: folder.id).map { .folder($0) }
+                        }
+                    case .moveNotes(let ids):
+                        if let destinationID { try library.moveNotes(ids, to: destinationID) }
+                    default:
+                        break
+                    }
+                }
+            }
+        }
+        .alert("Couldn’t complete the change", isPresented: Binding(get: { operationError != nil }, set: {
+            if !$0 { operationError = nil }
+        })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Try again from the note list.")
+            Text(operationError ?? "")
         }
         .task { library.open() }
         .onChange(of: scenePhase) { _, phase in
@@ -59,267 +164,212 @@ private struct PhoneLibraryView: View {
         }
     }
 
-    private var folderList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PhoneHeading(title: "Folders", subtitle: "On this iPhone")
-                if let error = library.loadError {
-                    ContentUnavailableView {
-                        Label("Sample library unavailable", systemImage: "folder.badge.questionmark")
-                    } description: {
-                        Text(error)
-                    } actions: {
-                        Button("Try Again", action: library.open).buttonStyle(.bordered)
-                    }
-                } else if !library.folders.isEmpty {
-                    NavigationLink(value: PhoneRoute.folder(nil)) {
-                        PhoneFolderRow(name: "All Notes", count: library.notes.count, symbol: "square.stack")
-                    }
-                    .buttonStyle(.plain)
-                    .background(PhonePalette.accentSurface, in: .rect(cornerRadius: 17))
-                    .accessibilityIdentifier("folder-all")
-
-                    VStack(spacing: 0) {
-                        ForEach(Array(library.folders.filter { $0.parentID == nil }.enumerated()), id: \.element.id) { index, folder in
-                            if index > 0 { PhoneRowDivider() }
-                            PhoneFolderLink(folder: folder, library: library)
-                        }
-                    }
-                    .background(PhonePalette.surface, in: .rect(cornerRadius: 17))
-                    .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(PhonePalette.divider))
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 16)
-        }
-        .background(PhonePalette.canvas.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !library.folders.isEmpty {
-                HStack {
-                    Spacer()
-                    Button { createNote(in: nil) } label: {
-                        Label("New Note", systemImage: "square.and.pencil")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 48)
-                            .foregroundStyle(PhonePalette.onAccent)
-                            .background(PhonePalette.accent, in: .rect(cornerRadius: 15))
-                    }
-                    .accessibilityIdentifier("new-note")
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 9)
-                .background(PhonePalette.canvas)
-            }
-        }
-    }
-
     private func createNote(in folderID: String?) {
-        do {
+        perform {
             let note = try library.createNote(in: folderID)
-            if path.isEmpty { path.append(.folder(note.folderID)) }
+            if path.isEmpty { path = library.folderIDs(through: note.folderID).map { .folder($0) } }
             path.append(.note(note.id, startsEditing: true))
+        }
+    }
+
+    private func openNote(_ id: String) {
+        path.append(.note(id))
+    }
+
+    private func showFolderOptions(_ options: PhoneFolderOptionsPresentation?) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+            folderOptions = options
+        }
+    }
+
+    private func present(_ command: PhoneFolderCommand) {
+        switch command {
+        case .add, .rename:
+            nameCommand = command
+        case .delete(let folder):
+            folderToDelete = folder
+        case .moveFolder, .moveNotes:
+            moveCommand = command
+        }
+    }
+
+    private func perform(_ operation: () throws -> Void) {
+        do {
+            try operation()
         } catch {
-            showCreateError = true
+            report(error)
         }
+    }
+
+    private func report(_ error: Error) {
+        operationError = error.localizedDescription
     }
 }
 
-private struct PhoneNoteList: View {
-    let library: PhoneLibrary
-    let folderID: String?
-    let createNote: () -> Void
-    @State private var search = ""
-
-    var body: some View {
-        let folderName = library.folderName(id: folderID)
-        let notes = library.notes(in: folderID)
-        let matchingNotes = notes.filter { $0.matchesSearch(search) }
-        let childFolders = folderID.map { id in library.folders.filter { $0.parentID == id } } ?? []
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                PhoneHeading(title: folderName, subtitle: notes.count == 1 ? "1 note" : "\(notes.count) notes")
-                if search.isEmpty, !childFolders.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(Array(childFolders.enumerated()), id: \.element.id) { index, folder in
-                            if index > 0 { PhoneRowDivider() }
-                            PhoneFolderLink(folder: folder, library: library)
-                        }
-                    }
-                    .background(PhonePalette.surface, in: .rect(cornerRadius: 17))
-                    .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(PhonePalette.divider))
-                }
-                if matchingNotes.isEmpty {
-                    if search.isEmpty {
-                        ContentUnavailableView("No Notes", systemImage: "note.text",
-                                               description: Text("Tap New Note to start writing."))
-                    } else {
-                        ContentUnavailableView.search(text: search)
-                    }
-                }
-                ForEach(NoteCalendar.group(matchingNotes)) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(group.label)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(PhonePalette.secondaryInk)
-                            .accessibilityAddTraits(.isHeader)
-                        VStack(spacing: 0) {
-                            ForEach(Array(group.notes.enumerated()), id: \.element.id) { index, note in
-                                if index > 0 { PhoneRowDivider() }
-                                NavigationLink(value: PhoneRoute.note(note.id)) {
-                                    PhoneNoteRow(note: note)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("note-\(note.id)")
-                            }
-                        }
-                        .background(PhonePalette.surface, in: .rect(cornerRadius: 17))
-                        .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(PhonePalette.divider))
-                    }
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 16)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .background(PhonePalette.canvas.ignoresSafeArea())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PhonePalette.canvas, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 10) {
-                HStack(spacing: 9) {
-                    Image(systemName: "magnifyingglass").accessibilityHidden(true)
-                    TextField("Search Notes", text: $search)
-                        .foregroundStyle(PhonePalette.ink)
-                        .submitLabel(.search)
-                    if !search.isEmpty {
-                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .accessibilityLabel("Clear Search")
-                    }
-                }
-                .foregroundStyle(PhonePalette.secondaryInk)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 48)
-                .background(PhonePalette.surface, in: .rect(cornerRadius: 15))
-                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(PhonePalette.divider))
-
-                Button(action: createNote) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 50, height: 48)
-                        .foregroundStyle(PhonePalette.onAccent)
-                        .background(PhonePalette.accent, in: .rect(cornerRadius: 15))
-                }
-                .accessibilityLabel("New Note")
-                .accessibilityIdentifier("new-note")
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 9)
-            .background(PhonePalette.canvas)
-        }
-    }
-}
-
-private struct PhoneHeading: View {
+private struct PhoneFolderNameEditor: View {
     let title: String
-    let subtitle: String
+    let saveLabel: String
+    let saveName: (String) throws -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(.system(.largeTitle, weight: .bold))
-                .foregroundStyle(PhonePalette.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(PhonePalette.secondaryInk)
-        }
+    @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var nameFieldHeight: CGFloat = 48
+    @State private var name: String
+    @State private var errorMessage: String?
+
+    init(title: String, saveLabel: String, name: String, saveName: @escaping (String) throws -> Void) {
+        self.title = title
+        self.saveLabel = saveLabel
+        self.saveName = saveName
+        _name = State(initialValue: name)
     }
-}
-
-private struct PhoneFolderLink: View {
-    let folder: Folder
-    let library: PhoneLibrary
 
     var body: some View {
-        NavigationLink(value: PhoneRoute.folder(folder.id)) {
-            PhoneFolderRow(name: folder.name, count: library.notes(in: folder.id).count, symbol: "folder")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("folder-\(folder.id)")
-    }
-}
-
-private struct PhoneFolderRow: View {
-    let name: String
-    let count: Int
-    let symbol: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(PhonePalette.accent)
-                .frame(width: 33, height: 33)
-                .background(PhonePalette.accent.opacity(0.09), in: .rect(cornerRadius: 9))
-                .accessibilityHidden(true)
-            Text(name)
-                .font(.body)
-                .foregroundStyle(PhonePalette.ink)
-            Spacer()
-            Text(count, format: .number)
-                .font(.subheadline.monospacedDigit())
-                .accessibilityLabel(count == 1 ? "1 note" : "\(count) notes")
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .accessibilityHidden(true)
-        }
-        .foregroundStyle(PhonePalette.secondaryInk)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .contentShape(Rectangle())
-    }
-}
-
-private struct PhoneNoteRow: View {
-    let note: NoteSummary
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(NoteCalendar.listTitle(note.title))
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                PhoneGlassButton(symbol: "xmark", title: "Cancel") { dismiss() }
+                Spacer(minLength: 8)
+                Text(title)
                     .font(.headline)
-                    .foregroundStyle(PhonePalette.ink)
-                    .lineLimit(2)
-                Text(NoteCalendar.listPreview(note.opening))
-                    .font(.subheadline)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                PhoneGlassButton(symbol: "checkmark", title: saveLabel, fill: PhonePalette.confirmation, action: save)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            FolderNameField(name: $name, submit: save)
+                .frame(height: nameFieldHeight)
+                .padding(.horizontal, 17)
+                .background(PhonePalette.field, in: Capsule())
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
             Spacer(minLength: 0)
-            if let date = NoteCalendar.effectiveDate(note) {
-                Text(date, format: Calendar.current.isDateInToday(date)
-                     ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day())
-                    .font(.caption.monospacedDigit())
-                    .fixedSize()
-            }
         }
-        .foregroundStyle(PhonePalette.secondaryInk)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .contentShape(Rectangle())
+        .foregroundStyle(PhonePalette.ink)
+        .padding(PhoneBrowseLayout.inset)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.hidden)
+        .presentationBackground(PhonePalette.surface)
+    }
+
+    private func save() {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        do {
+            try saveName(name)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 
-private struct PhoneRowDivider: View {
+private struct FolderNameField: UIViewRepresentable {
+    @Binding var name: String
+    let submit: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = InitiallySelectedTextField()
+        field.text = name
+        field.placeholder = "Name"
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.textColor = UIColor(PhonePalette.ink)
+        field.tintColor = UIColor(PhonePalette.accent)
+        field.clearButtonMode = .whileEditing
+        field.returnKeyType = .done
+        field.accessibilityIdentifier = "folder-name"
+        field.accessibilityLabel = "Folder name"
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.nameChanged(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.editor = self
+        if field.text != name { field.text = name }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var editor: FolderNameField
+
+        init(_ editor: FolderNameField) { self.editor = editor }
+
+        @objc func nameChanged(_ field: UITextField) { editor.name = field.text ?? "" }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            editor.submit()
+            return false
+        }
+    }
+
+    private final class InitiallySelectedTextField: UITextField {
+        private var hasReceivedInitialFocus = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, !hasReceivedInitialFocus else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, !self.hasReceivedInitialFocus,
+                      self.becomeFirstResponder() else { return }
+                self.hasReceivedInitialFocus = true
+                self.selectedTextRange = self.textRange(from: self.beginningOfDocument, to: self.endOfDocument)
+            }
+        }
+    }
+}
+
+private struct PhoneMovePicker: View {
+    @Environment(\.dismiss) private var dismiss
+    let library: PhoneLibrary
+    let command: PhoneFolderCommand
+    let move: (String?) -> Void
+
     var body: some View {
-        Rectangle()
-            .fill(PhonePalette.divider)
-            .frame(height: 1)
-            .padding(.horizontal, 14)
-            .accessibilityHidden(true)
+        NavigationStack {
+            List {
+                if case .moveFolder(let folder) = command {
+                    destination("Folders", symbol: "folder", id: nil)
+                        .disabled(folder.parentID == nil)
+                }
+                ForEach(library.folderRows()) { row in
+                    destination(row.folder.name, symbol: "folder", id: row.id)
+                        .padding(.leading, CGFloat(min(row.depth, 6)) * 18)
+                        .disabled(!canChoose(row.folder))
+                }
+            }
+            .navigationTitle(command.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func destination(_ name: String, symbol: String, id: String?) -> some View {
+        Button {
+            dismiss()
+            move(id)
+        } label: {
+            Label(name, systemImage: symbol)
+                .foregroundStyle(PhonePalette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+    }
+
+    private func canChoose(_ destination: Folder) -> Bool {
+        if case .moveFolder(let folder) = command {
+            return destination.id != folder.parentID && library.canMoveFolder(folder.id, into: destination.id)
+        }
+        if case .moveNotes(let ids) = command {
+            return ids.contains { library.note(id: $0)?.folderID != destination.id }
+        }
+        return false
     }
 }

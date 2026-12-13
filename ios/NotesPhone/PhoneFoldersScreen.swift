@@ -1,0 +1,263 @@
+import SwiftUI
+
+struct PhoneFoldersScreen: View {
+    let library: PhoneLibrary
+    let createNote: () -> Void
+    let openNote: (String) -> Void
+    let onCommand: (PhoneFolderCommand) -> Void
+    let reportError: (Error) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isEditing = false
+    @State private var rowFrames: [String: CGRect] = [:]
+    @GestureState private var isDragging = false
+    @State private var draggedFolderID: String?
+    @State private var drop: FolderDrop?
+
+    private struct FolderDrop: Equatable {
+        enum Placement { case before, inside, after }
+        let targetID: String
+        let placement: Placement
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if library.isReady {
+                HStack(spacing: 12) {
+                    Spacer()
+                    PhoneGlassButton(symbol: "folder.badge.plus", title: "New Folder") {
+                        onCommand(.add(parentID: nil))
+                    }
+                    if isEditing {
+                        PhoneGlassButton(symbol: "checkmark", title: "Done Editing Folders", fill: PhonePalette.confirmation,
+                                         action: toggleEditing)
+                            .transition(.opacity)
+                    } else {
+                        Button(action: toggleEditing) {
+                            Text("Edit")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(PhonePalette.ink)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .phoneGlass(in: Capsule(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("edit-folders")
+                        .transition(.opacity)
+                    }
+                }
+                .padding(.horizontal, PhoneBrowseLayout.inset)
+                .padding(.vertical, 6)
+            }
+            PhoneBrowseScreen(library: library, title: "Folders", createNote: createNote, openNote: openNote,
+                              searchEnabled: !isEditing) {
+                if let error = library.loadError {
+                    ContentUnavailableView {
+                        Label("Sample library unavailable", systemImage: "folder.badge.questionmark")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Try Again", action: library.open).buttonStyle(.bordered)
+                    }
+                } else if library.isReady {
+                    folderGroup
+                }
+            }
+        }
+        .background(PhonePalette.canvas.ignoresSafeArea())
+    }
+
+    private var folderGroup: some View {
+        let rows = isEditing ? library.folderRows()
+            : library.childFolders(in: nil).map { PhoneLibrary.FolderRow(folder: $0, depth: 0) }
+        return PhoneGroup {
+            if isEditing {
+                PhoneFolderLabel(name: "All Notes", muted: true)
+                    .accessibilityIdentifier("folder-all-edit")
+                    .accessibilityAddTraits(.isButton)
+                    .disabled(true)
+            } else {
+                NavigationLink(value: PhoneRoute.folder(nil)) {
+                    PhoneFolderLabel(name: "All Notes", count: library.notes.count)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("folder-all")
+            }
+            ForEach(rows) { row in
+                if isEditing {
+                    VStack(spacing: 0) {
+                        folderDivider(depth: row.depth)
+                        PhoneFolderEditRow(row: row, library: library, onCommand: onCommand, move: move,
+                                           drag: dragGesture(for: row.id))
+                    }
+                    .overlay(alignment: .trailing) {
+                        Rectangle()
+                            .fill(PhonePalette.divider)
+                            .frame(width: 1)
+                            .padding(.trailing, PhoneBrowseLayout.folderHandleInset)
+                            .padding(.bottom, row.id == rows.last?.id ? 12 : 0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .overlay(alignment: drop?.placement == .after ? .bottom : .top) {
+                        if let drop, drop.targetID == row.id, drop.placement != .inside {
+                            Capsule()
+                                .fill(PhonePalette.accent)
+                                .frame(height: 2)
+                                .padding(.horizontal, 12)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .background(drop?.targetID == row.id && drop?.placement == .inside
+                                ? PhonePalette.accent.opacity(0.16) : .clear)
+                    .opacity(draggedFolderID == row.id ? 0.55 : 1)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("folder-reordering")) } action: {
+                        rowFrames[row.id] = $0
+                    }
+                } else {
+                    folderDivider(depth: row.depth)
+                    PhoneFolderLink(folder: row.folder, library: library)
+                }
+            }
+        }
+        .coordinateSpace(name: "folder-reordering")
+        .onChange(of: Set(rows.map(\.id))) { _, visibleIDs in
+            rowFrames = rowFrames.filter { visibleIDs.contains($0.key) }
+        }
+        .onChange(of: isDragging) { _, dragging in
+            if !dragging { clearDrag() }
+        }
+    }
+
+    private func folderDivider(depth: Int) -> some View {
+        PhoneRowDivider(leading: PhoneBrowseLayout.folderLabelInset + CGFloat(min(depth, 6)) * 16)
+    }
+
+    private func dragGesture(for id: String) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named("folder-reordering"))
+            .updating($isDragging) { _, dragging, _ in dragging = true }
+            .onChanged { value in
+                draggedFolderID = id
+                drop = dropTarget(at: value.location, dragging: id)
+            }
+            .onEnded { value in
+                defer { clearDrag() }
+                guard let drop = dropTarget(at: value.location, dragging: id),
+                      let target = library.folder(id: drop.targetID) else { return }
+                switch drop.placement {
+                case .before: _ = move(id, target.parentID, target.id)
+                case .inside: _ = move(id, target.id, nil)
+                case .after: _ = move(id, target.parentID, library.siblingAfter(target)?.id)
+                }
+            }
+    }
+
+    private func dropTarget(at location: CGPoint, dragging id: String) -> FolderDrop? {
+        guard let (targetID, bounds) = rowFrames.first(where: { $0.value.contains(location) }),
+              targetID != id, let target = library.folder(id: targetID) else { return nil }
+        let edge = min(15, bounds.height / 3)
+        let placement: FolderDrop.Placement
+        if location.y < bounds.minY + edge {
+            placement = .before
+        } else if location.y > bounds.maxY - edge {
+            placement = .after
+        } else if location.x >= bounds.maxX - PhoneBrowseLayout.folderHandleInset {
+            guard let source = rowFrames[id] else { return nil }
+            placement = source.midY > bounds.midY ? .before : .after
+        } else {
+            placement = .inside
+        }
+        let parentID = placement == .inside ? target.id : target.parentID
+        guard library.canMoveFolder(id, into: parentID) else { return nil }
+        return FolderDrop(targetID: targetID, placement: placement)
+    }
+
+    private func clearDrag() {
+        draggedFolderID = nil
+        drop = nil
+    }
+
+    private func toggleEditing() {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { isEditing.toggle() }
+    }
+
+    private func move(_ id: String, _ parentID: String?, _ siblingID: String?) -> Bool {
+        guard library.canMoveFolder(id, into: parentID) else { return false }
+        do {
+            try withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
+                try library.moveFolder(id, into: parentID, before: siblingID)
+            }
+            return true
+        } catch {
+            reportError(error)
+            return false
+        }
+    }
+}
+
+private struct PhoneFolderEditRow<Drag: Gesture>: View {
+    let row: PhoneLibrary.FolderRow
+    let library: PhoneLibrary
+    let onCommand: (PhoneFolderCommand) -> Void
+    let move: (String, String?, String?) -> Bool
+
+    let drag: Drag
+
+    private var folder: Folder { row.folder }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            PhoneFolderLabel(name: folder.name, depth: row.depth)
+            Menu {
+                Button { onCommand(.add(parentID: folder.id)) } label: {
+                    Label("Add Folder", systemImage: "folder.badge.plus")
+                }
+                Button { onCommand(.rename(folder)) } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+                Button(role: .destructive) { onCommand(.delete(folder)) } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 21))
+                    .foregroundStyle(PhonePalette.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Actions for \(folder.name)")
+            .accessibilityIdentifier("folder-actions-\(folder.id)")
+
+            Image(systemName: "line.3.horizontal")
+                .font(.body.weight(.medium))
+                .foregroundStyle(PhonePalette.secondaryInk)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .highPriorityGesture(drag)
+                .accessibilityLabel("Reorder \(folder.name)")
+                .accessibilityIdentifier("folder-reorder-\(folder.id)")
+                .accessibilityAdjustableAction(adjustOrder)
+                .accessibilityAction(named: Text("Move Out One Level"), moveOut)
+                .accessibilityAction(named: Text("Choose Destination")) { onCommand(.moveFolder(folder)) }
+        }
+        .padding(.trailing, 7)
+        .contentShape(Rectangle())
+    }
+
+    private func adjustOrder(_ direction: AccessibilityAdjustmentDirection) {
+        let siblings = library.childFolders(in: folder.parentID)
+        guard let index = siblings.firstIndex(where: { $0.id == folder.id }) else { return }
+        switch direction {
+        case .decrement where index > siblings.startIndex:
+            _ = move(folder.id, folder.parentID, siblings[index - 1].id)
+        case .increment where index + 1 < siblings.endIndex:
+            _ = move(folder.id, folder.parentID, library.siblingAfter(siblings[index + 1])?.id)
+        default: break
+        }
+    }
+
+    private func moveOut() {
+        guard let parent = library.folder(id: folder.parentID) else { return }
+        _ = move(folder.id, parent.parentID, library.siblingAfter(parent)?.id)
+    }
+}

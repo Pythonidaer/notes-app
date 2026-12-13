@@ -201,6 +201,11 @@
 		180000000000000000000040 /* PhonePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhonePalette.swift; sourceTree = "<group>"; };
 		180000000000000000000041 /* PhoneLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLibrary.swift; sourceTree = "<group>"; };
 		180000000000000000000042 /* PhoneLibraryDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLibraryDatabase.swift; sourceTree = "<group>"; };
+		180000000000000000000043 /* PhoneBrowseScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneBrowseScreen.swift; sourceTree = "<group>"; };
+		180000000000000000000044 /* PhoneFoldersScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFoldersScreen.swift; sourceTree = "<group>"; };
+		180000000000000000000045 /* PhoneNoteList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNoteList.swift; sourceTree = "<group>"; };
+		180000000000000000000046 /* PhoneFolderOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFolderOptions.swift; sourceTree = "<group>"; };
+		180000000000000000000047 /* PhoneFormatPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFormatPanel.swift; sourceTree = "<group>"; };
 		18000000000000000000001C /* OfflineNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineNotesTests.swift; sourceTree = "<group>"; };
 		180000000000000000000003 /* NotesPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NotesPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		180000000000000000000004 /* NotesPhoneUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotesPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -215,6 +220,11 @@
 		180000000000000000000030 /* NoteCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013; };
 		180000000000000000000031 /* ReadingHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015; };
 		180000000000000000000032 /* EditorFileServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016; };
+		180000000000000000000033 /* PhoneBrowseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000043; };
+		180000000000000000000034 /* PhoneFoldersScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000044; };
+		180000000000000000000035 /* PhoneNoteList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000045; };
+		180000000000000000000036 /* PhoneFolderOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000046; };
+		180000000000000000000037 /* PhoneFormatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000047; };
 		18000000000000000000001D /* OfflineNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000001C; };
 		18000000000000000000001E /* Editor in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041; };
 
@@ -348,6 +358,11 @@
 				180000000000000000000040 /* PhonePalette.swift */,
 				180000000000000000000041 /* PhoneLibrary.swift */,
 				180000000000000000000042 /* PhoneLibraryDatabase.swift */,
+				180000000000000000000046 /* PhoneFolderOptions.swift */,
+				180000000000000000000047 /* PhoneFormatPanel.swift */,
+				180000000000000000000045 /* PhoneNoteList.swift */,
+				180000000000000000000044 /* PhoneFoldersScreen.swift */,
+				180000000000000000000043 /* PhoneBrowseScreen.swift */,
 			);
 			name = NotesPhone;
 			path = ../ios/NotesPhone;
@@ -490,6 +505,11 @@
 				180000000000000000000030 /* NoteCalendar.swift in Sources */,
 				180000000000000000000031 /* ReadingHTML.swift in Sources */,
 				180000000000000000000032 /* EditorFileServer.swift in Sources */,
+				180000000000000000000036 /* PhoneFolderOptions.swift in Sources */,
+				180000000000000000000037 /* PhoneFormatPanel.swift in Sources */,
+				180000000000000000000035 /* PhoneNoteList.swift in Sources */,
+				180000000000000000000034 /* PhoneFoldersScreen.swift in Sources */,
+				180000000000000000000033 /* PhoneBrowseScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
