@@ -1,6 +1,6 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md) and the [Aa formatting production release](#aa-formatting-production-release). Earlier entries record project history and evidence.
+Start with the [session workflow](WORKFLOW.md), the [iPhone editor review handoff](#iphone-editor-review), and the [next-session iPhone TODOs](NEXT_SESSION_IPHONE_UI.md). The latest Mac release is the [Aa formatting production release](#aa-formatting-production-release).
 
 ## Repository state
 
@@ -1269,3 +1269,31 @@ On December 12, 2026, Johnny confirmed UAT and approved promotion. The productio
 Production Notes (PID `96485`) completed its normal save-before-quit flow. The signed release replaced `~/Applications/Notes.app` and the standard `macos/.derived/Build/Products/Debug/Notes.app` through atomic bundle exchanges. Both installed copies passed strict signature verification. Their exact signed predecessors, both CDHash `af090cc8f93b6429be837d9a057213d10818cd8b`, are under `~/NotesBackups/notes-app/aa-production-20261212.dpEFjH/` in `pinned-prior/Notes.app` and `canonical-prior/Notes.app`.
 
 Opening the installed path launched PID `28956`. After a normal quit, pressing the existing Dock item reopened the updated pinned executable as PID `29498`, with the expected production database open. The SQLite file’s SHA-256 matched the quiescent baseline after the first launch, after quit, and after the Dock relaunch. Production acceptance in this session covered launch and installation. Formatting was exercised on the approved synthetic Dev fixture. Apple Notes and Notes Dev stayed running, and Cursor was brought forward after the Dock check.
+
+### iPhone companion kickoff
+
+The [iPhone companion implementation plan](IOS_COMPANION_PLAN.md) records the numbered checklist, personal iPhone signing workflow, proposed screens, sync review decisions, and recovery criteria. It includes a [paste-ready session prompt](IOS_COMPANION_PLAN.md#paste-ready-prompt). Johnny plans to attach screenshots of Apple Notes on iPhone and then type **Start**. The first implementation is the offline iPhone simulator app with sample data. The latest published Mac checkpoint is `8909b31` on `feature/voice-recorder`. This handoff adds planning documents only.
+
+### iPhone companion Stage 1
+
+On December 12, 2026, Stage 1 landed as local changes on `feature/voice-recorder` at Mac checkpoint `8909b31`. The **NotesPhone** scheme in `macos/Notes.xcodeproj` builds the **Swift Notes** iPhone app with bundle ID `com.pythonidaer.notes.swift.ios`. It follows the simulator appearance and uses a Swift Notes pink accent in both modes. The provisional deployment target is iOS 17. The exercised runtime was iOS 27.0 in Xcode 27.0.
+
+- Folders show note counts and nested folders. The note list shows date groups and previews, supports local search, and has a New Note button. In the editor, the keyboard reveals a horizontally scrollable format bar and a pink Done action. The system keyboard also has its own navigation strip on iOS 27. The attachment and drawing buttons are disabled.
+- The phone shares the Mac's TipTap bundle, title and body HTML format, preview extraction, and date grouping. Its SwiftUI navigation and UIKit WebKit wrapper load only bundled editor resources. The phone's versioned SQLite database is created and seeded in its app sandbox. Each editor update saves locally. Pairing, sync, physical-phone signing, audio, and production-library access are later stages.
+- The iPhone UI test passed folder and subfolder navigation, opening a sample, creating a note, typing a title and body, making the body bold, tapping Done, quitting, relaunching, and reopening the saved draft. The rerun in disposable simulator **Swift Notes Stage 1 Test** (`065B617C-A241-4837-9D80-19C17CBBCB19`) used a temporary diagnostic that denied native IPv4 and IPv6 socket creation for both app launches (PIDs `88943` and `89457`). The local-only WebKit resource policy remained active. The reopened draft `c7c9e039-c61f-4399-af5e-fe3e30fddd67` also retained its `<strong>` markup in SQLite. The test simulator is shut down.
+- The full serial `npm run test:dev` suite passed 198 macOS tests and 12 editor tests. A separate build-only run of the **Notes** Mac scheme succeeded. Mac UI review reused signed Notes Dev PID `14243` with **Notes Dev Review** via the supported launcher. The running Mac apps were preserved.
+- The review build is `/private/tmp/notes-iphone-stage1/DerivedData/Build/Products/Debug-iphonesimulator/NotesPhone.app`. The installed executable matched the build and passed signature verification. **iPhone 18 Pro** (`BEC89F44-ACD3-458F-A7A3-E6F8160963B8`) is in dark mode with PID `89578` and **Evening field notes** (`field-notes`) visible under **Notes**. It uses the six-note sample fixture in `Library/Application Support/Sample Notes.sqlite` inside data container `3F109B1F-ECE4-4FA7-B1A8-479647660031`. Screenshots, UI test results, and build logs are under `/private/tmp/notes-iphone-stage1/`.
+
+To review, tap the sample note to see the editing bar, then use Done and Back to return to the list. Tap New Note, type a title and a line of text, tap Done, quit Swift Notes, and reopen the note. The next stage in the [iPhone companion plan](IOS_COMPANION_PLAN.md#build-in-stages) is a physical-phone trial.
+
+### iPhone editor review
+
+On December 12, 2026, the Stage 1 editor got a Liquid Glass formatting bar, a dark pink Done checkmark, and iOS Dynamic Type roles. Aa scrolls away with the tools. The note opens at the title with an empty navigation center. Pull down near the top to reveal the centered timestamp. The editor suppresses the WebKit form accessory using the responder's `inputAccessoryView` override. New Note focuses the title as soon as it opens. See the [iPhone typography and Liquid Glass specs](../typography.md#iphone).
+
+- The iOS 27.0 test simulator `065B617C-A241-4837-9D80-19C17CBBCB19` showed the software keyboard when tapping a sample, creating a draft, and tapping that draft after relaunch. The draft's body formatting persisted. Dark-mode captures show the single bar above the keyboard, Aa scrolled offscreen, and the timestamp revealed after a pull. The test device is shut down.
+- The serial suite passed 198 macOS tests and 12 JavaScript editor tests. This follow-up changed the iPhone screens, bridge, and UI test. It kept the shared TipTap editor and the earlier Mac checkpoint.
+- The review build is `/private/tmp/notes-iphone-editor-review/DerivedData/Build/Products/Debug-iphonesimulator/NotesPhone.app`. The installed executable matched the build and passed signature verification. The **iPhone 18 Pro** review simulator `BEC89F44-ACD3-458F-A7A3-E6F8160963B8` was left in dark mode with **Evening field notes** (`field-notes`) open in PID `44840`. The seven note IDs and modification timestamps matched across reinstall, including the review draft `13c4da8e-f5ea-4942-8c09-83882a26d902`. Logs and captures are under `/private/tmp/notes-iphone-editor-review/`.
+
+On December 13, 2026, Johnny unchecked **Device → Keyboard → Simulate Hardware Keyboard** in Device Hub and confirmed the software keyboard appeared and New Note worked. He reported that some of the Liquid Glass styling looked better. The running review app, PID `95062`, still uses the installed review build and its sample SQLite database.
+
+Johnny’s 25 follow-up items are in the [next-session iPhone TODOs](NEXT_SESSION_IPHONE_UI.md). They cover Folders and shared search, nested-folder and note-list controls, and actions on an open note. The checklist includes a recording request for the Sort By and Group By Date transitions and records the timestamp interpretation for item 19. The Stage 1 checkpoint includes the reviewed build’s source and these TODOs.

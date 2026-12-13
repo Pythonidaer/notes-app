@@ -15,6 +15,7 @@ Source: https://www.swift.org/documentation/api-design-guidelines/
 - Handle routine operations yourself within the approved development scope. Use local automation for process inspection, launch, activation, normal quit, relaunch, and navigation, including opening the audio sidebar and transcript view.
 - Announce when UI interaction starts and when it stops. Clearly distinguish working, waiting for me, and done.
 - Ask for manual help only when a concrete blocker requires it. Explain the action needed and why.
+- When a screenshot cannot show a UI transition or timing issue, ask me to press **⌘⇧5** and record the relevant area. Tell me the starting state, the action to take, and the ending state to capture. I can attach the short recording or a GIF.
 - Bring Cursor to the foreground with available local automation when finished or waiting for my response. If visual review requires Notes to stay visible, say so.
 - These preferences do not expand production-data access or authorize publishing.
 

@@ -1,5 +1,7 @@
-import AppKit
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 
 enum LibraryError: Error, Equatable, LocalizedError {
     case missingDatabase
@@ -38,6 +40,7 @@ enum AudioPathError: Error, Equatable, LocalizedError {
     }
 }
 
+#if os(macOS)
 enum LibraryDrag {
     static var current: String?
     static let pasteboardType = NSPasteboard.PasteboardType("com.pythonidaer.notes.drag")
@@ -57,6 +60,7 @@ enum LibraryDrag {
         return item
     }
 }
+#endif
 
 /// The note or folder carried by a library drag.
 enum DraggedItem: Equatable {
@@ -319,6 +323,7 @@ enum NoteSearch {
         return "..." + snippet
     }
 
+    #if os(macOS)
     /// Measured in Notes, dark mode. Matched letters in a search result.
     static func matchColor(in appearance: NSAppearance) -> NSColor {
         let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -327,6 +332,7 @@ enum NoteSearch {
         }
         return NSColor(srgbRed: 168.0 / 255, green: 40.0 / 255, blue: 168.0 / 255, alpha: 1)
     }
+    #endif
 
     private static func contains(_ term: String, in text: String) -> Bool {
         text.range(of: term, options: matchOptions) != nil

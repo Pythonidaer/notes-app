@@ -1,6 +1,6 @@
 # iOS companion, local storage, and nearby sync
 
-Status: proposed. This is the same library format and feature domain with an iOS-specific interface, not a direct build of the AppKit app.
+Status: proposed. The iPhone uses the same note format and feature domain through an iOS-specific interface. The [iPhone companion implementation plan](../IOS_COMPANION_PLAN.md) defines the screens, review decisions, recovery checks, and stage boundaries.
 
 ## What must change first
 
@@ -26,7 +26,7 @@ Each device works offline. Sync transfers records/files, never the live SQLite f
 
 ## Bluetooth: feasibility and tradeoffs
 
-The goal is nearby synchronization without a server. Recommend Network framework with Bonjour discovery and peer-to-peer Wi-Fi enabled as the first transport spike. This can work without an internet connection; confirm discovery/transfer on the actual Mac/phone and selected OS versions.
+The goal is nearby synchronization without a server. Start with Network framework and Bonjour discovery on a shared Wi-Fi network. Test direct peer-to-peer Wi-Fi on the actual Mac, iPhone, and supported OS versions once that path works. Both approaches can work without an internet connection.
 
 Apple now documents Multipeer Connectivity as deprecated (2026) and recommends Network framework. Its Mac transport description does not offer the same Bluetooth transport as iOS. Do not advertise it as Bluetooth-only Mac–iPhone synchronization.
 
@@ -48,7 +48,7 @@ Use libraryID, deviceID, protocolVersion, schemaVersion, messageID, and per-devi
 1. Handshake authenticates paired devices and checks compatible library/schema/protocol versions.
 2. Exchange per-peer checkpoints and bounded change manifests.
 3. Fetch missing entity revisions; duplicate message application is idempotent.
-4. Resolve non-conflicting changes transactionally; retain concurrent changes.
+4. Preview incoming and outgoing changes. Apply selected changes transactionally after review and retain concurrent revisions until the user resolves them.
 5. Transfer missing audio by asset ID/hash in bounded chunks with resume checkpoints.
 6. Verify bytes/hash and atomic rename before marking an asset available.
 7. Acknowledge only durable commits; advance checkpoints after persistence.
@@ -61,7 +61,7 @@ Attachments reference immutable asset IDs; replacing audio creates a new asset. 
 
 ## iOS scope and Apple Notes import
 
-First iOS milestone: browse/create/edit notes offline and play an imported attachment. Then recording and practice. Keep training on Mac; mobile inference is a later benchmark decision.
+The first iOS milestone covers browsing, creating, and editing disposable notes offline in the simulator. Imported audio playback and recording follow in the physical-phone trial. Keep training on Mac. Mobile inference and practice are later milestones.
 
 This custom app's sync does not automatically read Apple's Notes database or Apple Notes iCloud data. Importing existing iPhone Notes needs its own supported user-driven export/import investigation. Do not promise a public API that exposes the entire Apple Notes library. Keep that work outside the sync MVP.
 

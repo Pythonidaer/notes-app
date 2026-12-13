@@ -162,6 +162,7 @@ enum ReadingHTML {
         return html.range(of: "href=\"file:", options: options) != nil
     }
 
+    #if os(macOS)
     static func document(
         body: String,
         colorScheme: String,
@@ -194,6 +195,7 @@ enum ReadingHTML {
         </html>
         """
     }
+    #endif
 
     enum AudioEdit {
         case remove
@@ -524,6 +526,7 @@ enum ReadingHTML {
     }
 }
 
+#if os(macOS)
 private enum ReadingStyle {
     static let rules = """
     html, body {
@@ -644,3 +647,5 @@ private enum ReadingStyle {
     audio { display: block; width: 100%; margin: 0.35rem 0; }
     """
 }
+
+#endif
