@@ -219,6 +219,15 @@ final class PhoneLibrary {
         retrySaves()
     }
 
+    func deleteNote(id: String) throws {
+        guard let database else { throw LibraryError.message("The sample library is unavailable.") }
+        try database.deleteNote(id: id)
+        pendingIDs.remove(id)
+        details.removeValue(forKey: id)
+        notes.removeAll { $0.id == id }
+        retrySaves()
+    }
+
     func retrySaves() {
         guard let database else { return }
         for id in pendingIDs {

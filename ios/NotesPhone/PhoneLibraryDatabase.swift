@@ -59,6 +59,13 @@ final class PhoneLibraryDatabase {
         }
     }
 
+    func deleteNote(id: String) throws {
+        try execute("DELETE FROM notes WHERE id = ?", [id])
+        guard sqlite3_changes(connection) == 1 else {
+            throw LibraryError.message("This note is missing from the sample library.")
+        }
+    }
+
     func insert(_ folder: Folder) throws {
         try execute("INSERT INTO folders VALUES (?, ?, ?, ?, ?)",
                     [folder.id, folder.name, folder.parentID, String(folder.position), folder.createdAt])

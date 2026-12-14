@@ -7,6 +7,8 @@ struct PhoneNoteScreen: View {
     let createNote: () -> Void
     @StateObject private var editor = PhoneEditor()
     @State private var showsRecordingInfo = false
+    @State private var deletionError: String?
+    @Environment(\.dismiss) private var dismiss
     @State private var preferredHighlight = PhoneHighlightColor.pink
     @State private var highlightPaletteAnchor: CGRect?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,6 +19,7 @@ struct PhoneNoteScreen: View {
 
     var body: some View {
         PhoneEditorWebView(noteID: noteID, library: library, editor: editor, startsEditing: startsEditing)
+            .overlay(alignment: .top) { pulledDate }
             .opacity(editor.loadState == .ready ? 1 : 0)
             .accessibilityHidden(editor.loadState != .ready)
             .overlay {
@@ -40,17 +43,11 @@ struct PhoneNoteScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
-                if editor.isEditing || editor.showsFormatPanel {
-                    if #available(iOS 26, *) {
-                        ToolbarItem(placement: .confirmationAction) {
-                            doneButton
-                        }
+                if #available(iOS 26, *) {
+                    ToolbarItem(placement: .topBarTrailing) { noteToolbar }
                         .sharedBackgroundVisibility(.hidden)
-                    } else {
-                        ToolbarItem(placement: .confirmationAction) {
-                            doneButton
-                        }
-                    }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) { noteToolbar }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -77,6 +74,13 @@ struct PhoneNoteScreen: View {
             }
             .onChange(of: editor.showsFormatPanel) { _, shown in
                 if !shown { highlightPaletteAnchor = nil }
+            }
+            .alert("Couldn’t Delete Note", isPresented: Binding(
+                get: { deletionError != nil }, set: { if !$0 { deletionError = nil } }
+            )) {
+                Button("OK", role: .cancel) { deletionError = nil }
+            } message: {
+                Text(deletionError ?? "")
             }
             .alert("Record Audio", isPresented: $showsRecordingInfo) {
                 Button("OK", role: .cancel) {}
@@ -128,6 +132,76 @@ struct PhoneNoteScreen: View {
         preferredHighlight = color
         editor.applyPanelFormat("set-highlight:\(color.rawValue)")
         dismissHighlightPalette()
+    }
+
+    /// The document date stays out of the text layout. This label fills only the gap opened by a pull.
+    private var pulledDate: some View {
+        Group {
+            if !editor.isEditing, editor.pullDistance > 1, !editor.dateHeading.isEmpty {
+                Text(editor.dateHeading)
+                    .font(.footnote)
+                    .foregroundStyle(PhonePalette.secondaryInk)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 6)
+                    .frame(height: editor.pullDistance, alignment: .bottom)
+                    .clipped()
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(nil, value: editor.pullDistance)
+    }
+
+    private var showsDone: Bool { editor.isEditing || editor.showsFormatPanel }
+
+    // A persistent toolbar slot keeps insertion/removal out of navigation-bar layout.
+    private var noteToolbar: some View {
+        ZStack(alignment: .trailing) {
+            Menu {
+                Button(action: editor.findInNote) {
+                    Label("Find in Note", systemImage: "magnifyingglass")
+                }
+                Button {} label: { Label("Move Note", systemImage: "folder") }
+                    .disabled(true)
+                Button {} label: { Label("Use Light Background", systemImage: "sun.max") }
+                    .disabled(true)
+                Button(role: .destructive, action: deleteNote) {
+                    Label("Delete", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(PhonePalette.ink)
+                    .frame(width: 44, height: 44)
+                    .phoneGlass(in: Circle(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 44, height: 44)
+            .menuOrder(.fixed)
+            .accessibilityLabel("Note Actions")
+            .accessibilityIdentifier("note-actions")
+            .offset(x: showsDone ? -56 : 0)
+
+            doneButton
+                .opacity(showsDone ? 1 : 0)
+                .scaleEffect(showsDone || reduceMotion ? 1 : 0.65)
+                .offset(x: showsDone || reduceMotion ? 0 : -28)
+                .allowsHitTesting(showsDone)
+                .accessibilityHidden(!showsDone)
+        }
+        .frame(width: 100, height: 44, alignment: .trailing)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: showsDone)
+        .disabled(editor.loadState != .ready)
+    }
+
+    private func deleteNote() {
+        editor.finishEditing()
+        do {
+            try library.deleteNote(id: noteID)
+            dismiss()
+        } catch {
+            deletionError = error.localizedDescription
+        }
     }
 
     private var doneButton: some View {

@@ -7,6 +7,10 @@ final class PhoneEditor: ObservableObject {
     @Published var loadState = LoadState.loading
     @Published private(set) var showsFormatPanel = false
     @Published private(set) var formatState = PhoneFormatState()
+    /// Distance the note is pulled below its resting top, in points. Zero hides the date.
+    @Published private(set) var pullDistance: CGFloat = 0
+    /// The note’s modified date, shown only while `pullDistance` is positive.
+    @Published private(set) var dateHeading = ""
     weak var webView: WKWebView?
 
     enum LoadState {
@@ -54,11 +58,25 @@ final class PhoneEditor: ObservableObject {
         webView?.evaluateJavaScript("window.insertPhoneChecklistAtEnd()")
     }
 
+    func findInNote() {
+        guard loadState == .ready else { return }
+        finishEditing()
+        webView?.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
+
     func finishEditing() {
         closeFormatPanel(resumeEditing: false)
         webView?.endEditing(true)
         webView?.evaluateJavaScript("document.activeElement?.blur()")
         isEditing = false
+    }
+
+    /// Tracks a top overscroll. The HTML date is clipped above the document, so the note screen draws this distance natively.
+    func updatePull(distance: CGFloat, heading: String) {
+        let next: CGFloat = distance > 1 ? distance : 0
+        guard abs(next - pullDistance) > 0.5 else { return }
+        if next > 0 { dateHeading = heading }
+        pullDistance = next
     }
 
     func reload() {
@@ -93,11 +111,16 @@ struct PhoneEditorWebView: UIViewRepresentable {
         config.setURLSchemeHandler(EditorFileServer(directory: resources, localOnly: true),
                                    forURLScheme: EditorFileServer.pageURL.scheme!)
         let webView = NoteEditingWebView(frame: .zero, configuration: config)
+        // SwiftUI already places this view below the navigation bar. UIKit's
+        // automatic insets must not add a second navigation-bar offset.
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.isFindInteractionEnabled = true
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.navigationDelegate = context.coordinator
         editor.webView = webView
+        context.coordinator.observePull(on: webView.scrollView)
         webView.load(URLRequest(url: EditorFileServer.pageURL))
         return webView
     }
@@ -105,6 +128,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.stopObservingPull()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "noteChanged")
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "noteEditing")
         webView.navigationDelegate = nil
@@ -117,6 +141,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
         private weak var editor: PhoneEditor?
         private var lastRevision = -1
         private var shouldFocusOnLoad: Bool
+        private var pullObservation: NSKeyValueObservation?
 
         init(noteID: String, library: PhoneLibrary, editor: PhoneEditor, startsEditing: Bool) {
             self.noteID = noteID
@@ -149,7 +174,8 @@ struct PhoneEditorWebView: UIViewRepresentable {
                 if (timestamp) {
                   const height = Math.ceil(timestamp.getBoundingClientRect().height);
                   document.documentElement.style.setProperty("--note-date-height", height + "px");
-                  window.scrollTo(0, height);
+                  // The date sits above the document; no synthetic scroll offset is needed.
+                  window.scrollTo(0, 0);
                 }
                 return true;
                 """,
@@ -170,6 +196,23 @@ struct PhoneEditorWebView: UIViewRepresentable {
                         """)
                 }
             }
+        }
+
+        func observePull(on scrollView: UIScrollView) {
+            pullObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+                guard let self, Thread.isMainThread else { return }
+                let pulled = max(0, -(scrollView.contentOffset.y + scrollView.adjustedContentInset.top))
+                MainActor.assumeIsolated {
+                    let heading = NoteCalendar.parse(self.library.note(id: self.noteID)?.modifiedAtSource)?
+                        .formatted(date: .abbreviated, time: .shortened) ?? ""
+                    self.editor?.updatePull(distance: pulled, heading: heading)
+                }
+            }
+        }
+
+        func stopObservingPull() {
+            pullObservation?.invalidate()
+            pullObservation = nil
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -222,10 +265,14 @@ struct PhoneEditorWebView: UIViewRepresentable {
             color: inherit;
             font: -apple-system-callout;
             line-height: calc(21em / 16);
-            min-height: calc(100% + var(--note-date-height, 0px));
+            min-height: 100%;
             padding: 0 24px 80px;
           }
           .noteText p.note-date {
+            position: absolute;
+            top: calc(-1 * var(--note-date-height, 30px));
+            left: 24px;
+            right: 24px;
             text-align: center;
             font: -apple-system-footnote;
             line-height: calc(18em / 13);
@@ -300,17 +347,10 @@ struct PhoneEditorWebView: UIViewRepresentable {
         document.addEventListener("wheel", event => {
           if (event.deltaY < 0) revealDateNearTop();
         }, { passive: true });
-        window.addEventListener("scroll", () => {
-          const height = dateHeight();
-          if (height && !root.classList.contains("show-note-date") && window.scrollY < height) {
-            window.scrollTo(0, height);
-          }
-        }, { passive: true });
         const editable = document.querySelector("#editor");
         editable.addEventListener("focusin", () => {
           if (root.classList.contains("show-note-date")) {
             root.classList.remove("show-note-date");
-            if (window.scrollY < dateHeight()) window.scrollTo(0, dateHeight());
           }
           window.webkit.messageHandlers.noteEditing.postMessage(true);
         });

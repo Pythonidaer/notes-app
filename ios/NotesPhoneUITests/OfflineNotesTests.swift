@@ -2,6 +2,81 @@ import XCTest
 
 final class OfflineNotesTests: XCTestCase {
     @MainActor
+    func testNoteActionsAndEditingTransitions() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let titleText = "Transition review \(UUID().uuidString.prefix(5))"
+        app.buttons["new-note"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let field = app.webViews.textViews["Note body"]
+        field.typeText(titleText + "\n")
+        field.typeText("Willow ")
+        field.typeText("Birch ")
+        field.typeText("Willow")
+        XCTAssertTrue(app.webViews.staticTexts["Willow Birch Willow"].waitForExistence(timeout: 5))
+        app.buttons["finish-editing"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let title = app.webViews.staticTexts[titleText]
+        let body = app.webViews.staticTexts["Willow Birch Willow"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let titleFrame = title.frame
+        let bodyFrame = body.frame
+        let actions = app.buttons["note-actions"]
+        let readingActions = actions.frame
+        for _ in 0..<2 {
+            body.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertEqual(title.frame.minY, titleFrame.minY, accuracy: 1)
+            XCTAssertEqual(title.frame.size.height, titleFrame.size.height, accuracy: 1)
+            XCTAssertEqual(body.frame.minY, bodyFrame.minY, accuracy: 1)
+            XCTAssertEqual(body.frame.width, bodyFrame.width, accuracy: 1)
+            XCTAssertLessThan(actions.frame.midX, readingActions.midX - 40)
+            XCTAssertEqual(actions.frame.midY, readingActions.midY, accuracy: 1)
+            XCTAssertEqual(app.buttons["finish-editing"].frame.midY, readingActions.midY, accuracy: 1)
+            XCTAssertEqual(app.buttons["finish-editing"].frame.midX, readingActions.midX, accuracy: 1)
+            app.buttons["finish-editing"].tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(title.frame.minY, titleFrame.minY, accuracy: 1)
+            XCTAssertEqual(body.frame.minY, bodyFrame.minY, accuracy: 1)
+            XCTAssertEqual(actions.frame.midX, readingActions.midX, accuracy: 1)
+        }
+        actions.tap()
+        XCTAssertTrue(app.buttons["Find in Note"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Move Note"].isEnabled)
+        XCTAssertFalse(app.buttons["Use Light Background"].isEnabled)
+        XCTAssertLessThan(app.buttons["Find in Note"].frame.minY, app.buttons["Move Note"].frame.minY)
+        XCTAssertLessThan(app.buttons["Move Note"].frame.minY, app.buttons["Use Light Background"].frame.minY)
+        XCTAssertLessThan(app.buttons["Use Light Background"].frame.minY, app.buttons["Delete"].frame.minY)
+        app.buttons["Find in Note"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("Willow")
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Find two matches in disposable note"
+        capture.lifetime = .keepAlways
+        add(capture)
+        let result = app.staticTexts["find.resultLabel"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.label.hasSuffix("of 2"))
+        app.buttons["find.previousButton"].tap()
+        XCTAssertEqual(result.label, "1 of 2")
+        app.buttons["find.nextButton"].tap()
+        XCTAssertEqual(result.label, "2 of 2")
+        search.buttons["Clear text"].tap()
+        search.typeText("AbsentNeedle")
+        XCTAssertEqual(result.label, "0")
+        app.buttons["find.doneButton"].tap()
+        actions.tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        app.buttons["folder-inbox"].tap()
+        XCTAssertFalse(app.staticTexts[titleText].exists)
+    }
+
+    @MainActor
     func testExistingNoteKeepsItsTextSizeWhenEditing() {
         continueAfterFailure = false
         let app = XCUIApplication()
