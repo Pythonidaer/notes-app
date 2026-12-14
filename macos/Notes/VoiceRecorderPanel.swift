@@ -133,6 +133,12 @@ struct VoiceRecorderPanel: View {
             }
             .disabled(recorder.isNewRecording)
             if !recorder.isNewRecording {
+                #if NOTES_DEV
+                Button(action: recorder.showLaughDetection) {
+                    Label("Laugh Detection", systemImage: "face.smiling")
+                }
+                .disabled(!recorder.canTrimClip)
+                #endif
                 Button(action: recorder.trimClip) {
                     Label("Trim Clip", systemImage: "scissors")
                 }

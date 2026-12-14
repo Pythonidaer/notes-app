@@ -126,6 +126,40 @@
 		B40000000000000000000002 /* AudioClipCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000001 /* AudioClipCreation.swift */; };
 		B40000000000000000000003 /* AudioClipEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000002 /* AudioClipEditor.swift */; };
 		B40000000000000000000004 /* AudioClipCreationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000003 /* AudioClipCreationTests.swift */; };
+		LD0000000000000000000011 /* LaughDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000001 /* LaughDetection.swift */; };
+		LD0000000000000000000012 /* LaughDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000001 /* LaughDetection.swift */; };
+		LD0000000000000000000040 /* LaughResample.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000030 /* LaughResample.c */; settings = {COMPILER_FLAGS = "-I$(SRCROOT)/Notes/ThirdParty/soxr/src"; }; };
+		LD0000000000000000000050 /* LaughResample.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000030 /* LaughResample.c */; settings = {COMPILER_FLAGS = "-I$(SRCROOT)/Notes/ThirdParty/soxr/src"; }; };
+		LD0000000000000000000041 /* soxr.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000031 /* soxr.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000051 /* soxr.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000031 /* soxr.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000042 /* data-io.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000032 /* data-io.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000052 /* data-io.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000032 /* data-io.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000043 /* dbesi0.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000033 /* dbesi0.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000053 /* dbesi0.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000033 /* dbesi0.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000044 /* filter.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000034 /* filter.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000054 /* filter.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000034 /* filter.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000045 /* fft4g64.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000035 /* fft4g64.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000055 /* fft4g64.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000035 /* fft4g64.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000046 /* cr.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000036 /* cr.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000056 /* cr.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000036 /* cr.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000047 /* cr32.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000037 /* cr32.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000057 /* cr32.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000037 /* cr32.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000048 /* fft4g32.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000038 /* fft4g32.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000058 /* fft4g32.c in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000038 /* fft4g32.c */; settings = {COMPILER_FLAGS = "-DSOXR_LIB"; }; };
+		LD0000000000000000000013 /* LaughDetectionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000002 /* LaughDetectionEditor.swift */; };
+		LD0000000000000000000014 /* LaughDetectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000003 /* LaughDetectionTests.swift */; };
+		LD0000000000000000000015 /* LaughterResNet.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000004 /* LaughterResNet.mlpackage */; };
+		LD0000000000000000000016 /* LaughterResNet.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000004 /* LaughterResNet.mlpackage */; };
+		LD0000000000000000000017 /* MelBasis.bin in Resources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000005 /* MelBasis.bin */; };
+		LD0000000000000000000018 /* MelBasis.bin in Resources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000005 /* MelBasis.bin */; };
+		LD0000000000000000000019 /* LaughLowpass.json in Resources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000006 /* LaughLowpass.json */; };
+		LD000000000000000000001A /* LaughLowpass.json in Resources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000006 /* LaughLowpass.json */; };
+		LD000000000000000000001B /* NOTICE in Resources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000007 /* NOTICE */; };
+		LD000000000000000000001C /* resampled.f32 in Resources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000008 /* resampled.f32 */; };
+		LD000000000000000000001D /* mel.f32 in Resources */ = {isa = PBXBuildFile; fileRef = LD0000000000000000000009 /* mel.f32 */; };
+		LD000000000000000000001E /* frame.f32 in Resources */ = {isa = PBXBuildFile; fileRef = LD000000000000000000000A /* frame.f32 */; };
+		LD000000000000000000001F /* power.f32 in Resources */ = {isa = PBXBuildFile; fileRef = LD000000000000000000000B /* power.f32 */; };
+		LD0000000000000000000020 /* lowpass.json in Resources */ = {isa = PBXBuildFile; fileRef = LD000000000000000000000C /* lowpass.json */; };
 		FB0000000000000000000001 /* FirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001 /* FirstLetter.swift */; };
 		FB0000000000000000000002 /* FirstLetterResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002 /* FirstLetterResults.swift */; };
 		FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003 /* FirstLetterPractice.swift */; };
@@ -237,6 +271,27 @@
 		A40000000000000000000001 /* AudioClipCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipCreation.swift; sourceTree = "<group>"; };
 		A40000000000000000000002 /* AudioClipEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipEditor.swift; sourceTree = "<group>"; };
 		A40000000000000000000003 /* AudioClipCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipCreationTests.swift; sourceTree = "<group>"; };
+		LD0000000000000000000001 /* LaughDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaughDetection.swift; sourceTree = "<group>"; };
+		LD0000000000000000000002 /* LaughDetectionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaughDetectionEditor.swift; sourceTree = "<group>"; };
+		LD0000000000000000000003 /* LaughDetectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaughDetectionTests.swift; sourceTree = "<group>"; };
+		LD0000000000000000000004 /* LaughterResNet.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = Models/LaughterResNet.mlpackage; sourceTree = "<group>"; };
+		LD0000000000000000000005 /* MelBasis.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = Models/MelBasis.bin; sourceTree = "<group>"; };
+		LD0000000000000000000006 /* LaughLowpass.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Models/LaughLowpass.json; sourceTree = "<group>"; };
+		LD0000000000000000000007 /* NOTICE */ = {isa = PBXFileReference; lastKnownFileType = text; path = Models/NOTICE; sourceTree = "<group>"; };
+		LD0000000000000000000008 /* resampled.f32 */ = {isa = PBXFileReference; lastKnownFileType = file; path = Fixtures/LaughGoldens/resampled.f32; sourceTree = "<group>"; };
+		LD0000000000000000000009 /* mel.f32 */ = {isa = PBXFileReference; lastKnownFileType = file; path = Fixtures/LaughGoldens/mel.f32; sourceTree = "<group>"; };
+		LD000000000000000000000A /* frame.f32 */ = {isa = PBXFileReference; lastKnownFileType = file; path = Fixtures/LaughGoldens/frame.f32; sourceTree = "<group>"; };
+		LD000000000000000000000B /* power.f32 */ = {isa = PBXFileReference; lastKnownFileType = file; path = Fixtures/LaughGoldens/power.f32; sourceTree = "<group>"; };
+		LD000000000000000000000C /* lowpass.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Fixtures/LaughGoldens/lowpass.json; sourceTree = "<group>"; };
+		LD0000000000000000000030 /* LaughResample.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = LaughResample.c; sourceTree = "<group>"; };
+		LD0000000000000000000031 /* soxr.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = soxr.c; sourceTree = "<group>"; };
+		LD0000000000000000000032 /* data-io.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = data-io.c; sourceTree = "<group>"; };
+		LD0000000000000000000033 /* dbesi0.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = dbesi0.c; sourceTree = "<group>"; };
+		LD0000000000000000000034 /* filter.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = filter.c; sourceTree = "<group>"; };
+		LD0000000000000000000035 /* fft4g64.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = fft4g64.c; sourceTree = "<group>"; };
+		LD0000000000000000000036 /* cr.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cr.c; sourceTree = "<group>"; };
+		LD0000000000000000000037 /* cr32.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cr32.c; sourceTree = "<group>"; };
+		LD0000000000000000000038 /* fft4g32.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = fft4g32.c; sourceTree = "<group>"; };
 		FA0000000000000000000001 /* FirstLetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetter.swift; sourceTree = "<group>"; };
 		FA0000000000000000000002 /* FirstLetterResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterResults.swift; sourceTree = "<group>"; };
 		FA0000000000000000000003 /* FirstLetterPractice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterPractice.swift; sourceTree = "<group>"; };
@@ -273,6 +328,22 @@
 			path = ../ios/NotesPhoneUITests;
 			sourceTree = "<group>";
 		};
+		LD0000000000000000000039 /* soxr */ = {
+			isa = PBXGroup;
+			children = (
+				LD0000000000000000000031 /* soxr.c */,
+				LD0000000000000000000032 /* data-io.c */,
+				LD0000000000000000000033 /* dbesi0.c */,
+				LD0000000000000000000034 /* filter.c */,
+				LD0000000000000000000035 /* fft4g64.c */,
+				LD0000000000000000000036 /* cr.c */,
+				LD0000000000000000000037 /* cr32.c */,
+				LD0000000000000000000038 /* fft4g32.c */,
+			);
+			name = soxr;
+			path = ThirdParty/soxr/src;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000001 /* Notes */ = {
 			isa = PBXGroup;
 			children = (
@@ -303,6 +374,14 @@
 				A10000000000000000000063 /* VoiceRecorderCoordinator.swift */,
 				A40000000000000000000001 /* AudioClipCreation.swift */,
 				A40000000000000000000002 /* AudioClipEditor.swift */,
+				LD0000000000000000000001 /* LaughDetection.swift */,
+				LD0000000000000000000030 /* LaughResample.c */,
+				LD0000000000000000000039 /* soxr */,
+				LD0000000000000000000002 /* LaughDetectionEditor.swift */,
+				LD0000000000000000000004 /* LaughterResNet.mlpackage */,
+				LD0000000000000000000005 /* MelBasis.bin */,
+				LD0000000000000000000006 /* LaughLowpass.json */,
+				LD0000000000000000000007 /* NOTICE */,
 				A10000000000000000000064 /* VoiceRecorderPanel.swift */,
 				A10000000000000000000061 /* AudioRecordingService.swift */,
 				A10000000000000000000062 /* TranscriptionService.swift */,
@@ -360,6 +439,12 @@
 				A50000000000000000000002 /* AudioFormatConversionTests.swift */,
 				A10000000000000000000065 /* VoiceRecordingTests.swift */,
 				A40000000000000000000003 /* AudioClipCreationTests.swift */,
+				LD0000000000000000000003 /* LaughDetectionTests.swift */,
+				LD0000000000000000000008 /* resampled.f32 */,
+				LD0000000000000000000009 /* mel.f32 */,
+				LD000000000000000000000A /* frame.f32 */,
+				LD000000000000000000000B /* power.f32 */,
+				LD000000000000000000000C /* lowpass.json */,
 				A10000000000000000000067 /* AudioSegmentsTests.swift */,
 				A10000000000000000000035 /* EditorRoundTripTests.swift */,
 				A10000000000000000000038 /* NoteFindTests.swift */,
@@ -519,6 +604,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				B10000000000000000000041 /* Editor in Resources */,
+				LD0000000000000000000017 /* MelBasis.bin in Resources */,
+				LD0000000000000000000019 /* LaughLowpass.json in Resources */,
+				LD000000000000000000001B /* NOTICE in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -526,6 +614,13 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				LD0000000000000000000018 /* MelBasis.bin in Resources */,
+				LD000000000000000000001A /* LaughLowpass.json in Resources */,
+				LD000000000000000000001C /* resampled.f32 in Resources */,
+				LD000000000000000000001D /* mel.f32 in Resources */,
+				LD000000000000000000001E /* frame.f32 in Resources */,
+				LD000000000000000000001F /* power.f32 in Resources */,
+				LD0000000000000000000020 /* lowpass.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -653,6 +748,18 @@
 				B10000000000000000000070 /* VoiceRecorderCoordinator.swift in Sources */,
 				B40000000000000000000001 /* AudioClipCreation.swift in Sources */,
 				B40000000000000000000003 /* AudioClipEditor.swift in Sources */,
+				LD0000000000000000000011 /* LaughDetection.swift in Sources */,
+				LD0000000000000000000040 /* LaughResample.c in Sources */,
+				LD0000000000000000000041 /* soxr.c in Sources */,
+				LD0000000000000000000042 /* data-io.c in Sources */,
+				LD0000000000000000000043 /* dbesi0.c in Sources */,
+				LD0000000000000000000044 /* filter.c in Sources */,
+				LD0000000000000000000045 /* fft4g64.c in Sources */,
+				LD0000000000000000000046 /* cr.c in Sources */,
+				LD0000000000000000000047 /* cr32.c in Sources */,
+				LD0000000000000000000048 /* fft4g32.c in Sources */,
+				LD0000000000000000000013 /* LaughDetectionEditor.swift in Sources */,
+				LD0000000000000000000015 /* LaughterResNet.mlpackage in Sources */,
 				B10000000000000000000071 /* VoiceRecorderPanel.swift in Sources */,
 				B10000000000000000000073 /* LiveTranscriber.swift in Sources */,
 				B10000000000000000000015 /* ReadingHTML.swift in Sources */,
@@ -717,6 +824,18 @@
 				B40000000000000000000004 /* AudioClipCreationTests.swift in Sources */,
 				B10000000000000000000074 /* AudioSegmentsTests.swift in Sources */,
 				B40000000000000000000002 /* AudioClipCreation.swift in Sources */,
+				LD0000000000000000000012 /* LaughDetection.swift in Sources */,
+				LD0000000000000000000050 /* LaughResample.c in Sources */,
+				LD0000000000000000000051 /* soxr.c in Sources */,
+				LD0000000000000000000052 /* data-io.c in Sources */,
+				LD0000000000000000000053 /* dbesi0.c in Sources */,
+				LD0000000000000000000054 /* filter.c in Sources */,
+				LD0000000000000000000055 /* fft4g64.c in Sources */,
+				LD0000000000000000000056 /* cr.c in Sources */,
+				LD0000000000000000000057 /* cr32.c in Sources */,
+				LD0000000000000000000058 /* fft4g32.c in Sources */,
+				LD0000000000000000000014 /* LaughDetectionTests.swift in Sources */,
+				LD0000000000000000000016 /* LaughterResNet.mlpackage in Sources */,
 				B10000000000000000000075 /* AudioRecordingService.swift in Sources */,
 				B10000000000000000000035 /* EditorRoundTripTests.swift in Sources */,
 				B10000000000000000000044 /* NoteFindTests.swift in Sources */,

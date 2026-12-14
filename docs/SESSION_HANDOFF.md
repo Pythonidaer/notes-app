@@ -1,6 +1,51 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md), the [next desktop session](#next-desktop-session-laughter-detection-spike), the [laugh analysis plan](architecture/laugh-analysis.md), and the [production install of Audio Library speed](#production-install-of-audio-library-speed). The [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md), the [production laugh detection session](#next-desktop-session-production-laugh-detection), the [laugh detection review](#laugh-detection-review), and the [laugh analysis plan](architecture/laugh-analysis.md). The [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+
+## Next desktop session: production laugh detection
+
+Show **Laugh Detection** in production Notes. Read [AGENTS.md](../AGENTS.md), [WORKFLOW.md](WORKFLOW.md), this section, and the [laugh detection review](#laugh-detection-review). Start from `feature/laugh-detection`. Do not branch from main. Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team unstaged. Do not commit `laughter-test/`, `tools/laughter-detection/`, editor asset rebuilds, or `xcuserdata`.
+
+The menu and window are behind `#if NOTES_DEV` in `VoiceRecorderPanel.swift` and `VoiceRecorderCoordinator.swift`. The engine, Core ML model, and libsoxr already compile into the shared Notes target. Production should show the same window. Do not add schema, change production note content, or save laugh clips. Run the full serial `npm run test:dev` suite before the install. Follow the backup, normal quit, Debug production build, and atomic exchange used for the [Audio Library speed install](#production-install-of-audio-library-speed). Confirm one WAV, one M4A, and one MP3 in Notes Dev before that install. The 50 ms span check was measured on the three 16 kHz WAV fixtures only.
+
+### Paste-ready prompt
+
+```
+Continue Swift Notes on feature/laugh-detection. Read AGENTS.md, docs/WORKFLOW.md, docs/SESSION_HANDOFF.md at “Next desktop session: production laugh detection” and “Laugh detection review,” and docs/architecture/laugh-analysis.md.
+
+Goal: show the existing Laugh Detection window in production Notes. Remove the NOTES_DEV gate around the audio-panel menu item and the window coordinator so Release builds include them. Keep the window behavior from the review: exclusive with Trim Clip, spans on the waveform, per-row play and pause, processing time in the table, whole-file rates with nothing selected, and the selected span’s rates without repeating start, end, and duration under the waveform.
+
+WAV, M4A, and MP3 already open through AVAudioFile, then mono mix and resample to 8 kHz. Confirm one file of each format in Notes Dev before installing production. The 50 ms comparison applies to the three 16 kHz WAV fixtures. Do not add schema, change production notes or recordings, or save laugh clips. Do not branch from main. Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team unstaged. Do not commit laughter-test/, tools/laughter-detection/, or xcuserdata.
+
+Run the full serial npm run test:dev suite once the production gate is removed. Then install production with the same backup, normal quit, Debug production build, and atomic exchange recorded for the Audio Library speed install. Leave the production note that was already visible, and record the bundle, PID, database, and backup path in docs/SESSION_HANDOFF.md.
+```
+
+## Laugh detection review
+
+On December 14, 2026, `feature/laugh-detection` was created from `feature/voice-recorder` at `9998730`. It is not merged to main. This commit records the Notes Dev window. The uncommitted iPhone edits and the local iPhone signing team stay unstaged.
+
+Notes Dev at the last relaunch was PID `22587`, executable `macos/.derived/dev-launch.AWf5h3/Build/Products/Development/Notes Dev.app`, database `~/Library/Containers/com.pythonidaer.notes.swift.dev/Data/Library/Application Support/Notes Dev Audio Actions/fixture/notes.sqlite`. Reuse the running instance only when its executable and open database match.
+
+**Laugh Detection** is in the audio panel more menu, directly above **Trim Clip**, and only in Notes Dev. It opens its own window and closes Trim Clip. Trim Clip closes this window. Choosing the command while the window is already open brings that window forward. The window highlights detected spans on the waveform. Click a span to select it, and click it again to clear the selection. Each table row has play and pause to the left of Start. The icon is pause while that row is playing and play when it is paused or the span ends. The table starts with this run’s processing time, then each laugh’s start, end, and duration. With nothing selected, the summary under the waveform is the whole-file laugh count, laughs per minute, laughter seconds, and laughter seconds per minute. A selected span keeps those four figures for the span and does not repeat start, end, or duration under the waveform. No schema was added, production data was not changed, and no laugh clips are saved.
+
+The detector opens the recording with `AVAudioFile`, mixes every channel to mono, and resamples to 8 kHz with libsoxr at the high-quality setting. A probe read the fixture `synthetic-speech.m4a` plus a generated 44.1 kHz WAV, M4A, and MP3. Each file’s processing format was float32 PCM, which is the format the detector requires. Production WAV, M4A, and MP3 therefore enter the same path automatically. Threshold stays 0.5 and minimum length stays 0.2. The 50 ms span match was checked only on the three 16 kHz WAV fixtures: **Sound check** (Glovebox, `7df584f1-324e-4b48-a59a-063428806d9b`), **Quiet audience** (Positive Arbymations, `3ac75215-a169-4d79-8b21-b1cb2ff53d89`), and **Studio notes** (LinkedIn Year-In Review, `fc9bbce7-fd9b-4b46-bd5e-95890b030f4d`). `LaughDetectionTests` passed those 9 tests. The full serial suite has not been run.
+
+### Removing the feature
+
+Delete these paths, then remove their references from `macos/Notes.xcodeproj/project.pbxproj` and the two call sites below:
+
+- `macos/Notes/LaughDetection.swift`
+- `macos/Notes/LaughDetectionEditor.swift`
+- `macos/Notes/LaughResample.c`
+- `macos/Notes/Models/LaughterResNet.mlpackage`
+- `macos/Notes/Models/MelBasis.bin`
+- `macos/Notes/Models/LaughLowpass.json`
+- `macos/Notes/Models/NOTICE`
+- `macos/Notes/ThirdParty/soxr/`
+- `macos/NotesTests/LaughDetectionTests.swift`
+- `macos/NotesTests/Fixtures/LaughGoldens/`
+
+Remove the **Laugh Detection** button from `macos/Notes/VoiceRecorderPanel.swift` and the `laughEditor` window from `macos/Notes/VoiceRecorderCoordinator.swift`. `scripts/laughter/` is the host spike and Core ML export. It is not linked into the app. `laughter-test/` and `tools/laughter-detection/` stay gitignored. Hiding the command without deleting the model is the `#if NOTES_DEV` gate already around the menu and coordinator.
 
 ## Physical iPhone visual comparison
 
@@ -1574,9 +1619,35 @@ Johnny is checking Delete dismissal, the folder-to-Audio switch, the first row p
 
 He later relaunched the pinned app. At the laughter-spike handoff, production Notes is PID `83608` with the same database open. The file is still 2,400,256 bytes and the table counts still match the backup: 350 notes, 23 folders, 43 audio display names, plus the profile and app meta rows. The file SHA-256 is now `bd90d6d7e63527cceef08d3f0756400d211b0bc970b685c13b027a4549339e19`, so the rows are no longer byte-identical to the install snapshot. This handoff did not inspect which rows changed. Notes Dev remains PID `56661` on **Notes Dev Audio Actions**.
 
-## Next desktop session: laughter detection spike
+## Next desktop session: laugh detection
+
+The review build is recorded in [Laugh detection review](#laugh-detection-review). This section is the earlier brief. Do not branch from main. Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team unstaged. `laughter-test/`, `tools/laughter-detection/`, and the fixture listening copies stay uncommitted.
+
+The host spike is done enough to design the modal. Johnny confirmed that LinkedIn Year-In Review (`0:18.6–0:20.9`) and Positive Arbymations (`0:39.5–0:41.5` and `0:49.1–0:51.0`) match what he heard. On Glovebox he marked 9 laugh spans plus applause at `2:44–2:47`. The model covered 35% of those marked seconds. 90% of the seconds it marked fell inside his spans. It touched 7 of 10 regions and missed `0:20–0:21`, `1:04–1:06`, and `1:36–1:37`. Keep threshold `0.5` and minimum length `0.2`. The model has no applause label, so the ending applause was stored as a laugh.
+
+Notes Dev is PID `42687`, executable `macos/.derived/dev-launch.2AutsT/Build/Products/Development/Notes Dev.app`, on **Notes Dev Audio Actions**. The listening copies are 16 kHz mono WAVs in that fixture’s `note-audio` folder. **Sound check** (`7df584f1-324e-4b48-a59a-063428806d9b`) holds Glovebox. **Quiet audience** (`3ac75215-a169-4d79-8b21-b1cb2ff53d89`) holds Positive Arbymations. **Studio notes** (`fc9bbce7-fd9b-4b46-bd5e-95890b030f4d`) holds LinkedIn Year-In Review. Each note still has its sample sentence. None of these copies has a transcript.
+
+The first slice is Notes Dev only. **Laugh Detection** is in the audio panel more menu, directly above **Trim Clip**. The window runs the converted model in the app. The sandbox still cannot read `laughter-test/` or the Python virtualenv. Threshold stays 0.5 and minimum length stays 0.2. Do not add schema, write production, or save laugh clips.
+
+### Paste-ready prompt
+
+```
+Continue Swift Notes from feature/voice-recorder at 9998730. Create feature/laugh-detection from that commit. Read AGENTS.md, docs/WORKFLOW.md, docs/SESSION_HANDOFF.md at “Next desktop session: laugh detection,” and docs/architecture/laugh-analysis.md.
+
+Goal: add Laugh Detection to the Notes Dev audio panel more menu, next to Trim Clip. Open a modal like Trim Clip for the current recording. Highlight the detected laugh spans on the waveform. Click a span to select it. Click the selected span again to deselect it. Play and pause the selected span. Show a table of the detected laughs. With no selection, show the whole-file grand total: laugh count, laughs per minute, laughter seconds, and laughter seconds per minute. With a span selected, show that span’s start, end, duration, and those rates for the span.
+
+Use the segments already measured for the three fixture listening copies: Sound check (Glovebox), Quiet audience (Positive Arbymations), and Studio notes (LinkedIn Year-In Review). Threshold stays 0.5 and minimum length stays 0.2. Do not branch from main. Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team unstaged. Do not add schema, change production data, or save laugh clips. Do not commit laughter-test/, tools/laughter-detection/, or the fixture audio copies. The app sandbox cannot read those host paths.
+```
+
+## Laughter detection spike
 
 Prototype automatic laughter detection on real comedy-set audio with Jon Gillick’s [laughter-detection](https://github.com/jrgillick/laughter-detection) model. Keep it outside the app. Read [AGENTS.md](../AGENTS.md), [WORKFLOW.md](WORKFLOW.md), this section, and [Laugh analysis](architecture/laugh-analysis.md#first-spike-gillick-laughter-detection). Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team alone. Do not change the app UI, schema, or production data. Stop after each step and show the plan before continuing. `laughter-test/` and `tools/laughter-detection/` are already in `.gitignore`.
+
+On December 14 the host spike copied five confirmed recordings into gitignored `laughter-test/raw/`, converted them to 16 kHz mono WAV, and ran the August 2021 ResNet on CPU with Python 3.11, torch 2.15.0, and librosa 0.11.0. The checkpoint loaded at step 60600. Defaults were threshold 0.5 and minimum length 0.2. No production files were written, and no laugh clips were saved. Patches are in [scripts/laughter/PATCHES.md](../scripts/laughter/PATCHES.md). Results are in `laughter-test/results.csv`. Glovebox, 2:47, found 7 laughs (2.5 per minute, 4.5 laughter seconds per minute). Johnny then compared all three listening copies. LinkedIn and Positive Arbymations matched what he heard. The Glovebox comparison is in the [laugh detection session](#next-desktop-session-laugh-detection). The threshold stays 0.5.
+
+The listening copy is the analyzed 16 kHz WAV, not a production file: `~/Library/Containers/com.pythonidaer.notes.swift.dev/Data/Library/Application Support/Notes Dev Audio Actions/fixture/note-audio/GloveboxMMABoxingBestSet.wav` (5.1 MB, 167.000 seconds). Notes Dev was quit normally and relaunched so Audio would rescan. It is PID `42687`, executable `macos/.derived/dev-launch.2AutsT/Build/Products/Development/Notes Dev.app`, database `.../Notes Dev Audio Actions/fixture/notes.sqlite`. The same file is embedded on the existing note **Sound check** (`7df584f1-324e-4b48-a59a-063428806d9b`) so the audio panel can scrub it. That note’s sample sentence is still there. Johnny’s listen found 9 laugh spans plus applause at 2:44–2:47. The model covered 35% of those marked seconds and 90% of its own marked seconds fell inside them. It touched 7 of 10 regions and missed 0:20–0:21, 1:04–1:06, and 1:36–1:37.
+
+The same 16 kHz copies of `PositiveArbymations.wav` (51s) and `LinkedIn Year-In Review.wav` (20.958s) are in the fixture `note-audio` folder. **Quiet audience** (`3ac75215-a169-4d79-8b21-b1cb2ff53d89`) holds Positive Arbymations. **Studio notes** (`fc9bbce7-fd9b-4b46-bd5e-95890b030f4d`) holds LinkedIn Year-In Review. Audio was rescanned and both rows are visible. These copies have no transcripts yet. Delete the fixture WAVs and the three note figures if the spike is abandoned.
 
 Production audio is files, not blobs. The database is `~/Library/Application Support/com.pythonidaer.notes/notes.sqlite`. Open it with SQLite’s read-only URI. There is no database credential. Managed recordings are in `note-audio/` beside that database. Imported originals are in `/Users/johnnyhammond/Documents/notesnursery/notes-export/note-audio`. Note HTML stores the file name on the audio figure. `audio_display_names` stores display names. There is no duration column. Notes Dev’s sandbox cannot read these paths, so the Python tools run on the host. The December 14 backup remains `/Users/johnnyhammond/NotesBackups/notes-app/voice-recorder-421f5a9-20261214.o8cmixtb/`. The live database hash has changed since that snapshot, so choose the five files from the live library.
 
