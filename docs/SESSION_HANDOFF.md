@@ -1,6 +1,6 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md), the [next desktop session](#next-desktop-session-audio-library-speed-and-table), and the [production Audio Library install](#production-audio-library-install). The [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md), the [next desktop session](#next-desktop-session), the [Audio Library speed and table](#audio-library-speed-and-table) checkpoint, and the [production Audio Library install](#production-audio-library-install). The [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
 
 ## Physical iPhone visual comparison
 
@@ -718,7 +718,7 @@ References are the [SQLite Online Backup API](https://www.sqlite.org/backup.html
 | Phase 2 · One-recording production trial completed | Modern recognition and cached reopening verified for the approved recording. |
 | Phase 3 · Production batch completed | One explicit sidecar-only run saved 41 transcripts and reused one cache. Two cached sidebar reopenings were verified. |
 | Production native audio import · Accepted | Picker, Finder drop, playback, explicit recognition, and cached reopening verified with synthetic WAVs. |
-| Audio Library · In production | Inventory, playback, and file actions are installed. Speed, sticky header, and Convert submenu are next. |
+| Audio Library · In production | Inventory, playback, and file actions are installed. Speed, sticky header, and Convert submenu are committed on `feature/voice-recorder` and waiting for a production install. |
 | Phase 4 · Planned | Native iOS companion and local device synchronization. |
 | Phase 5 · Planned | Laughter detection and laughs-per-minute analytics. |
 
@@ -1540,14 +1540,20 @@ Johnny then asked for a red Delete row, matching the other destructive actions, 
 
 An unused clip in the imported export folder showed **Keep legacy original** and could not be deleted. Delete now removes a recording that is not in any note, including one that still lives in that export folder, after the same confirmation. A legacy file that a note still uses stays on disk and is only detached from the note. `LibraryStoreTests.testAudioLibraryDeleteRemovesUnusedLegacyFileAndKeepsOneStillInANote` passed. The installed production bundle is PID `18862`, CDHash `514fb1d6902174f4192d14e2aa42d81f2f018009`. The library still matched the backup after relaunch. The song file was not deleted.
 
-## Next desktop session: Audio Library speed and table
+## Audio Library speed and table
 
-On December 14, 2026, Johnny used production Audio and recorded these follow-ups. They are speed, perceived speed, and table behavior. None of them are done.
+On December 14, 2026, the five production Audio follow-ups were implemented on `feature/voice-recorder`, on top of `aee96be`, and reviewed in Notes Dev. This checkpoint commits and pushes them. They are not merged to main and not installed over production Notes.
 
-- After Delete, the confirmation stayed up for over 3 seconds. The alert should close immediately. The delay likely comes from waiting on a library or database refresh before dismissal.
-- Switching from a folder to Audio takes almost 3 seconds before the audio view appears. The switch should feel instantaneous.
-- The first time Audio opens, Created and the other row fields fill in cascading instead of appearing together. Show the known row data at once. Load anything still missing without trickling visible cells.
-- The column titles stay fixed on top of the rows while scrolling, so they cover the recordings. Use a sticky header that scrolls with the table until it pins, and does not overlap the rows. The December 14 capture shows Name, Length, Created, Type, and In note sitting over the first recordings, including **CK 2004 BEING BROKE.wav**.
-- Convert should be one menu item. Hovering it shows **Convert to MP3**, **Convert to WAV**, and **Convert to M4A**. All three stay visible, and the format the file already is stays disabled.
+Selecting Audio sets the workspace immediately and scans off the main thread, then publishes the finished rows once. Known fields, including a cached length, appear in that publish. Missing lengths load together and update the length cells in place. Delete dismisses the confirmation before the library work. The row update does not wait on a full note snapshot. A legacy file that a note still uses stays on disk and stays in the library, detached. The column titles occupy their own band above the rows: the band stays put while the rows scroll, and the rows are clipped at the bottom of the titles. Convert is one menu item. Its submenu keeps **Convert to MP3**, **Convert to WAV**, and **Convert to M4A** visible, with the file’s current format disabled.
 
-Start from `feature/voice-recorder` after this checkpoint. The last installed production candidate is PID `18862`, CDHash `514fb1d6902174f4192d14e2aa42d81f2f018009`, at `macos/.derived/Build/Products/Debug/Notes.app` and `~/Applications/Notes.app`. The backup remains `/Users/johnnyhammond/NotesBackups/notes-app/voice-recorder-430c709-20261213/`.
+Notes Dev PID `45880`, bundle ID `com.pythonidaer.notes.swift.dev`, CDHash `f4ab0b3791ff5bc892806375f3bbb62716e7634f`. Executable: `/Users/johnnyhammond/Documents/notes-app/macos/.derived/dev-launch.VOUfpr/Build/Products/Development/Notes Dev.app`. Open database: `~/Library/Containers/com.pythonidaer.notes.swift.dev/Data/Library/Application Support/Notes Dev Audio Actions/fixture/notes.sqlite`. Audio is selected. Production Notes PID `29290` was left running on `~/Library/Application Support/com.pythonidaer.notes/notes.sqlite`. No production note or recording was edited. The backup remains `/Users/johnnyhammond/NotesBackups/notes-app/voice-recorder-430c709-20261213/`.
+
+On **Notes Dev Audio Actions**, the four recordings showed name, length, created date, type, and in-note state together. The header bottom and the first row top met at the same screen position. Eighteen temporary copies of `rename-target.wav` made the table scroll; the titles stayed above the rows, the first visible name was **scroll-check-14.wav**, and those copies were then removed. The fixture’s managed files are `rename-target.wav`, `synthetic-speech-uncached.wav`, and `28cd2a05-4567-430a-b229-9e3e94676709.mp3`. **Convert** on `rename-target.wav` disabled **Convert to WAV**. **Convert** on **Shared callback** disabled **Convert to MP3** and left WAV and M4A enabled. Delete was not confirmed in the review window, so no fixture recording was removed. The four-file fixture does not reproduce the production delay from about 350 notes; the scan no longer runs on the main thread before the view appears.
+
+`AudioLocatorTests` and `LibraryStoreTests` passed, 28 tests. The full serial `npm run test:dev` suite passed 211 macOS tests and 12 editor tests. Uncommitted iPhone edits and the local iPhone signing team were left untouched.
+
+## Next desktop session: install Audio Library speed in production
+
+Johnny asked to install this Audio Library speed and table commit into production so he can test it against his own notes and recordings. Follow the [production Audio Library install](#production-audio-library-install): quit only project Notes after confirming saves, take a verified private backup with a disposable restore, build and signature-check the production scheme in separate Derived Data, and atomically install to `~/Applications/Notes.app`. Open that library. Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team alone. Do not change note content or delete a recording unless Johnny explicitly confirms that action during the test.
+
+The last installed production candidate is CDHash `514fb1d6902174f4192d14e2aa42d81f2f018009` at `~/Applications/Notes.app`. At the end of the speed review, production Notes was PID `29290` with `~/Library/Application Support/com.pythonidaer.notes/notes.sqlite` open. The earlier backup remains `/Users/johnnyhammond/NotesBackups/notes-app/voice-recorder-430c709-20261213/`. Take a new backup of the library as it is at install time.

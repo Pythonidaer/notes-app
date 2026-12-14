@@ -253,6 +253,21 @@ enum ReadingHTML {
         return blocks
     }
 
+    /// Audio figures used to build the library, without extracting the note's text.
+    static func audioLibraryClips(in html: String) -> [(storagePath: String, fileName: String, uploadedAt: String)] {
+        if let figures = audioFigures(in: html) {
+            return figures.map { ($0.readerPath, $0.fileName, $0.uploadedAt) }
+        }
+        return figures(in: html).map { figure in
+            let clip = audio(in: figure.opening)
+            return (
+                clip.storagePath,
+                decodedEntities(clip.fileName),
+                attribute("data-nn-uploaded-at", in: figure.opening) ?? ""
+            )
+        }
+    }
+
     struct AudioFigure: Encodable {
         let path: String
         let readerPath: String

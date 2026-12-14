@@ -516,7 +516,10 @@ struct AudioLibraryTable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let table = NSTableView()
-        table.headerView = AudioLibraryHeaderView()
+        let header = AudioLibraryHeaderView()
+        header.frame.size.height = AudioLibraryRules.headerHeight
+        header.clipsToBounds = true
+        table.headerView = header
         table.columnAutoresizingStyle = .reverseSequentialColumnAutoresizingStyle
         table.allowsColumnReordering = false
         table.allowsColumnResizing = true
@@ -543,13 +546,15 @@ struct AudioLibraryTable: NSViewRepresentable {
         table.delegate = context.coordinator
         context.coordinator.table = table
 
-        let scroll = NSScrollView()
+        let scroll = AudioLibraryScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentView.automaticallyAdjustsContentInsets = false
         scroll.contentView.drawsBackground = false
         return scroll
     }
@@ -623,31 +628,81 @@ struct AudioLibraryTable: NSViewRepresentable {
         var onMenuAction: (AudioLibraryItem, AudioLibraryMenuAction) -> Void = { _, _ in }
         var onOpenNote: (String) -> Void = { _ in }
         private var items: [AudioLibraryItem] = []
-        private var signature = ""
+        private var rowSignature = ""
+        private var playbackSignature = ""
 
         init(playback: AudioPlaybackCoordinator) {
             self.playback = playback
         }
 
         func apply(_ items: [AudioLibraryItem]) {
+            let previous = self.items
             self.items = items
             updateHeaderCells()
-            let playbackSource: String
+            let structure = items.map(Self.rowSignature).joined(separator: "\n")
+                + "|\(sort.column.rawValue)|\(sort.ascending)"
+            let playback = currentPlaybackSignature()
+            let rowsChanged = structure != rowSignature
+            let playbackChanged = playback != playbackSignature
+            rowSignature = structure
+            playbackSignature = playback
+            if rowsChanged {
+                table?.reloadData()
+            } else if playbackChanged {
+                updatePlayCells()
+            } else {
+                updateChangedLengths(from: previous)
+            }
+        }
+
+        private static func rowSignature(_ item: AudioLibraryItem) -> String {
+            "\(item.id)|\(item.displayName)|\(item.fileType)|\(item.createdAt?.timeIntervalSince1970 ?? -1)|\(item.referenceCount)"
+        }
+
+        private func currentPlaybackSignature() -> String {
+            let source: String
             switch playback.state.source {
             case .attachment(let url):
-                playbackSource = url.path
+                source = url.path
             case .recordingPreview(let id):
-                playbackSource = id.uuidString
+                source = id.uuidString
             case nil:
-                playbackSource = ""
+                source = ""
             }
-            let nextSignature = items.map {
-                "\($0.id)|\($0.displayName)|\($0.fileType)|\($0.createdAt?.timeIntervalSince1970 ?? -1)|\($0.referenceCount)|\($0.duration ?? -1)"
-            }.joined(separator: "\n")
-                + "|\(sort.column.rawValue)|\(sort.ascending)|\(playbackSource)|\(playback.state.isPlaying)"
-            guard signature != nextSignature else { return }
-            signature = nextSignature
-            table?.reloadData()
+            return "\(source)|\(playback.state.isPlaying)"
+        }
+
+        /// Fills lengths that arrived together without rebuilding the other columns.
+        private func updateChangedLengths(from previous: [AudioLibraryItem]) {
+            guard let table, previous.count == items.count else { return }
+            let column = table.column(withIdentifier: Self.lengthID)
+            guard column >= 0 else { return }
+            for row in items.indices {
+                guard previous[row].duration != items[row].duration,
+                      let cell = table.view(atColumn: column, row: row, makeIfNecessary: false) as? AudioLibraryTextCell
+                else { continue }
+                cell.textField?.stringValue = items[row].duration.map(AudioTimeFormat.short) ?? "—"
+            }
+        }
+
+        private func updatePlayCells() {
+            guard let table else { return }
+            let column = table.column(withIdentifier: Self.playID)
+            guard column >= 0 else { return }
+            for row in items.indices {
+                guard let cell = table.view(atColumn: column, row: row, makeIfNecessary: false) as? AudioLibraryPlayCell
+                else { continue }
+                let item = items[row]
+                let isActive = playback.state.source == .attachment(item.fileURL)
+                cell.configure(
+                    row: row,
+                    name: item.displayName,
+                    isPlaying: isActive && playback.state.isPlaying,
+                    isAvailable: FileManager.default.fileExists(atPath: item.fileURL.path),
+                    target: self,
+                    action: #selector(togglePlayback(_:))
+                )
+            }
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int {
@@ -699,7 +754,7 @@ struct AudioLibraryTable: NSViewRepresentable {
                 return textCell(
                     in: tableView,
                     identifier: identifier,
-                    text: Self.createdText(item.createdAt),
+                    text: AudioLibraryCreatedDate.text(for: item.createdAt),
                     showsLeadingRule: true, showsBottomRule: showsBottomRule
                 )
             case Self.typeID:
@@ -743,38 +798,47 @@ struct AudioLibraryTable: NSViewRepresentable {
             let item = items[sender.tag]
             let menu = NSMenu()
             menu.autoenablesItems = false
-            let actions = AudioLibraryMenuAction.options(for: item.fileURL)
-            for action in actions where action != .rename && action != .delete {
-                let entry = NSMenuItem(title: action.title, action: #selector(handleMenuAction(_:)), keyEquivalent: "")
-                entry.target = self
-                entry.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil)
-                entry.representedObject = MenuSelection(row: sender.tag, action: action)
-                entry.isEnabled = true
-                menu.addItem(entry)
-            }
-            if actions.contains(.rename) {
-                let rename = NSMenuItem(title: AudioLibraryMenuAction.rename.title,
-                                        action: #selector(handleMenuAction(_:)), keyEquivalent: "")
-                rename.target = self
-                rename.image = NSImage(systemSymbolName: AudioLibraryMenuAction.rename.symbol,
-                                       accessibilityDescription: nil)
-                rename.representedObject = MenuSelection(row: sender.tag, action: .rename)
-                menu.addItem(rename)
-            }
+            menu.addItem(makeConvertItem(for: item, row: sender.tag))
+            let rename = NSMenuItem(title: AudioLibraryMenuAction.rename.title,
+                                    action: #selector(handleMenuAction(_:)), keyEquivalent: "")
+            rename.target = self
+            rename.image = NSImage(systemSymbolName: AudioLibraryMenuAction.rename.symbol,
+                                   accessibilityDescription: nil)
+            rename.representedObject = MenuSelection(row: sender.tag, action: .rename)
+            menu.addItem(rename)
             menu.addItem(makeInNotesItem(for: item, row: sender.tag))
-            if actions.contains(.delete) {
-                menu.addItem(.separator())
-                let delete = destructiveMenuItem(
-                    title: AudioLibraryMenuAction.delete.title,
-                    symbol: AudioLibraryMenuAction.delete.symbol,
-                    action: #selector(handleMenuAction(_:))
-                )
-                delete.representedObject = MenuSelection(row: sender.tag, action: .delete)
-                menu.addItem(delete)
-            }
+            menu.addItem(.separator())
+            let delete = destructiveMenuItem(
+                title: AudioLibraryMenuAction.delete.title,
+                symbol: AudioLibraryMenuAction.delete.symbol,
+                action: #selector(handleMenuAction(_:))
+            )
+            delete.representedObject = MenuSelection(row: sender.tag, action: .delete)
+            menu.addItem(delete)
             let anchor = NSPoint(x: sender.bounds.maxX - menu.size.width,
                                  y: sender.isFlipped ? sender.bounds.maxY : sender.bounds.minY)
             menu.popUp(positioning: nil, at: anchor, in: sender)
+        }
+
+        private func makeConvertItem(for item: AudioLibraryItem, row: Int) -> NSMenuItem {
+            let convert = NSMenuItem(title: "Convert", action: nil, keyEquivalent: "")
+            convert.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+            let submenu = NSMenu()
+            submenu.autoenablesItems = false
+            for choice in AudioLibraryMenuAction.conversionChoices(for: item.fileURL) {
+                let entry = NSMenuItem(
+                    title: choice.action.title,
+                    action: #selector(handleMenuAction(_:)),
+                    keyEquivalent: ""
+                )
+                entry.target = self
+                entry.isEnabled = choice.isEnabled
+                entry.representedObject = MenuSelection(row: row, action: choice.action)
+                submenu.addItem(entry)
+            }
+            convert.submenu = submenu
+            convert.isEnabled = true
+            return convert
         }
 
         private func destructiveMenuItem(title: String, symbol: String, action: Selector) -> NSMenuItem {
@@ -864,19 +928,30 @@ struct AudioLibraryTable: NSViewRepresentable {
             }
             table.headerView?.needsDisplay = true
         }
+    }
+}
 
-        private static func createdText(_ date: Date?) -> String {
-            guard let date else { return "—" }
-            let formatter = DateFormatter()
-            if Calendar.current.isDateInToday(date) {
-                formatter.dateStyle = .none
-                formatter.timeStyle = .short
-                return "Today at \(formatter.string(from: date))"
-            }
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .short
-            return formatter.string(from: date)
+private enum AudioLibraryCreatedDate {
+    static let time: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    static let dateAndTime: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    static func text(for date: Date?) -> String {
+        guard let date else { return "—" }
+        if Calendar.current.isDateInToday(date) {
+            return "Today at \(time.string(from: date))"
         }
+        return dateAndTime.string(from: date)
     }
 }
 
@@ -1020,6 +1095,7 @@ private final class AudioLibraryActionsCell: AudioLibraryDataCell {
 }
 
 private enum AudioLibraryRules {
+    static let headerHeight: CGFloat = 28
     static let textInset: CGFloat = 10
 
     static func draw(in rect: NSRect, flipped: Bool, leading: Bool, bottom: Bool) {
@@ -1039,8 +1115,103 @@ private enum AudioLibraryRules {
     }
 }
 
-/// Draw the column cells without AppKit's contrasting header-strip background.
+/// Column titles in their own band. The scroll view keeps that band above the rows.
+private final class AudioLibraryScrollView: NSScrollView {
+    private var isPinningHeader = false
+
+    override func tile() {
+        super.tile()
+        pinColumnHeader()
+    }
+
+    override func layout() {
+        super.layout()
+        pinColumnHeader()
+    }
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        pinColumnHeader()
+    }
+
+    /// Pins the titles at the top of the scroll view and keeps the row clip from drawing underneath them.
+    private func pinColumnHeader() {
+        guard !isPinningHeader,
+              let table = documentView as? NSTableView,
+              let header = table.headerView else { return }
+        isPinningHeader = true
+        defer { isPinningHeader = false }
+
+        clearTopContentInset()
+        let headerInScroll = header.superview === self
+            ? header.frame
+            : header.superview?.convert(header.frame, to: self) ?? header.frame
+        if header.superview !== self {
+            addSubview(header, positioned: .above, relativeTo: contentView)
+        }
+        let placed = AudioLibraryHeaderBand.pinAboveRows(
+            bounds: bounds,
+            header: headerInScroll,
+            clip: contentView.frame,
+            headerHeight: AudioLibraryRules.headerHeight,
+            flipped: isFlipped
+        )
+        place(header, at: placed.header)
+        place(contentView, at: placed.clip)
+        closeSpaceAboveFirstRow(in: table)
+    }
+
+    /// A floating table header insets the rows by its own height. The titles already sit outside the clip, so that inset would leave an empty band.
+    private func clearTopContentInset() {
+        guard contentInsets.top != 0 || contentView.contentInsets.top != 0 else { return }
+        var scrollInsets = contentInsets
+        var clipInsets = contentView.contentInsets
+        scrollInsets.top = 0
+        clipInsets.top = 0
+        contentInsets = scrollInsets
+        contentView.contentInsets = clipInsets
+    }
+
+    /// Pulls the row clip up to the titles when tiling left a header-sized gap and the first row is already at the top of the clip.
+    private func closeSpaceAboveFirstRow(in table: NSTableView) {
+        guard table.numberOfRows > 0, let header = table.headerView else { return }
+        let row = table.rect(ofRow: 0)
+        guard row.height > 1 else { return }
+        let rowInScroll = table.convert(row, to: self)
+        let gap = isFlipped
+            ? rowInScroll.minY - header.frame.maxY
+            : header.frame.minY - rowInScroll.maxY
+        guard gap > 1, gap < AudioLibraryRules.headerHeight + 4 else { return }
+        let rowInClip = table.convert(row, to: contentView)
+        let rowAtClipTop = contentView.isFlipped
+            ? abs(rowInClip.minY - contentView.bounds.minY) < 2
+            : abs(rowInClip.maxY - contentView.bounds.maxY) < 2
+        guard rowAtClipTop else { return }
+        var clip = contentView.frame
+        if isFlipped {
+            clip.origin.y -= gap
+            clip.size.height += gap
+        } else {
+            clip.size.height += gap
+        }
+        place(contentView, at: clip)
+    }
+
+    private func place(_ view: NSView, at frame: CGRect) {
+        let current = view.frame
+        guard abs(current.origin.x - frame.origin.x) > 0.5
+            || abs(current.origin.y - frame.origin.y) > 0.5
+            || abs(current.size.width - frame.size.width) > 0.5
+            || abs(current.size.height - frame.size.height) > 0.5
+        else { return }
+        view.frame = frame
+    }
+}
+
+/// Draw the column titles on the same surface as the rows, without AppKit's contrasting header strip.
 private final class AudioLibraryHeaderView: NSTableHeaderView {
+    override var isOpaque: Bool { false }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let tableView else { return }
         for (index, column) in tableView.tableColumns.enumerated() where !column.isHidden {

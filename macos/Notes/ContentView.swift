@@ -70,12 +70,21 @@ struct ContentView: View {
         let title = store.confirmation?.confirmTitle ?? "Delete"
         if store.confirmation?.isDestructive == false {
             Button(title) {
-                store.confirmation?.action()
+                runConfirmation()
             }
         } else {
             Button(title, role: .destructive) {
-                store.confirmation?.action()
+                runConfirmation()
             }
+        }
+    }
+
+    /// Closes the alert before its action so a library refresh cannot hold the dialog open.
+    private func runConfirmation() {
+        let action = store.confirmation?.action
+        store.confirmation = nil
+        Task { @MainActor in
+            action?()
         }
     }
 

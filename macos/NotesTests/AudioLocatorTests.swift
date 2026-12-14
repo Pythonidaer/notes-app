@@ -1,19 +1,42 @@
 import XCTest
 
 final class AudioLocatorTests: XCTestCase {
-    func testAudioLibraryMenuOmitsConversionToTheCurrentFormat() {
-        XCTAssertEqual(
-            AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.wav")),
-            [.convertToMP3, .convertToM4A, .rename, .delete]
+    func testAudioLibraryConvertMenuKeepsEveryFormatAndDisablesTheCurrentOne() {
+        let wav = AudioLibraryMenuAction.conversionChoices(for: URL(fileURLWithPath: "/audio/sample.wav"))
+        XCTAssertEqual(wav.map(\.action), [.convertToMP3, .convertToWAV, .convertToM4A])
+        XCTAssertEqual(wav.map(\.isEnabled), [true, false, true])
+        let mp3 = AudioLibraryMenuAction.conversionChoices(for: URL(fileURLWithPath: "/audio/sample.MP3"))
+        XCTAssertEqual(mp3.map(\.action), [.convertToMP3, .convertToWAV, .convertToM4A])
+        XCTAssertEqual(mp3.map(\.isEnabled), [false, true, true])
+        let m4a = AudioLibraryMenuAction.conversionChoices(for: URL(fileURLWithPath: "/audio/sample.m4a"))
+        XCTAssertEqual(m4a.map(\.isEnabled), [true, true, false])
+    }
+
+    func testAudioLibraryHeaderBandStaysAboveTheRows() {
+        let bounds = CGRect(x: 0, y: 0, width: 800, height: 400)
+        let header = CGRect(x: -40, y: 0, width: 960, height: 16)
+        let clip = CGRect(x: 0, y: 15, width: 800, height: 385)
+        let pinned = AudioLibraryHeaderBand.pinAboveRows(
+            bounds: bounds, header: header, clip: clip, headerHeight: 28, flipped: false
         )
-        XCTAssertEqual(
-            AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.MP3")),
-            [.convertToM4A, .convertToWAV, .rename, .delete]
+        XCTAssertEqual(pinned.header, CGRect(x: -40, y: 372, width: 960, height: 28))
+        XCTAssertEqual(pinned.clip.maxY, pinned.header.minY, accuracy: 0.001)
+        XCTAssertEqual(pinned.clip.minY, 15, accuracy: 0.001)
+        XCTAssertFalse(pinned.header.intersects(pinned.clip))
+        let again = AudioLibraryHeaderBand.pinAboveRows(
+            bounds: bounds, header: pinned.header, clip: pinned.clip, headerHeight: 28, flipped: false
         )
-        XCTAssertEqual(
-            AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.m4a")),
-            [.convertToMP3, .convertToWAV, .rename, .delete]
+        XCTAssertEqual(again.header, pinned.header)
+        XCTAssertEqual(again.clip, pinned.clip)
+
+        let flippedClip = CGRect(x: 0, y: 0, width: 800, height: 400)
+        let flipped = AudioLibraryHeaderBand.pinAboveRows(
+            bounds: bounds, header: header, clip: flippedClip, headerHeight: 28, flipped: true
         )
+        XCTAssertEqual(flipped.header.minY, 0, accuracy: 0.001)
+        XCTAssertEqual(flipped.clip.minY, 28, accuracy: 0.001)
+        XCTAssertEqual(flipped.clip.maxY, 400, accuracy: 0.001)
+        XCTAssertFalse(flipped.header.intersects(flipped.clip))
     }
 
     func testLastSegmentStaysInsideTheAudioFolder() throws {

@@ -152,7 +152,9 @@ final class LibraryStoreTests: XCTestCase {
         let storage = LibraryStorage(database: url, managedAudio: root, audioRoots: [root])
 
         store.refreshAudioLibrary(using: storage)
+        let loadedPaths = store.audioLibraryItems.map(\.storagePath).sorted()
         store.selectAudioLibrary()
+        XCTAssertEqual(store.audioLibraryItems.map(\.storagePath).sorted(), loadedPaths)
         // The runtime storage is deliberately unavailable in isolated tests; use the supplied fixture again.
         store.refreshAudioLibrary(using: storage)
         store.audioSearchText = "unattached"
@@ -236,10 +238,14 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(store.confirmation?.confirmTitle, "Delete")
         store.confirmation?.action()
         XCTAssertFalse(FileManager.default.fileExists(atPath: unusedURL.path))
+        XCTAssertNil(store.audioLibraryItems.first { $0.storagePath == "unused.mp3" })
 
         let usedItem = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "used.wav" })
         store.deleteAudioLibraryItem(usedItem, using: storage)
         XCTAssertTrue(FileManager.default.fileExists(atPath: usedURL.path))
+        let detached = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "used.wav" })
+        XCTAssertFalse(detached.isInNote)
+        XCTAssertTrue(detached.referencedNotes.isEmpty)
         XCTAssertFalse(try XCTUnwrap(store.note(id: first.id)?.bodyHTML).contains("used.wav"))
     }
 

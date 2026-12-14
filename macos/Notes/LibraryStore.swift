@@ -56,6 +56,12 @@ final class LibraryStore: ObservableObject {
     private var editorDrafts: [EditorDraftKey: EditorDraft] = [:]
     private var editorSaveTasks: [EditorDraftKey: Task<Void, Never>] = [:]
     private var audioMetadataTask: Task<Void, Never>?
+    private var loadingDurationIDs = Set<String>()
+    private var audioRefreshTask: Task<Void, Never>?
+    private var audioRefreshToken: UUID?
+    /// Bumped when a delete or a synchronous refresh should discard an in-flight scan.
+    private var audioLibraryGeneration = 0
+    private var audioRefreshGeneration = -1
     /// Durations to keep across a refresh when the storage path changes, such as after Convert.
     private var retainedAudioDurations: [String: TimeInterval] = [:]
 
@@ -100,7 +106,7 @@ final class LibraryStore: ObservableObject {
             database = opened
             snapshot = try opened.loadLibrarySnapshot()
             #if !NOTES_DEV_TESTS
-            refreshAudioLibrary()
+            scheduleAudioLibraryRefresh()
             #endif
         } catch {
             loadError = error.localizedDescription
@@ -138,12 +144,23 @@ final class LibraryStore: ObservableObject {
         audioLibrarySort.select(column)
     }
 
+    /// Shows Audio immediately with the rows already loaded.
+    ///
+    /// A directory scan does not run before the view appears. A refresh continues off the main
+    /// thread and publishes the finished rows once.
     func selectAudioLibrary() {
         workspaceSelection = .audio
-        refreshAudioLibrary()
+        #if !NOTES_DEV_TESTS
+        scheduleAudioLibraryRefresh()
+        #endif
     }
 
     func refreshAudioLibrary(using suppliedStorage: LibraryStorage? = nil) {
+        audioLibraryGeneration += 1
+        audioRefreshTask?.cancel()
+        audioRefreshTask = nil
+        audioRefreshToken = nil
+        audioRefreshGeneration = audioLibraryGeneration
         guard let database else { return }
         do {
             let storage: LibraryStorage
@@ -152,41 +169,177 @@ final class LibraryStore: ObservableObject {
             } else {
                 storage = try LibraryStorage.current()
             }
-            var previousDurations = Dictionary(
-                audioLibraryItems.compactMap { item in item.duration.map { (item.storagePath, $0) } },
-                uniquingKeysWith: { first, _ in first }
-            )
-            for (path, duration) in retainedAudioDurations {
-                previousDurations[path] = duration
-            }
-            retainedAudioDurations.removeAll()
             var items = try AudioLibraryInventory.items(
                 notes: database.audioLibrarySourceNotes(),
                 displayNames: database.audioDisplayNames(),
                 storage: storage
             )
+            let durations = durationCache()
+            retainedAudioDurations.removeAll()
             for index in items.indices {
-                if let duration = previousDurations[items[index].storagePath] {
+                if let duration = durations[items[index].storagePath] {
                     items[index].duration = duration
                 }
             }
-            audioMetadataTask?.cancel()
-            audioLibraryItems = items
-            audioMetadataTask = Task { [weak self] in
-                for item in items where item.duration == nil {
-                    guard !Task.isCancelled else { return }
-                    let duration = try? await AVURLAsset(url: item.fileURL).load(.duration)
-                    guard let seconds = duration?.seconds, seconds.isFinite, seconds > 0,
-                          let self, self.workspaceSelection == .audio,
-                          let index = self.audioLibraryItems.firstIndex(where: { $0.id == item.id })
-                    else { continue }
-                    self.audioLibraryItems[index].duration = seconds
-                }
-            }
+            publishAudioLibraryItems(items)
             status = ""
         } catch {
             status = error.localizedDescription
         }
+    }
+
+    #if !NOTES_DEV_TESTS
+    /// Reloads the Audio Library without blocking the view that is already on screen.
+    private func scheduleAudioLibraryRefresh() {
+        let generation = audioLibraryGeneration
+        if audioRefreshGeneration == generation, let audioRefreshTask, !audioRefreshTask.isCancelled {
+            return
+        }
+        let storage: LibraryStorage
+        do {
+            storage = try LibraryStorage.current()
+        } catch {
+            status = error.localizedDescription
+            return
+        }
+        let durations = durationCache()
+        audioRefreshTask?.cancel()
+        let token = UUID()
+        audioRefreshToken = token
+        audioRefreshGeneration = generation
+        audioRefreshTask = Task { [weak self] in
+            let loaded: Result<[AudioLibraryItem], Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    return .success(try Self.audioLibraryItems(in: storage, durations: durations))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            guard let self, !Task.isCancelled, generation == self.audioLibraryGeneration else { return }
+            switch loaded {
+            case .success(let items):
+                self.publishAudioLibraryItems(items)
+                self.status = ""
+            case .failure(let error):
+                self.status = error.localizedDescription
+            }
+            if self.audioRefreshToken == token {
+                self.audioRefreshTask = nil
+                self.audioRefreshToken = nil
+            }
+        }
+    }
+
+    private nonisolated static func audioLibraryItems(
+        in storage: LibraryStorage,
+        durations: [String: TimeInterval]
+    ) throws -> [AudioLibraryItem] {
+        let database = try LibraryDatabase.open(file: storage.database, readOnly: true)
+        var items = try AudioLibraryInventory.items(
+            notes: database.audioLibrarySourceNotes(),
+            displayNames: database.audioDisplayNames(),
+            storage: storage
+        )
+        for index in items.indices {
+            if let duration = durations[items[index].storagePath] {
+                items[index].duration = duration
+            }
+        }
+        return items
+    }
+    #endif
+
+    private func durationCache() -> [String: TimeInterval] {
+        var durations = Dictionary(
+            audioLibraryItems.compactMap { item in item.duration.map { (item.storagePath, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for (path, duration) in retainedAudioDurations {
+            durations[path] = duration
+        }
+        return durations
+    }
+
+    /// Shows every known field together, then fills any missing lengths in one update.
+    private func publishAudioLibraryItems(_ items: [AudioLibraryItem]) {
+        let known = Dictionary(
+            audioLibraryItems.compactMap { item in item.duration.map { (item.id, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var merged = items
+        for index in merged.indices where merged[index].duration == nil {
+            merged[index].duration = known[merged[index].id]
+        }
+        if audioLibraryItems != merged {
+            audioLibraryItems = merged
+        }
+        loadMissingDurations(for: merged)
+    }
+
+    private func loadMissingDurations(for items: [AudioLibraryItem]) {
+        let missing = items.compactMap { item -> (id: String, url: URL)? in
+            guard item.duration == nil else { return nil }
+            return (item.id, item.fileURL)
+        }
+        let missingIDs = Set(missing.map(\.id))
+        if missingIDs == loadingDurationIDs, let audioMetadataTask, !audioMetadataTask.isCancelled {
+            return
+        }
+        loadingDurationIDs = missingIDs
+        audioMetadataTask?.cancel()
+        guard !missing.isEmpty else {
+            audioMetadataTask = nil
+            return
+        }
+        audioMetadataTask = Task { [weak self] in
+            let loaded = await Self.readDurations(missing)
+            guard let self, !Task.isCancelled else { return }
+            self.loadingDurationIDs = []
+            self.applyDurations(loaded)
+        }
+    }
+
+    private func applyDurations(_ durations: [String: TimeInterval]) {
+        guard !durations.isEmpty else { return }
+        var items = audioLibraryItems
+        var changed = false
+        for index in items.indices where items[index].duration == nil {
+            guard let seconds = durations[items[index].id] else { continue }
+            items[index].duration = seconds
+            changed = true
+        }
+        guard changed else { return }
+        audioLibraryItems = items
+    }
+
+    /// Reads every missing length away from the main thread and returns them together.
+    private nonisolated static func readDurations(_ files: [(id: String, url: URL)]) async -> [String: TimeInterval] {
+        let limit = 6
+        var results: [String: TimeInterval] = [:]
+        var cursor = 0
+        await withTaskGroup(of: (String, TimeInterval)?.self) { group in
+            func enqueue() {
+                guard cursor < files.count else { return }
+                let file = files[cursor]
+                cursor += 1
+                group.addTask {
+                    guard !Task.isCancelled else { return nil }
+                    let duration = try? await AVURLAsset(url: file.url).load(.duration)
+                    guard let seconds = duration?.seconds, seconds.isFinite, seconds > 0 else { return nil }
+                    return (file.id, seconds)
+                }
+            }
+            for _ in 0..<min(limit, files.count) {
+                enqueue()
+            }
+            for await pair in group {
+                if let pair {
+                    results[pair.0] = pair.1
+                }
+                enqueue()
+            }
+        }
+        return results
     }
 
     /// Opens a note that embeds an Audio Library recording and selects its folder.
@@ -239,11 +392,11 @@ final class LibraryStore: ObservableObject {
         guard !trimmed.isEmpty else { return }
         perform { database in
             let storage = try suppliedStorage ?? LibraryStorage.current()
-            let paths = try audioReferencePaths(for: item, in: database, storage: storage)
+            let paths = try audioReferencePaths(for: item, in: database)
             try database.transaction {
                 for path in paths {
                     try database.setAudioDisplayName(trimmed, storagePath: path)
-                    try rewriteNotes(
+                    _ = try rewriteNotes(
                         referencing: path,
                         in: database,
                         edit: .rename(trimmed)
@@ -272,16 +425,19 @@ final class LibraryStore: ObservableObject {
     }
 
     func deleteAudioLibraryItem(_ item: AudioLibraryItem, using suppliedStorage: LibraryStorage? = nil) {
+        audioLibraryGeneration += 1
         perform { database in
             let storage = try suppliedStorage ?? LibraryStorage.current()
-            let paths = try audioReferencePaths(for: item, in: database, storage: storage)
+            let paths = try audioReferencePaths(for: item, in: database)
+            var changedNoteIDs: [String] = []
             try database.transaction {
                 for path in paths {
-                    try rewriteNotes(referencing: path, in: database, edit: .remove)
+                    changedNoteIDs.append(contentsOf: try rewriteNotes(referencing: path, in: database, edit: .remove))
                     try database.removeAudioDisplayName(storagePath: path)
                 }
             }
-            if item.isManaged || item.referencedNotes.isEmpty {
+            let removesFile = item.isManaged || item.referencedNotes.isEmpty
+            if removesFile {
                 let resolved = try AudioLocator.fileURL(storagePath: item.storagePath, roots: storage.audioRoots)
                 guard resolved.standardizedFileURL.resolvingSymlinksInPath()
                     == item.fileURL.standardizedFileURL.resolvingSymlinksInPath()
@@ -293,9 +449,17 @@ final class LibraryStore: ObservableObject {
                 if let sidecar = TranscriptStorage.url(forStoragePath: item.storagePath, in: storage.managedAudio) {
                     try? FileManager.default.removeItem(at: sidecar)
                 }
+                audioLibraryItems.removeAll { $0.id == item.id }
+            } else if let index = audioLibraryItems.firstIndex(where: { $0.id == item.id }) {
+                audioLibraryItems[index] = audioLibraryItems[index].detachedFromNotes()
             }
-            try reload(database, audioStorage: storage)
+            if !changedNoteIDs.isEmpty {
+                try replaceSavedNotes(ids: changedNoteIDs, in: database)
+            }
             refreshOpenNote(from: database)
+            #if !NOTES_DEV_TESTS
+            scheduleAudioLibraryRefresh()
+            #endif
         }
     }
 
@@ -332,10 +496,10 @@ final class LibraryStore: ObservableObject {
             try? FileManager.default.setAttributes([.creationDate: createdAt], ofItemAtPath: destination.path)
         }
         do {
-            let paths = try audioReferencePaths(for: item, in: database, storage: storage)
+            let paths = try audioReferencePaths(for: item, in: database)
             try database.transaction {
                 for path in paths {
-                    try rewriteNotes(
+                    _ = try rewriteNotes(
                         referencing: path,
                         in: database,
                         edit: .replace(storagePath: nextPath, mimeType: format.mimeType, sizeBytes: size)
@@ -366,31 +530,31 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Storage paths that refer to this recording, including names saved before the current inventory.
     private func audioReferencePaths(
         for item: AudioLibraryItem,
-        in database: LibraryDatabase,
-        storage: LibraryStorage
+        in database: LibraryDatabase
     ) throws -> [String] {
         var paths = Set(item.referenceStoragePaths)
         paths.insert(item.storagePath)
         for note in try database.audioLibrarySourceNotes() {
-            for clip in ReadingHTML.embeddedAudio(in: note.bodyHTML) where !clip.storagePath.isEmpty {
-                guard let url = try? AudioLocator.fileURL(storagePath: clip.storagePath, roots: storage.audioRoots)
+            for clip in ReadingHTML.audioLibraryClips(in: note.bodyHTML) {
+                guard let fileName = AudioLocator.storageFileName(in: clip.storagePath),
+                      AudioLocator.foldedName(fileName) == AudioLocator.foldedName(item.storagePath)
                 else { continue }
-                if url.standardizedFileURL.resolvingSymlinksInPath().path
-                    == item.fileURL.standardizedFileURL.resolvingSymlinksInPath().path {
-                    paths.insert(clip.storagePath)
-                }
+                paths.insert(clip.storagePath)
             }
         }
         return paths.sorted()
     }
 
+    /// Rewrites matching notes and returns the ids that changed.
     private func rewriteNotes(
         referencing storagePath: String,
         in database: LibraryDatabase,
         edit: ReadingHTML.AudioEdit
-    ) throws {
+    ) throws -> [String] {
+        var changed: [String] = []
         for source in try database.audioLibrarySourceNotes() {
             guard let html = ReadingHTML.editingAudio(edit, at: storagePath, in: source.bodyHTML),
                   html != source.bodyHTML
@@ -402,6 +566,25 @@ final class LibraryStore: ObservableObject {
                 bodyHTML: html,
                 createdAtSource: detail.createdAtSource
             )
+            changed.append(source.id)
+        }
+        return changed
+    }
+
+    /// Refreshes list summaries for notes a recording edit just saved.
+    private func replaceSavedNotes(ids: [String], in database: LibraryDatabase) throws {
+        guard var refreshed = snapshot else { return }
+        var replaced = false
+        for id in Set(ids) {
+            let summary = try database.noteSummary(id: id)
+            guard refreshed.replaceSavedNote(with: summary) else {
+                try reload(database)
+                return
+            }
+            replaced = true
+        }
+        if replaced {
+            snapshot = refreshed
         }
     }
 

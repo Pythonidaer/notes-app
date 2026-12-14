@@ -13,7 +13,7 @@ Phase 1 playback and recording are implemented and accepted on `feature/voice-re
 
 - Modern saved-file recognition retains optional timed text spans in new sidecars. In dark mode, the sidebar dims transcript text to gray and shows the current word in white when one complete word has unambiguous timing. Passage-only transcripts remain gray. Per-passage timestamp labels are hidden, and clicking a passage still seeks to its start. Existing caches are read as saved and gain no word timing automatically.
 
-Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), AudioAsset/AudioAttachment IDs, multiple retained ranges, and formatted transcript revisions. The Audio Library is implemented; its remaining speed and table work is listed under proposed audio tools.
+Not yet: launch-time recovery of abandoned `.recording-*` files (`RecordingStorage.abandonedStagingFiles` lists them), AudioAsset/AudioAttachment IDs, multiple retained ranges, and formatted transcript revisions. The Audio Library is implemented, including the December 14 speed and table follow-ups in Notes Dev.
 
 ## Development fixture
 
@@ -31,13 +31,7 @@ Attachment menu → Record Audio opens a native recording panel with Record, ela
 
 The Audio Library is in Notes Dev and production. It lists present WAV, MP3, and M4A files from the managed root and the imported export folder, with play and pause, display names, length, created date, type, and note references. Delete removes a recording that is not in any note, including an unused export-folder file. A legacy file that a note still uses stays on disk and is only detached from that note. Rename and convert are available. Convert to MP3 uses the bundled LAME helper.
 
-Next Audio Library work, from the December 14 production session:
-
-- Close the Delete confirmation immediately instead of waiting on the library refresh.
-- Show the Audio view as soon as Audio is selected, without a multi-second wait after leaving a folder.
-- Present Created and the other known fields together on first open, instead of cascading them in.
-- Replace the overlapping fixed column titles with a sticky header that pins without covering rows.
-- Offer one **Convert** item. Its submenu shows MP3, WAV, and M4A, with the file’s current format disabled.
+The December 14 speed and table follow-ups are in Notes Dev and are not yet installed over production. Audio appears when it is selected, and the inventory scan publishes once off the main thread. Known row fields appear together; missing lengths update the length cells in place. The Delete confirmation closes before the library work. Column titles stay in a band above the rows while the rows scroll. **Convert** is one menu item whose submenu shows MP3, WAV, and M4A, with the current format disabled.
 
 ## Services and state
 

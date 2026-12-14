@@ -41,10 +41,23 @@ enum AudioLocator {
         return name
     }
 
-    static func fileURL(storagePath: String, root: URL) throws -> URL {
+    /// The file name playback and the Audio Library use. Directory prefixes are ignored.
+    ///
+    /// Returns nil when the path is empty, points at a directory, or would escape a root.
+    static func storageFileName(in storagePath: String) -> String? {
         let unescaped = unescape(storagePath.trimmingCharacters(in: .whitespacesAndNewlines))
         let segment = unescaped.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
-        guard isFileName(segment) else {
+        guard isFileName(segment) else { return nil }
+        return segment
+    }
+
+    /// Case-insensitive file identity shared by inventory roots and note references.
+    static func foldedName(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    static func fileURL(storagePath: String, root: URL) throws -> URL {
+        guard let segment = storageFileName(in: storagePath) else {
             throw AudioPathError.invalid
         }
         let rootURL = root.standardizedFileURL.resolvingSymlinksInPath()
@@ -164,6 +177,22 @@ struct AudioLibraryItem: Identifiable, Equatable {
     var fileType: String {
         fileURL.pathExtension.uppercased()
     }
+
+    /// The same file after its note attachments are removed. The recording stays in the library.
+    func detachedFromNotes() -> AudioLibraryItem {
+        AudioLibraryItem(
+            id: id,
+            storagePath: storagePath,
+            displayName: displayName,
+            fileURL: fileURL,
+            createdAt: createdAt,
+            referenceCount: 0,
+            referencedNotes: [],
+            isManaged: isManaged,
+            referenceStoragePaths: [],
+            duration: duration
+        )
+    }
 }
 
 /// One saved note body used while building the Audio Library inventory.
@@ -188,14 +217,23 @@ enum AudioLibraryMenuAction: Equatable {
     case convertToWAV
     case rename
     case delete
+}
 
-    /// Matches the on-disk format, even when the displayed name has a different extension.
-    static func options(for fileURL: URL) -> [Self] {
-        let format = fileURL.pathExtension.lowercased()
-        return (format == "mp3" ? [] : [.convertToMP3])
-            + (format == "m4a" ? [] : [.convertToM4A])
-            + (format == "wav" ? [] : [.convertToWAV])
-            + [.rename, .delete]
+/// One Convert submenu entry. The file's current format stays listed and disabled.
+struct AudioLibraryConversionChoice: Equatable {
+    var action: AudioLibraryMenuAction
+    var isEnabled: Bool
+}
+
+extension AudioLibraryMenuAction {
+    /// Convert to MP3, then WAV, then M4A. The on-disk format stays visible and disabled.
+    static func conversionChoices(for fileURL: URL) -> [AudioLibraryConversionChoice] {
+        let current = fileURL.pathExtension.lowercased()
+        return [
+            AudioLibraryConversionChoice(action: .convertToMP3, isEnabled: current != "mp3"),
+            AudioLibraryConversionChoice(action: .convertToWAV, isEnabled: current != "wav"),
+            AudioLibraryConversionChoice(action: .convertToM4A, isEnabled: current != "m4a"),
+        ]
     }
 }
 
@@ -229,6 +267,44 @@ enum AudioLibraryFormat: String, Equatable {
         case .convertToWAV: self = .wav
         case .rename, .delete: return nil
         }
+    }
+}
+
+/// Places the Audio Library column titles above the rows.
+///
+/// The header keeps the horizontal position chosen for sideways scrolling. The clip view keeps its
+/// bottom edge, including a horizontal scroller, and stops at the header so titles cannot cover rows.
+enum AudioLibraryHeaderBand {
+    static func pinAboveRows(
+        bounds: CGRect,
+        header: CGRect,
+        clip: CGRect,
+        headerHeight: CGFloat,
+        flipped: Bool
+    ) -> (header: CGRect, clip: CGRect) {
+        let height = max(headerHeight, 1)
+        var pinnedHeader = header
+        pinnedHeader.size.height = height
+        if pinnedHeader.width < 1 {
+            pinnedHeader.origin.x = bounds.minX
+            pinnedHeader.size.width = bounds.width
+        }
+        var rowClip = clip
+        if flipped {
+            pinnedHeader.origin.y = bounds.minY
+            let headerBottom = bounds.minY + height
+            if rowClip.minY < headerBottom {
+                let overlap = headerBottom - rowClip.minY
+                rowClip.origin.y += overlap
+                rowClip.size.height = max(0, rowClip.height - overlap)
+            }
+        } else {
+            pinnedHeader.origin.y = bounds.maxY - height
+            if rowClip.maxY > pinnedHeader.minY {
+                rowClip.size.height = max(0, rowClip.height - (rowClip.maxY - pinnedHeader.minY))
+            }
+        }
+        return (pinnedHeader, rowClip)
     }
 }
 
@@ -279,34 +355,72 @@ enum AudioLibraryInventory {
         storage: LibraryStorage,
         files: FileManager = .default
     ) throws -> [AudioLibraryItem] {
-        let references = notes.flatMap { note in
-            ReadingHTML.readingBlocks(in: note.bodyHTML).compactMap { block -> Reference? in
-                guard case .audio(let storagePath, let fileName, let uploadedAt) = block else { return nil }
-                return Reference(
-                    note: note.id.isEmpty ? nil : note,
-                    storagePath: storagePath,
-                    fileName: fileName,
-                    uploadedAt: audioLibraryDate(from: uploadedAt)
+        let present = try presentFiles(in: storage, files: files)
+        var referencesByFile: [String: [Reference]] = [:]
+        for note in notes {
+            for clip in ReadingHTML.audioLibraryClips(in: note.bodyHTML) {
+                guard let fileName = AudioLocator.storageFileName(in: clip.storagePath),
+                      present[AudioLocator.foldedName(fileName)] != nil
+                else { continue }
+                referencesByFile[AudioLocator.foldedName(fileName), default: []].append(
+                    Reference(
+                        note: note.id.isEmpty ? nil : note,
+                        storagePath: clip.storagePath,
+                        fileName: clip.fileName,
+                        uploadedAt: audioLibraryDate(from: clip.uploadedAt)
+                    )
                 )
             }
         }
 
-        var referencesByFile: [String: [Reference]] = [:]
-        for reference in references {
-            guard let url = try? AudioLocator.fileURL(storagePath: reference.storagePath, roots: storage.audioRoots)
-            else { continue }
-            referencesByFile[url.standardizedFileURL.resolvingSymlinksInPath().path, default: []].append(reference)
-        }
-
         let managedRoot = storage.managedAudio.standardizedFileURL.resolvingSymlinksInPath()
         let managedPrefix = managedRoot.path.hasSuffix("/") ? managedRoot.path : managedRoot.path + "/"
-        var seenNames = Set<String>()
-        var result: [AudioLibraryItem] = []
+        let result = present.values.map { listed -> AudioLibraryItem in
+            let fileReferences = referencesByFile[listed.identity] ?? []
+            let storedDisplayName = fileReferences.lazy.compactMap {
+                displayNames[$0.storagePath]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }.first { !$0.isEmpty }
+                ?? displayNames[listed.name]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let attachmentName = fileReferences.lazy.map(\.fileName)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            let uploadedAt = fileReferences.compactMap(\.uploadedAt).min()
+            let isManaged = listed.fileURL.path == managedRoot.path
+                || listed.fileURL.path.hasPrefix(managedPrefix)
+            return AudioLibraryItem(
+                id: listed.fileURL.path,
+                storagePath: listed.name,
+                displayName: storedDisplayName.flatMap { $0.isEmpty ? nil : $0 } ?? attachmentName ?? listed.name,
+                fileURL: listed.fileURL,
+                createdAt: uploadedAt ?? listed.createdAt ?? listed.modifiedAt,
+                referenceCount: fileReferences.count,
+                referencedNotes: distinctNotes(in: fileReferences),
+                isManaged: isManaged,
+                referenceStoragePaths: Array(Set(fileReferences.map(\.storagePath))).sorted(),
+                duration: nil
+            )
+        }
+        return result.sorted(by: audioLibraryOrder)
+    }
+
+    private struct ListedFile {
+        var identity: String
+        var name: String
+        var fileURL: URL
+        var createdAt: Date?
+        var modifiedAt: Date?
+    }
+
+    /// Present audio files in root order. The first root that contains a file name wins.
+    private static func presentFiles(in storage: LibraryStorage, files: FileManager) throws -> [String: ListedFile] {
+        var present: [String: ListedFile] = [:]
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .creationDateKey, .contentModificationDateKey
         ]
         for root in storage.audioRoots {
             guard files.fileExists(atPath: root.path) else { continue }
+            let rootURL = root.standardizedFileURL.resolvingSymlinksInPath()
+            let rootPrefix = rootURL.path.hasSuffix("/") ? rootURL.path : rootURL.path + "/"
             for candidate in try files.contentsOfDirectory(
                 at: root,
                 includingPropertiesForKeys: Array(keys),
@@ -320,43 +434,23 @@ enum AudioLibraryInventory {
                 guard supportedExtensions.contains(candidate.pathExtension.lowercased()),
                       !name.hasPrefix(".recording-"),
                       !name.hasPrefix(".audio-import-"),
-                      !name.hasPrefix(".audio-clip-")
+                      !name.hasPrefix(".audio-clip-"),
+                      AudioLocator.isFileName(name)
                 else { continue }
-
-                // Playback resolves by final path component and root order. Keep the same identity here.
-                let identity = name.folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-                guard seenNames.insert(identity).inserted,
-                      let resolved = try? AudioLocator.fileURL(storagePath: name, roots: storage.audioRoots)
-                else { continue }
-                let canonical = resolved.standardizedFileURL.resolvingSymlinksInPath()
-                let fileReferences = referencesByFile[canonical.path] ?? []
-                let storedDisplayName = fileReferences.lazy.compactMap {
-                    displayNames[$0.storagePath]?.trimmingCharacters(in: .whitespacesAndNewlines)
-                }.first { !$0.isEmpty }
-                    ?? displayNames[name]?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let attachmentName = fileReferences.lazy.map(\.fileName)
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .first { !$0.isEmpty }
-                let uploadedAt = fileReferences.compactMap(\.uploadedAt).min()
-                let referencedNotes = distinctNotes(in: fileReferences)
-                let referencePaths = Array(Set(fileReferences.map(\.storagePath))).sorted()
-                let isManaged = canonical.path == managedRoot.path
-                    || canonical.path.hasPrefix(managedPrefix)
-                result.append(AudioLibraryItem(
-                    id: canonical.path,
-                    storagePath: name,
-                    displayName: storedDisplayName.flatMap { $0.isEmpty ? nil : $0 } ?? attachmentName ?? name,
-                    fileURL: canonical,
-                    createdAt: uploadedAt ?? values.creationDate ?? values.contentModificationDate,
-                    referenceCount: fileReferences.count,
-                    referencedNotes: referencedNotes,
-                    isManaged: isManaged,
-                    referenceStoragePaths: referencePaths,
-                    duration: nil
-                ))
+                let identity = AudioLocator.foldedName(name)
+                guard present[identity] == nil else { continue }
+                let resolved = rootURL.appendingPathComponent(name, isDirectory: false).resolvingSymlinksInPath()
+                guard resolved.path == rootURL.path || resolved.path.hasPrefix(rootPrefix) else { continue }
+                present[identity] = ListedFile(
+                    identity: identity,
+                    name: name,
+                    fileURL: resolved,
+                    createdAt: values.creationDate,
+                    modifiedAt: values.contentModificationDate
+                )
             }
         }
-        return result.sorted(by: audioLibraryOrder)
+        return present
     }
 
     private static func distinctNotes(in references: [Reference]) -> [AudioLibraryNoteReference] {
