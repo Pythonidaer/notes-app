@@ -1542,7 +1542,7 @@ An unused clip in the imported export folder showed **Keep legacy original** and
 
 ## Audio Library speed and table
 
-On December 14, 2026, the five production Audio follow-ups were implemented on `feature/voice-recorder`, on top of `aee96be`, and reviewed in Notes Dev. This checkpoint commits and pushes them. They are not merged to main and not installed over production Notes.
+On December 14, 2026, the five production Audio follow-ups were implemented on `feature/voice-recorder` at `327514f`, on top of `aee96be`, and reviewed in Notes Dev. This checkpoint commits and pushes them. They are not merged to main and not installed over production Notes.
 
 Selecting Audio sets the workspace immediately and scans off the main thread, then publishes the finished rows once. Known fields, including a cached length, appear in that publish. Missing lengths load together and update the length cells in place. Delete dismisses the confirmation before the library work. The row update does not wait on a full note snapshot. A legacy file that a note still uses stays on disk and stays in the library, detached. The column titles occupy their own band above the rows: the band stays put while the rows scroll, and the rows are clipped at the bottom of the titles. Convert is one menu item. Its submenu keeps **Convert to MP3**, **Convert to WAV**, and **Convert to M4A** visible, with the file’s current format disabled.
 
