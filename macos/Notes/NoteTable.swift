@@ -500,3 +500,518 @@ func audioMoveNoteEntries(_ notes: [NoteSummary], folderID: String?, excluding s
         return (note.id, "\(title) — \(preview) (\(index + 1))")
     }
 }
+
+struct AudioLibraryTable: NSViewRepresentable {
+    var items: [AudioLibraryItem]
+    var sort: AudioLibrarySort
+    @ObservedObject var playback: AudioPlaybackCoordinator
+    var onSort: (AudioLibrarySortColumn) -> Void
+    var onUnavailable: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(playback: playback)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let table = NSTableView()
+        table.headerView = AudioLibraryHeaderView()
+        table.columnAutoresizingStyle = .reverseSequentialColumnAutoresizingStyle
+        table.allowsColumnReordering = false
+        table.allowsColumnResizing = true
+        table.allowsMultipleSelection = false
+        table.allowsEmptySelection = true
+        table.selectionHighlightStyle = .none
+        table.style = .plain
+        table.rowHeight = 40
+        table.intercellSpacing = .zero
+        table.gridStyleMask = []
+        table.backgroundColor = .clear
+        table.focusRingType = .none
+        for definition in Coordinator.columns {
+            let column = NSTableColumn(identifier: definition.id)
+            column.title = definition.title
+            column.headerCell = AudioLibraryHeaderCell(title: definition.title, alignment: definition.alignment)
+            column.width = definition.width
+            column.minWidth = definition.minWidth
+            column.maxWidth = definition.maxWidth
+            column.resizingMask = definition.resizingMask
+            table.addTableColumn(column)
+        }
+        table.dataSource = context.coordinator
+        table.delegate = context.coordinator
+        context.coordinator.table = table
+
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.contentView.drawsBackground = false
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.playback = playback
+        context.coordinator.sort = sort
+        context.coordinator.onSort = onSort
+        context.coordinator.onUnavailable = onUnavailable
+        context.coordinator.apply(items)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+        struct Column {
+            let id: NSUserInterfaceItemIdentifier
+            let title: String
+            let width: CGFloat
+            let minWidth: CGFloat
+            let maxWidth: CGFloat
+            let resizingMask: NSTableColumn.ResizingOptions
+            let alignment: NSTextAlignment
+            let sortColumn: AudioLibrarySortColumn?
+        }
+
+        static let playID = NSUserInterfaceItemIdentifier("audio-play")
+        static let nameID = NSUserInterfaceItemIdentifier("audio-name")
+        static let lengthID = NSUserInterfaceItemIdentifier("audio-length")
+        static let createdID = NSUserInterfaceItemIdentifier("audio-created")
+        static let inNoteID = NSUserInterfaceItemIdentifier("audio-in-note")
+        static let actionsID = NSUserInterfaceItemIdentifier("audio-actions")
+        static let columns = [
+            Column(
+                id: playID, title: "", width: 52, minWidth: 52, maxWidth: 52, resizingMask: [],
+                alignment: .center, sortColumn: nil
+            ),
+            Column(
+                id: nameID, title: "Name", width: 320, minWidth: 160, maxWidth: 900,
+                resizingMask: .autoresizingMask, alignment: .left, sortColumn: .name
+            ),
+            Column(
+                id: lengthID, title: "Length", width: 78, minWidth: 72, maxWidth: 120,
+                resizingMask: .userResizingMask, alignment: .left, sortColumn: .length
+            ),
+            Column(
+                id: createdID, title: "Created", width: 190, minWidth: 150, maxWidth: 250,
+                resizingMask: .userResizingMask, alignment: .left, sortColumn: .created
+            ),
+            Column(
+                id: inNoteID, title: "In note", width: 90, minWidth: 76, maxWidth: 110,
+                resizingMask: .userResizingMask, alignment: .center, sortColumn: .inNote
+            ),
+            Column(
+                id: actionsID, title: "", width: 48, minWidth: 48, maxWidth: 48, resizingMask: [],
+                alignment: .center, sortColumn: nil
+            ),
+        ]
+
+        weak var table: NSTableView?
+        var playback: AudioPlaybackCoordinator
+        var sort = AudioLibrarySort()
+        var onSort: (AudioLibrarySortColumn) -> Void = { _ in }
+        var onUnavailable: () -> Void = {}
+        private var items: [AudioLibraryItem] = []
+        private var signature = ""
+
+        init(playback: AudioPlaybackCoordinator) {
+            self.playback = playback
+        }
+
+        func apply(_ items: [AudioLibraryItem]) {
+            self.items = items
+            updateHeaderCells()
+            let playbackSource: String
+            switch playback.state.source {
+            case .attachment(let url):
+                playbackSource = url.path
+            case .recordingPreview(let id):
+                playbackSource = id.uuidString
+            case nil:
+                playbackSource = ""
+            }
+            let nextSignature = items.map {
+                "\($0.id)|\($0.displayName)|\($0.createdAt?.timeIntervalSince1970 ?? -1)|\($0.referenceCount)|\($0.duration ?? -1)"
+            }.joined(separator: "\n")
+                + "|\(sort.column.rawValue)|\(sort.ascending)|\(playbackSource)|\(playback.state.isPlaying)"
+            guard signature != nextSignature else { return }
+            signature = nextSignature
+            table?.reloadData()
+        }
+
+        func numberOfRows(in tableView: NSTableView) -> Int {
+            items.count
+        }
+
+        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+            false
+        }
+
+        func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
+            guard let definition = Self.columns.first(where: { $0.id == tableColumn.identifier }),
+                  let sortColumn = definition.sortColumn else { return }
+            onSort(sortColumn)
+        }
+
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard items.indices.contains(row), let identifier = tableColumn?.identifier else { return nil }
+            let item = items[row]
+            let showsBottomRule = row < items.count - 1
+            switch identifier {
+            case Self.playID:
+                let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? AudioLibraryPlayCell)
+                    ?? AudioLibraryPlayCell()
+                cell.identifier = identifier
+                let isActive = playback.state.source == .attachment(item.fileURL)
+                cell.configure(
+                    row: row,
+                    name: item.displayName,
+                    isPlaying: isActive && playback.state.isPlaying,
+                    isAvailable: FileManager.default.fileExists(atPath: item.fileURL.path),
+                    target: self,
+                    action: #selector(togglePlayback(_:))
+                )
+                return cell
+            case Self.nameID:
+                return textCell(
+                    in: tableView, identifier: identifier, text: item.displayName,
+                    showsLeadingRule: false, showsBottomRule: showsBottomRule
+                )
+            case Self.lengthID:
+                return textCell(
+                    in: tableView,
+                    identifier: identifier,
+                    text: item.duration.map(AudioTimeFormat.short) ?? "—",
+                    showsLeadingRule: true, showsBottomRule: showsBottomRule
+                )
+            case Self.createdID:
+                return textCell(
+                    in: tableView,
+                    identifier: identifier,
+                    text: Self.createdText(item.createdAt),
+                    showsLeadingRule: true, showsBottomRule: showsBottomRule
+                )
+            case Self.inNoteID:
+                let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? AudioLibraryStatusCell)
+                    ?? AudioLibraryStatusCell()
+                cell.identifier = identifier
+                cell.configure(isInNote: item.isInNote, name: item.displayName)
+                cell.showsBottomRule = showsBottomRule
+                return cell
+            case Self.actionsID:
+                let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? AudioLibraryActionsCell)
+                    ?? AudioLibraryActionsCell()
+                cell.identifier = identifier
+                cell.configure(name: item.displayName, target: self, action: #selector(showActions(_:)), row: row)
+                cell.showsBottomRule = showsBottomRule
+                return cell
+            default:
+                return nil
+            }
+        }
+
+        @objc private func togglePlayback(_ sender: NSButton) {
+            guard items.indices.contains(sender.tag) else { return }
+            let item = items[sender.tag]
+            guard FileManager.default.fileExists(atPath: item.fileURL.path) else {
+                onUnavailable()
+                return
+            }
+            playback.toggleAttachment(at: item.fileURL)
+        }
+
+        @objc private func showActions(_ sender: NSButton) {
+            guard items.indices.contains(sender.tag) else { return }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for action in AudioLibraryMenuAction.options(for: items[sender.tag].fileURL) {
+                let entry = NSMenuItem(title: action.title, action: nil, keyEquivalent: "")
+                entry.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil)
+                // This review presents the menu without changing files or note references.
+                entry.isEnabled = false
+                menu.addItem(entry)
+            }
+            let anchor = NSPoint(x: sender.bounds.maxX - menu.size.width,
+                                 y: sender.isFlipped ? sender.bounds.maxY : sender.bounds.minY)
+            menu.popUp(positioning: nil, at: anchor, in: sender)
+        }
+
+        private func textCell(
+            in tableView: NSTableView,
+            identifier: NSUserInterfaceItemIdentifier,
+            text: String,
+            showsLeadingRule: Bool,
+            showsBottomRule: Bool
+        ) -> AudioLibraryTextCell {
+            let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? AudioLibraryTextCell)
+                ?? AudioLibraryTextCell()
+            cell.identifier = identifier
+            cell.textField?.stringValue = text
+            cell.showsLeadingRule = showsLeadingRule
+            cell.showsBottomRule = showsBottomRule
+            return cell
+        }
+
+        private func updateHeaderCells() {
+            guard let table else { return }
+            for definition in Self.columns {
+                guard let column = table.tableColumns.first(where: { $0.identifier == definition.id }),
+                      let cell = column.headerCell as? AudioLibraryHeaderCell else { continue }
+                cell.sortDirection = definition.sortColumn == sort.column
+                    ? (sort.ascending ? .ascending : .descending)
+                    : nil
+            }
+            table.headerView?.needsDisplay = true
+        }
+
+        private static func createdText(_ date: Date?) -> String {
+            guard let date else { return "—" }
+            let formatter = DateFormatter()
+            if Calendar.current.isDateInToday(date) {
+                formatter.dateStyle = .none
+                formatter.timeStyle = .short
+                return "Today at \(formatter.string(from: date))"
+            }
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .short
+            return formatter.string(from: date)
+        }
+    }
+}
+
+private final class AudioLibraryPlayCell: NSTableCellView {
+    private let button = NSButton()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.bezelStyle = .inline
+        addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: centerYAnchor),
+            button.widthAnchor.constraint(equalToConstant: 30),
+            button.heightAnchor.constraint(equalToConstant: 30),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func configure(
+        row: Int,
+        name: String,
+        isPlaying: Bool,
+        isAvailable: Bool,
+        target: AnyObject,
+        action: Selector
+    ) {
+        button.tag = row
+        button.target = target
+        button.action = action
+        button.isEnabled = isAvailable
+        button.image = NSImage(
+            systemSymbolName: isPlaying ? "pause.circle" : "play.circle",
+            accessibilityDescription: nil
+        )?.withSymbolConfiguration(.init(pointSize: 19, weight: .regular))
+        button.contentTintColor = isAvailable ? .labelColor : .tertiaryLabelColor
+        button.setAccessibilityLabel("\(isPlaying ? "Pause" : "Play") \(name)")
+    }
+}
+
+private class AudioLibraryDataCell: NSTableCellView {
+    var showsLeadingRule = false {
+        didSet { if oldValue != showsLeadingRule { needsDisplay = true } }
+    }
+
+    var showsBottomRule = false {
+        didSet { if oldValue != showsBottomRule { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        AudioLibraryRules.draw(in: bounds, flipped: isFlipped, leading: showsLeadingRule, bottom: showsBottomRule)
+    }
+}
+
+private final class AudioLibraryTextCell: AudioLibraryDataCell {
+    private let field = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.lineBreakMode = .byTruncatingTail
+        field.maximumNumberOfLines = 1
+        field.font = NoteTypography.audioLibraryRow
+        field.textColor = .labelColor
+        addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: AudioLibraryRules.textInset),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -AudioLibraryRules.textInset),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        textField = field
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+}
+
+private final class AudioLibraryStatusCell: AudioLibraryDataCell {
+    private let icon = NSImageView()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        showsLeadingRule = true
+        setAccessibilityElement(true)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.imageScaling = .scaleProportionallyDown
+        addSubview(icon)
+        NSLayoutConstraint.activate([
+            icon.centerXAnchor.constraint(equalTo: centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func configure(isInNote: Bool, name: String) {
+        icon.image = isInNote
+            ? NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
+            : nil
+        icon.contentTintColor = .secondaryLabelColor
+        setAccessibilityLabel(isInNote ? "\(name), in a note" : "\(name), not in a note")
+    }
+}
+
+private final class AudioLibraryActionsCell: AudioLibraryDataCell {
+    private let button = NSButton()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        showsLeadingRule = true
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isBordered = false
+        button.title = "⋮"
+        button.font = .systemFont(ofSize: 18, weight: .medium)
+        button.contentTintColor = .secondaryLabelColor
+        addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: centerYAnchor),
+            button.widthAnchor.constraint(equalToConstant: 30),
+            button.heightAnchor.constraint(equalToConstant: 30),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func configure(name: String, target: AnyObject, action: Selector, row: Int) {
+        button.target = target
+        button.action = action
+        button.tag = row
+        button.setAccessibilityLabel("More actions for \(name)")
+    }
+}
+
+private enum AudioLibraryRules {
+    static let textInset: CGFloat = 10
+
+    static func draw(in rect: NSRect, flipped: Bool, leading: Bool, bottom: Bool) {
+        // Fill the intersection only once so it has the same contrast as the rules.
+        let line: CGFloat = 1
+        let path = NSBezierPath()
+        if leading {
+            path.appendRect(NSRect(x: rect.minX, y: rect.minY, width: line, height: rect.height))
+        }
+        if bottom {
+            let inset = leading ? line : 0
+            path.appendRect(NSRect(x: rect.minX + inset, y: flipped ? rect.maxY - line : rect.minY,
+                                   width: max(0, rect.width - inset), height: line))
+        }
+        NSColor.labelColor.withAlphaComponent(0.18).setFill()
+        path.fill()
+    }
+}
+
+/// Draw the column cells without AppKit's contrasting header-strip background.
+private final class AudioLibraryHeaderView: NSTableHeaderView {
+    override func draw(_ dirtyRect: NSRect) {
+        guard let tableView else { return }
+        for (index, column) in tableView.tableColumns.enumerated() where !column.isHidden {
+            let rect = headerRect(ofColumn: index)
+            if rect.intersects(dirtyRect) {
+                column.headerCell.draw(withFrame: rect, in: self)
+            }
+        }
+    }
+}
+
+private enum AudioLibrarySortDirection {
+    case ascending
+    case descending
+}
+
+private final class AudioLibraryHeaderCell: NSTableHeaderCell {
+    private let headerAlignment: NSTextAlignment
+    var sortDirection: AudioLibrarySortDirection?
+
+    init(title: String, alignment: NSTextAlignment) {
+        self.headerAlignment = alignment
+        super.init(textCell: title)
+    }
+
+    required init(coder: NSCoder) {
+        headerAlignment = .left
+        super.init(coder: coder)
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard !stringValue.isEmpty else { return }
+        let arrow = switch sortDirection {
+        case .ascending: " ↑"
+        case .descending: " ↓"
+        case nil: ""
+        }
+        let label = stringValue + arrow
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NoteTypography.audioLibraryHeader,
+            .foregroundColor: NSColor.labelColor,
+        ]
+        let bounds = cellFrame.insetBy(dx: AudioLibraryRules.textInset, dy: 0)
+        let height = (label as NSString).size(withAttributes: attributes).height
+        // Center the heading itself, so the sort arrow doesn't pull it off the checkmark.
+        let titleWidth = (stringValue as NSString).size(withAttributes: attributes).width
+        let x = headerAlignment == .center ? max(bounds.minX, bounds.midX - titleWidth / 2) : bounds.minX
+        let textRect = NSRect(
+            x: x,
+            y: cellFrame.midY - height / 2,
+            width: max(0, cellFrame.maxX - x),
+            height: height
+        )
+        (label as NSString).draw(in: textRect, withAttributes: attributes)
+    }
+}
+
+private extension AudioLibraryMenuAction {
+    var title: String {
+        switch self {
+        case .convertToMP3: "Convert to MP3"
+        case .convertToM4A: "Convert to M4A"
+        case .rename: "Rename"
+        case .delete: "Delete"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .convertToMP3, .convertToM4A: "arrow.triangle.2.circlepath"
+        case .rename: "pencil"
+        case .delete: "trash"
+        }
+    }
+}

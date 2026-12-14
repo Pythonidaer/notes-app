@@ -66,6 +66,14 @@ enum NoteTypography {
     static let noteSearchSuggestionSize: CGFloat = 13
     static let noteSearchSuggestionWeight = NSFont.Weight.regular
 
+    /// HIG body text for Audio Library file metadata.
+    static let audioLibraryRowSize: CGFloat = 13
+    static let audioLibraryRowWeight = NSFont.Weight.regular
+
+    /// Same size as the Audio Library rows, with emphasis for sortable labels.
+    static let audioLibraryHeaderSize = audioLibraryRowSize
+    static let audioLibraryHeaderWeight = NSFont.Weight.semibold
+
     /// Measured in Notes. "No Notes" is 17 pt regular, the Title 2 size, in the tertiary label color.
     static let emptyNoteListSize: CGFloat = 17
     static let emptyNoteListWeight = NSFont.Weight.regular
@@ -124,6 +132,14 @@ enum NoteTypography {
 
     static var noteSearchSuggestion: NSFont {
         NSFont.systemFont(ofSize: noteSearchSuggestionSize, weight: noteSearchSuggestionWeight)
+    }
+
+    static var audioLibraryRow: NSFont {
+        NSFont.systemFont(ofSize: audioLibraryRowSize, weight: audioLibraryRowWeight)
+    }
+
+    static var audioLibraryHeader: NSFont {
+        NSFont.systemFont(ofSize: audioLibraryHeaderSize, weight: audioLibraryHeaderWeight)
     }
 
     static var emptyNoteList: NSFont {

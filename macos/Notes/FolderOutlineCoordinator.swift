@@ -11,9 +11,12 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
     var didExpandInitially = false
     var folderSignature = ""
     var noteSignature = ""
+    var audioCount = 0
     var folderID: String?
+    var workspaceSelection: LibraryWorkspaceSelection = .notes
     var suppressSelection = false
     var onSelect: (String?) -> Void = { _ in }
+    var onSelectAudio: () -> Void = {}
     var onRename: (String, String) -> Void = { _, _ in }
     var onDrop: (String, DropAnchor, DropZone) -> Void = { _, _, _ in }
     var onDelete: (String) -> Void = { _ in }
@@ -25,6 +28,11 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
         onSelect = { id in
             Task { @MainActor in
                 store.selectFolder(id)
+            }
+        }
+        onSelectAudio = {
+            Task { @MainActor in
+                store.selectAudioLibrary()
             }
         }
         onRename = { id, name in
@@ -45,8 +53,12 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
         }
     }
 
-        func apply(folders: [Folder], notes: [NoteSummary], folderID: String?) {
+        func apply(
+            folders: [Folder], notes: [NoteSummary], folderID: String?,
+            workspaceSelection: LibraryWorkspaceSelection, audioCount: Int
+        ) {
             self.folderID = folderID
+            self.workspaceSelection = workspaceSelection
             let nextFolders = folders.map { folder in
                 "\(folder.id)\t\(folder.name)\t\(folder.parentID ?? "")\t\(folder.position)"
             }.joined(separator: "\n")
@@ -54,14 +66,16 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
         if nextFolders != folderSignature {
             folderSignature = nextFolders
             noteSignature = nextNotes
-            rebuild(folders: folders, notes: notes)
+            self.audioCount = audioCount
+            rebuild(folders: folders, notes: notes, audioCount: audioCount)
             suppressSelection = true
             outline?.reloadData()
             restoreExpansion()
             suppressSelection = false
-        } else if nextNotes != noteSignature {
+        } else if nextNotes != noteSignature || self.audioCount != audioCount {
             noteSignature = nextNotes
-            refreshCounts(notes: notes)
+            self.audioCount = audioCount
+            refreshCounts(notes: notes, audioCount: audioCount)
         }
         selectCurrent()
     }
@@ -92,6 +106,8 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
         switch row.kind {
         case .allNotes:
             cell.configure(symbol: "tray.full", title: "All notes", count: row.count, folderID: nil)
+        case .audio:
+            cell.configure(symbol: "waveform", title: "Audio", count: row.count, folderID: nil)
         case .folder(let folder):
             cell.configure(
                 symbol: "folder", title: folder.name, count: row.count, folderID: folder.id,
@@ -150,7 +166,8 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
         guard let raw = dragString(info) ?? LibraryDrag.current else { return [] }
         guard raw.hasPrefix("note:") || raw.hasPrefix("folder:") else { return [] }
         if raw.hasPrefix("note:") {
-            if index == NSOutlineViewDropOnItemIndex, item is OutlineItem {
+            if index == NSOutlineViewDropOnItemIndex, let target = item as? OutlineItem {
+                if case .audio = target.kind { return [] }
                 return .move
             }
             let siblings = (item as? OutlineItem)?.children ?? roots
@@ -168,8 +185,15 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
             }
             return []
         }
-        if let target = item as? OutlineItem, case .allNotes = target.kind {
-            outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        if let target = item as? OutlineItem {
+            switch target.kind {
+            case .audio:
+                return []
+            case .allNotes:
+                outlineView.setDropItem(target, dropChildIndex: NSOutlineViewDropOnItemIndex)
+            case .folder:
+                break
+            }
         }
         return .move
     }
@@ -197,16 +221,24 @@ final class FolderOutlineCoordinator: NSObject, NSOutlineViewDataSource, NSOutli
         guard !suppressSelection else { return }
         let row = outline.selectedRow
         guard row >= 0, let item = outline.item(atRow: row) as? OutlineItem else { return }
-        let id: String?
         switch item.kind {
         case .allNotes:
-            id = nil
+            if workspaceSelection != .notes || folderID != nil {
+                workspaceSelection = .notes
+                folderID = nil
+                onSelect(nil)
+            }
+        case .audio:
+            if workspaceSelection != .audio {
+                workspaceSelection = .audio
+                onSelectAudio()
+            }
         case .folder(let folder):
-            id = folder.id
-        }
-        if id != folderID {
-            folderID = id
-            onSelect(id)
+            if workspaceSelection != .notes || folderID != folder.id {
+                workspaceSelection = .notes
+                folderID = folder.id
+                onSelect(folder.id)
+            }
         }
     }
 

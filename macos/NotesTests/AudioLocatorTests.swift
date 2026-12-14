@@ -1,6 +1,21 @@
 import XCTest
 
 final class AudioLocatorTests: XCTestCase {
+    func testAudioLibraryMenuOmitsConversionToTheCurrentFormat() {
+        XCTAssertEqual(
+            AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.wav")),
+            [.convertToMP3, .convertToM4A, .rename, .delete]
+        )
+        XCTAssertEqual(
+            AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.MP3")),
+            [.convertToM4A, .rename, .delete]
+        )
+        XCTAssertEqual(
+            AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.m4a")),
+            [.convertToMP3, .rename, .delete]
+        )
+    }
+
     func testLastSegmentStaysInsideTheAudioFolder() throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
@@ -110,6 +125,103 @@ final class AudioLocatorTests: XCTestCase {
         XCTAssertEqual(suffix?.body(from: data), Data([7, 8, 9]))
         XCTAssertEqual(AudioByteRange.parse(header: "bytes=20-30", total: data.count)?.status, 416)
         XCTAssertNil(AudioByteRange.parse(header: nil, total: data.count))
+    }
+
+    func testAudioLibraryInventoriesAttachedAndUnattachedFiles() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-audio-library-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let managed = directory.appendingPathComponent("managed", isDirectory: true)
+        let legacy = directory.appendingPathComponent("legacy", isDirectory: true)
+        try FileManager.default.createDirectory(at: managed.appendingPathComponent("transcripts"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        try Data([1]).write(to: managed.appendingPathComponent("attached.wav"))
+        try Data([2]).write(to: managed.appendingPathComponent("orphan.m4a"))
+        try Data([3]).write(to: legacy.appendingPathComponent("legacy.mp3"))
+        try Data([4]).write(to: managed.appendingPathComponent("notes.txt"))
+        try Data([5]).write(to: managed.appendingPathComponent("transcripts/attached.wav.transcript.json"))
+        try Data([6]).write(to: managed.appendingPathComponent(".recording-abandoned.wav"))
+        let storage = LibraryStorage(
+            database: directory.appendingPathComponent("notes.sqlite"),
+            managedAudio: managed,
+            audioRoots: [managed, legacy]
+        )
+        let attached = RecordedAudio(
+            storagePath: "folder/attached.wav", fileName: "Attached display name",
+            mimeType: "audio/wav", sizeBytes: 1, uploadedAt: Date(timeIntervalSince1970: 100)
+        ).figureHTML
+        let duplicateReference = RecordedAudio(
+            storagePath: "attached.wav", fileName: "Other name",
+            mimeType: "audio/wav", sizeBytes: 1, uploadedAt: Date(timeIntervalSince1970: 200)
+        ).figureHTML
+
+        let items = try AudioLibraryInventory.items(
+            noteBodies: [attached, duplicateReference],
+            storage: storage
+        )
+
+        XCTAssertEqual(Set(items.map(\.storagePath)), ["attached.wav", "orphan.m4a", "legacy.mp3"])
+        let referenced = try XCTUnwrap(items.first { $0.storagePath == "attached.wav" })
+        XCTAssertEqual(referenced.displayName, "Attached display name")
+        XCTAssertEqual(referenced.referenceCount, 2)
+        XCTAssertTrue(referenced.isInNote)
+        XCTAssertEqual(items.first { $0.storagePath == "orphan.m4a" }?.isInNote, false)
+        XCTAssertEqual(
+            AudioLibraryInventory.matching(items, query: "orphan").map(\.storagePath),
+            ["orphan.m4a"]
+        )
+
+        var nameSort = AudioLibrarySort(column: .name, ascending: true)
+        XCTAssertEqual(
+            AudioLibraryInventory.matching(items, query: "", sort: nameSort).map(\.storagePath),
+            ["attached.wav", "legacy.mp3", "orphan.m4a"]
+        )
+        nameSort.select(.name)
+        XCTAssertEqual(
+            AudioLibraryInventory.matching(items, query: "", sort: nameSort).map(\.storagePath),
+            ["orphan.m4a", "legacy.mp3", "attached.wav"]
+        )
+
+        var withDurations = items
+        for index in withDurations.indices {
+            withDurations[index].duration = Double(index + 1)
+        }
+        let lengthSort = AudioLibrarySort(column: .length, ascending: true)
+        XCTAssertEqual(
+            AudioLibraryInventory.matching(withDurations, query: "", sort: lengthSort).map(\.duration),
+            [1, 2, 3]
+        )
+        let inNoteSort = AudioLibrarySort(column: .inNote, ascending: false)
+        XCTAssertTrue(
+            AudioLibraryInventory.matching(items, query: "", sort: inNoteSort).first?.isInNote == true
+        )
+    }
+
+    func testAudioLibraryUsesPlaybackRootOrderAndDropsDeletedFiles() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-audio-library-roots-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let managed = directory.appendingPathComponent("managed", isDirectory: true)
+        let legacy = directory.appendingPathComponent("legacy", isDirectory: true)
+        try FileManager.default.createDirectory(at: managed, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let preferred = managed.appendingPathComponent("same.wav")
+        try Data([1]).write(to: preferred)
+        try Data([2]).write(to: legacy.appendingPathComponent("same.wav"))
+        let storage = LibraryStorage(
+            database: directory.appendingPathComponent("notes.sqlite"),
+            managedAudio: managed,
+            audioRoots: [managed, legacy]
+        )
+
+        let initial = try AudioLibraryInventory.items(noteBodies: [], storage: storage)
+        XCTAssertEqual(initial.count, 1)
+        XCTAssertEqual(initial.first?.fileURL.path, preferred.path)
+
+        try FileManager.default.removeItem(at: preferred)
+        let refreshed = try AudioLibraryInventory.items(noteBodies: [], storage: storage)
+        XCTAssertEqual(refreshed.count, 1)
+        XCTAssertEqual(refreshed.first?.fileURL.path, legacy.appendingPathComponent("same.wav").path)
     }
 
     func testOpeningTextIsTheStartOfTheNote() {

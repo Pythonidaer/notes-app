@@ -44,8 +44,10 @@ extension DevelopmentLibrary {
         try Self.marker.write(to: root.appendingPathComponent(Self.markerName), options: .withoutOverwriting)
 
         let speech = managed.appendingPathComponent("synthetic-speech.wav")
+        let unattached = managed.appendingPathComponent("unattached-audio.wav")
         let tone = legacy.appendingPathComponent("synthetic-tone.wav")
         try Self.writeSpeechWAV(from: speechSource, to: speech)
+        try files.copyItem(at: speech, to: unattached)
         try Self.writeTone(to: tone)
         let speechBytes = try Data(contentsOf: speech)
         let speechPath = speech.lastPathComponent

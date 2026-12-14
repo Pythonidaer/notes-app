@@ -1,5 +1,11 @@
+import AVFoundation
 import Combine
 import Foundation
+
+enum LibraryWorkspaceSelection: Equatable {
+    case notes
+    case audio
+}
 
 @MainActor
 final class LibraryStore: ObservableObject {
@@ -26,6 +32,10 @@ final class LibraryStore: ObservableObject {
     }
     @Published var searchText = ""
     @Published var searchScope: NoteSearchScope?
+    @Published private(set) var workspaceSelection: LibraryWorkspaceSelection = .notes
+    @Published private(set) var audioLibraryItems: [AudioLibraryItem] = []
+    @Published var audioSearchText = ""
+    @Published private(set) var audioLibrarySort = AudioLibrarySort()
 
     let moveEditors = NSHashTable<AnyObject>.weakObjects()
     private var movingAudioIDs = Set<String>()
@@ -45,6 +55,7 @@ final class LibraryStore: ObservableObject {
     }
     private var editorDrafts: [EditorDraftKey: EditorDraft] = [:]
     private var editorSaveTasks: [EditorDraftKey: Task<Void, Never>] = [:]
+    private var audioMetadataTask: Task<Void, Never>?
 
     private var database: LibraryDatabase?
 
@@ -86,6 +97,9 @@ final class LibraryStore: ObservableObject {
             let opened = try LibraryDatabase.open(file: databaseURL)
             database = opened
             snapshot = try opened.loadLibrarySnapshot()
+            #if NOTES_DEV
+            refreshAudioLibrary()
+            #endif
         } catch {
             loadError = error.localizedDescription
         }
@@ -108,6 +122,56 @@ final class LibraryStore: ObservableObject {
     func notesInSelectedFolder() -> [NoteSummary] {
         guard let folderID else { return notes }
         return notes.filter { $0.folderID == folderID }
+    }
+
+    var isShowingAudioLibrary: Bool {
+        workspaceSelection == .audio
+    }
+
+    func audioLibraryItemsMatchingSearch() -> [AudioLibraryItem] {
+        AudioLibraryInventory.matching(audioLibraryItems, query: audioSearchText, sort: audioLibrarySort)
+    }
+
+    func sortAudioLibrary(by column: AudioLibrarySortColumn) {
+        audioLibrarySort.select(column)
+    }
+
+    func selectAudioLibrary() {
+        workspaceSelection = .audio
+        refreshAudioLibrary()
+    }
+
+    func refreshAudioLibrary(using suppliedStorage: LibraryStorage? = nil) {
+        guard let database else { return }
+        do {
+            let storage: LibraryStorage
+            if let suppliedStorage {
+                storage = suppliedStorage
+            } else {
+                storage = try LibraryStorage.current()
+            }
+            let items = try AudioLibraryInventory.items(
+                noteBodies: database.savedNoteBodies(),
+                displayNames: database.audioDisplayNames(),
+                storage: storage
+            )
+            audioMetadataTask?.cancel()
+            audioLibraryItems = items
+            audioMetadataTask = Task { [weak self] in
+                for item in items {
+                    guard !Task.isCancelled else { return }
+                    let duration = try? await AVURLAsset(url: item.fileURL).load(.duration)
+                    guard let seconds = duration?.seconds, seconds.isFinite, seconds > 0,
+                          let self, self.workspaceSelection == .audio,
+                          let index = self.audioLibraryItems.firstIndex(where: { $0.id == item.id })
+                    else { continue }
+                    self.audioLibraryItems[index].duration = seconds
+                }
+            }
+            status = ""
+        } catch {
+            status = error.localizedDescription
+        }
     }
 
     /// The note list is showing search results.
@@ -140,6 +204,7 @@ final class LibraryStore: ObservableObject {
     /// The open note stays when it is in the folder. Otherwise the first note in the list opens.
     /// An empty folder clears the note, so the detail column is blank until it is clicked.
     func selectFolder(_ id: String?) {
+        workspaceSelection = .notes
         guard folderID != id else { return }
         folderID = id
         showNoteInCurrentFolder()
@@ -619,6 +684,9 @@ final class LibraryStore: ObservableObject {
 
     private func reload(_ database: LibraryDatabase) throws {
         snapshot = try database.loadLibrarySnapshot()
+        if workspaceSelection == .audio {
+            refreshAudioLibrary()
+        }
     }
 
     /// Updates only the saved note's summary, because a full reload parses every note body.
@@ -631,6 +699,9 @@ final class LibraryStore: ObservableObject {
             return
         }
         snapshot = refreshed
+        if workspaceSelection == .audio {
+            refreshAudioLibrary()
+        }
     }
 
     private func perform(_ work: (LibraryDatabase) throws -> Void) {

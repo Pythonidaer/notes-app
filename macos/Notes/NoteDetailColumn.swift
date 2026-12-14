@@ -28,8 +28,15 @@ struct NoteWorkspace: View {
                 width: geometry.size.width, reveal: sidebarOpen ? 1 : 0, fullScreen: fullScreen,
                 folderPreference: preferredFolderWidth, filesPreference: CGFloat(preferredFilesWidth),
                 folder: FolderSidebar(store: store, newFolderShown: $newFolderShown),
-                files: NoteListColumn(store: store, onOpenInNewWindow: onOpenInNewWindow),
+                files: Group {
+                    if store.isShowingAudioLibrary {
+                        audioContent
+                    } else {
+                        NoteListColumn(store: store, onOpenInNewWindow: onOpenInNewWindow)
+                    }
+                },
                 editor: noteContent,
+                combinesContentColumns: store.isShowingAudioLibrary,
                 onDrag: { column, translation in
                     resizeColumn(column, by: translation, availableWidth: geometry.size.width)
                 },
@@ -50,9 +57,7 @@ struct NoteWorkspace: View {
                         workspaceHeader
                             .accessibilityElement(children: .contain)
                         if !compactHeader {
-                            listMoreMenu
-                                .frame(width: 36, height: 36)
-                                .glassEffect(.regular.interactive(), in: .circle)
+                            stableListMoreSlot
                         }
                         styledNoteControls
                     }
@@ -78,7 +83,12 @@ struct NoteWorkspace: View {
             ToolbarItem(id: "workspace-headers", placement: .navigation) { workspaceHeader }
         }
         if !compactHeader {
-            ToolbarItem(id: "note-list-more", placement: .primaryAction) { listMoreMenu }
+            if #available(macOS 26.0, *) {
+                ToolbarItem(id: "note-list-more", placement: .primaryAction) { stableListMoreSlot }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(id: "note-list-more", placement: .primaryAction) { stableListMoreSlot }
+            }
         }
         if #available(macOS 26.1, *) {
             glassNoteControls.visibilityPriority(.high)
@@ -102,12 +112,32 @@ struct NoteWorkspace: View {
         .accessibilityLabel("More")
     }
 
+    private var stableListMoreSlot: some View {
+        Color.clear
+            .frame(width: 36, height: 36)
+            .overlay {
+                if !store.isShowingAudioLibrary {
+                    if #available(macOS 26.0, *) {
+                        listMoreMenu
+                            .frame(width: 36, height: 36)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    } else {
+                        listMoreMenu
+                    }
+                }
+            }
+            .animation(nil, value: store.isShowingAudioLibrary)
+    }
+
     private var workspaceHeader: some View {
         LibraryWorkspaceHeader(
             windowWidth: windowWidth, origin: headerOrigin, reveal: sidebarOpen ? 1 : 0, fullScreen: fullScreen,
             folderPreference: preferredFolderWidth, filesPreference: CGFloat(preferredFilesWidth),
-            compact: compactHeader, title: NoteListHeader.title(for: store),
-            count: NoteListHeader.subtitle(for: store, count: store.notesMatchingSearch().count),
+            compact: compactHeader,
+            title: store.isShowingAudioLibrary ? "Audio" : NoteListHeader.title(for: store),
+            count: store.isShowingAudioLibrary
+                ? "\(store.audioLibraryItemsMatchingSearch().count) recordings"
+                : NoteListHeader.subtitle(for: store, count: store.notesMatchingSearch().count),
             sidebarOpen: sidebarOpen,
             onNewFolder: { newFolderShown = true }, onToggle: onToggleSidebar
         )
@@ -128,8 +158,9 @@ struct NoteWorkspace: View {
         if column == .folders {
             let initialWidth = origin.folders - FolderSplitLayout.folderLeadingSpace
             let preference = FolderSplitLayout.folderPreference(after: translation, from: initialWidth)
-            let current = FolderSplitLayout.folderWidth(for: availableWidth, preferredWidth: preference)
             onFolderWidthChange(preference)
+            guard !store.isShowingAudioLibrary else { return }
+            let current = FolderSplitLayout.folderWidth(for: availableWidth, preferredWidth: preference)
             let workspace = availableWidth - current - FolderSplitLayout.folderLeadingSpace
             preferredFilesWidth = Double(FolderSplitLayout.filesWidth(in: workspace, holdingEditorWidth: origin.editor))
         } else {
@@ -166,6 +197,25 @@ struct NoteWorkspace: View {
                 NoteChrome.noteFill(for: store.colorSchemeName)
             }
         }
+    }
+
+    private var audioContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let message = statusMessage {
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+            }
+            AudioLibraryTable(
+                items: store.audioLibraryItemsMatchingSearch(),
+                sort: store.audioLibrarySort,
+                playback: AudioPlaybackCoordinator.shared,
+                onSort: { store.sortAudioLibrary(by: $0) },
+                onUnavailable: { store.refreshAudioLibrary() }
+            )
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var openNote: NoteDetail? {
@@ -288,20 +338,29 @@ struct NoteWorkspace: View {
         )
 
         return HStack(spacing: 0) {
-            if !compactHeader {
-                Divider()
-                    .frame(width: 1, height: 28)
-                    .padding(.trailing, listSeparatorWidth - 1)
-            }
-            if groupsCompactActions {
+            // Both sources use the same toolbar item, command footprint and search field.
+            ZStack {
                 ToolbarDragSpace(minLength: 0)
+                HStack(spacing: 0) {
+                    if !compactHeader {
+                        Divider()
+                            .frame(width: 1, height: 28)
+                            .padding(.trailing, listSeparatorWidth - 1)
+                    }
+                    if groupsCompactActions {
+                        ToolbarDragSpace(minLength: 0)
+                    }
+                    if showsCreate {
+                        createButton.fixedSize()
+                            .padding(.trailing, groupsCompactActions ? 4 : 0)
+                    }
+                    formatting
+                        .padding(.trailing, groupsCompactActions ? 4 : 0)
+                }
+                .opacity(store.isShowingAudioLibrary ? 0 : 1)
+                .allowsHitTesting(!store.isShowingAudioLibrary)
+                .accessibilityHidden(store.isShowingAudioLibrary)
             }
-            if showsCreate {
-                createButton.fixedSize()
-                    .padding(.trailing, groupsCompactActions ? 4 : 0)
-            }
-            formatting
-                .padding(.trailing, groupsCompactActions ? 4 : 0)
             if showsSearchField {
                 inlineSearch(width: searchWidth)
                     .transition(.identity)
@@ -316,13 +375,16 @@ struct NoteWorkspace: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             allocatedToolbarWidth = $0
         }
+        .animation(nil, value: store.isShowingAudioLibrary)
         .accessibilityElement(children: .contain)
     }
 
     private func inlineSearch(width: CGFloat) -> some View {
-        NoteSearchField(
-            text: $store.searchText,
-            scope: $store.searchScope,
+        let isAudio = store.isShowingAudioLibrary
+        return NoteSearchField(
+            text: isAudio ? $store.audioSearchText : $store.searchText,
+            scope: isAudio ? .constant(nil) : $store.searchScope,
+            isAudioSearch: isAudio,
             focusOnAppear: focusSearchOnExpansion,
             width: width,
             onFocusChange: { focused in
@@ -483,6 +545,7 @@ private struct LibraryWorkspaceColumns<Folder: View, Files: View, Editor: View>:
     var folder: Folder
     var files: Files
     var editor: Editor
+    var combinesContentColumns: Bool
     var onDrag: (WorkspaceDivider.Column, CGFloat) -> Void
     var onEndDrag: () -> Void
 
@@ -516,11 +579,16 @@ private struct LibraryWorkspaceColumns<Folder: View, Files: View, Editor: View>:
             Color.clear
                 .frame(width: min(1, widths.folders))
                 .accessibilityHidden(true)
-            files.frame(width: widths.files).clipped()
-            Rectangle().fill(Color(nsColor: .separatorColor))
-                .frame(width: 1)
-                .accessibilityHidden(true)
-            editor.frame(width: widths.editor).clipped()
+            if combinesContentColumns {
+                files.frame(width: widths.files + widths.editor + 1).clipped()
+                editor.frame(width: 0).clipped().accessibilityHidden(true)
+            } else {
+                files.frame(width: widths.files).clipped()
+                Rectangle().fill(Color(nsColor: .separatorColor))
+                    .frame(width: 1)
+                    .accessibilityHidden(true)
+                editor.frame(width: widths.editor).clipped()
+            }
         }
         .frame(maxHeight: .infinity)
         .overlay(alignment: .topLeading) {
@@ -528,7 +596,9 @@ private struct LibraryWorkspaceColumns<Folder: View, Files: View, Editor: View>:
                 if reveal >= 1 && widths.folders > 0 {
                     divider(.folders, name: "Folders divider", edge: widths.folders, height: geometry.size.height)
                 }
-                divider(.files, name: "Files divider", edge: widths.folders + widths.files, height: geometry.size.height)
+                if !combinesContentColumns {
+                    divider(.files, name: "Files divider", edge: widths.folders + widths.files, height: geometry.size.height)
+                }
             }
         }
     }

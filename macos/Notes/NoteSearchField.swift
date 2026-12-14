@@ -15,6 +15,7 @@ struct NoteSearchField: View {
 
     @Binding var text: String
     @Binding var scope: NoteSearchScope?
+    var isAudioSearch = false
     var focusOnAppear = false
     var width = Self.fieldWidth
     var onFocusChange: (Bool) -> Void = { _ in }
@@ -37,7 +38,7 @@ struct NoteSearchField: View {
                 .font(.system(size: NoteTypography.noteBarSearchSize, weight: .regular))
                 .tint(Self.focusRing)
                 .focused($focused)
-                .accessibilityLabel("Search")
+                .accessibilityLabel(isAudioSearch ? "Search audio" : "Search")
             if showsClear {
                 Button(action: clearSearch) {
                     Image(systemName: "xmark.circle.fill")
@@ -76,14 +77,15 @@ struct NoteSearchField: View {
         .onTapGesture { focusSearch() }
         .onAppear {
             clickMonitor.onFocus = {
-                focusSearch()
+                markSearchFocused()
+                clickMonitor.applySuggestions(focused: true)
                 installFindMonitor(true)
             }
             clickMonitor.onBlur = {
                 focused = false
                 assignSearchFocused(false)
                 installFindMonitor(false)
-                publishSuggestions(focused: false)
+                clickMonitor.applySuggestions(focused: false)
             }
             clickMonitor.install()
         }
@@ -114,10 +116,15 @@ struct NoteSearchField: View {
 
     /// The menu lists scopes only while the field is empty and no scope is chosen.
     private var suggestionsAllowed: Bool {
-        text.isEmpty && scope == nil
+        !isAudioSearch && text.isEmpty && scope == nil
     }
 
     private func focusSearch() {
+        markSearchFocused()
+        publishSuggestions(focused: true)
+    }
+
+    private func markSearchFocused() {
         clickMonitor.markSearchActive()
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -125,7 +132,6 @@ struct NoteSearchField: View {
             searchFocused = true
             focused = true
         }
-        publishSuggestions(focused: true)
     }
 
     private func assignSearchFocused(_ isFocused: Bool) {
@@ -194,6 +200,7 @@ struct NoteSearchField: View {
     }
 
     private func choose(_ scope: NoteSearchScope) {
+        guard !isAudioSearch else { return }
         self.scope = scope
         text = ""
         focusSearch()
@@ -287,9 +294,9 @@ private struct SearchSuggestionAnchor: NSViewRepresentable {
         weak var monitor: SearchClickMonitor?
         private(set) var panel: SearchSuggestionPanel?
 
-        func apply(focused: Bool? = nil, allowed: Bool) {
+        func apply(focused: Bool?, allowed: Bool?) {
             if let focused { self.focused = focused }
-            allowsSuggestions = allowed
+            if let allowed { allowsSuggestions = allowed }
             sync()
         }
 
@@ -365,8 +372,8 @@ private class PassthroughView: NSView {
 
 /// The suggestion menu that belongs to one search field.
 protocol SearchSuggestionPresenting: AnyObject {
-    /// Shows or hides the menu before the current event returns.
-    func apply(focused: Bool?, allowed: Bool)
+    /// Shows or hides the menu before the current event returns; nil leaves that input unchanged.
+    func apply(focused: Bool?, allowed: Bool?)
     /// Whether `window` is this field's menu.
     func isMenu(_ window: NSWindow) -> Bool
 }
@@ -463,7 +470,7 @@ final class SearchClickMonitor: ObservableObject {
     }
 
     /// Shows or hides the menu before this mouse-down returns.
-    func applySuggestions(focused: Bool? = nil, allowed: Bool) {
+    func applySuggestions(focused: Bool? = nil, allowed: Bool? = nil) {
         suggestions?.apply(focused: focused, allowed: allowed)
     }
 

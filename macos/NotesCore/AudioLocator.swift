@@ -135,6 +135,209 @@ enum AudioLocator {
     }
 }
 
+/// One playable file shown by the read-only Audio Library.
+struct AudioLibraryItem: Identifiable, Equatable {
+    let id: String
+    let storagePath: String
+    let displayName: String
+    let fileURL: URL
+    let createdAt: Date?
+    let referenceCount: Int
+    var duration: TimeInterval?
+
+    var isInNote: Bool { referenceCount > 0 }
+}
+
+enum AudioLibrarySortColumn: String, Equatable {
+    case name
+    case length
+    case created
+    case inNote
+}
+
+enum AudioLibraryMenuAction: Equatable {
+    case convertToMP3
+    case convertToM4A
+    case rename
+    case delete
+
+    /// Matches the on-disk format, even when the displayed name has a different extension.
+    static func options(for fileURL: URL) -> [Self] {
+        let format = fileURL.pathExtension.lowercased()
+        return (format == "mp3" ? [] : [.convertToMP3])
+            + (format == "m4a" ? [] : [.convertToM4A])
+            + [.rename, .delete]
+    }
+}
+
+struct AudioLibrarySort: Equatable {
+    var column: AudioLibrarySortColumn = .created
+    var ascending = false
+
+    mutating func select(_ column: AudioLibrarySortColumn) {
+        if self.column == column {
+            ascending.toggle()
+        } else {
+            self.column = column
+            ascending = column != .created
+        }
+    }
+}
+
+/// Builds the Audio Library from present files and saved note attachment references.
+enum AudioLibraryInventory {
+    private struct Reference {
+        let storagePath: String
+        let fileName: String
+        let uploadedAt: Date?
+    }
+
+    private static let supportedExtensions: Set<String> = ["m4a", "mp3", "wav"]
+
+    static func items(
+        noteBodies: [String],
+        displayNames: [String: String] = [:],
+        storage: LibraryStorage,
+        files: FileManager = .default
+    ) throws -> [AudioLibraryItem] {
+        let references = noteBodies.flatMap { body in
+            ReadingHTML.readingBlocks(in: body).compactMap { block -> Reference? in
+                guard case .audio(let storagePath, let fileName, let uploadedAt) = block else { return nil }
+                return Reference(
+                    storagePath: storagePath,
+                    fileName: fileName,
+                    uploadedAt: audioLibraryDate(from: uploadedAt)
+                )
+            }
+        }
+
+        var referencesByFile: [String: [Reference]] = [:]
+        for reference in references {
+            guard let url = try? AudioLocator.fileURL(storagePath: reference.storagePath, roots: storage.audioRoots)
+            else { continue }
+            referencesByFile[url.standardizedFileURL.resolvingSymlinksInPath().path, default: []].append(reference)
+        }
+
+        var seenNames = Set<String>()
+        var result: [AudioLibraryItem] = []
+        let keys: Set<URLResourceKey> = [
+            .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .creationDateKey, .contentModificationDateKey
+        ]
+        for root in storage.audioRoots {
+            guard files.fileExists(atPath: root.path) else { continue }
+            for candidate in try files.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles]
+            ) {
+                let values = try candidate.resourceValues(forKeys: keys)
+                guard values.isRegularFile == true, values.isDirectory != true, values.isSymbolicLink != true else {
+                    continue
+                }
+                let name = candidate.lastPathComponent
+                guard supportedExtensions.contains(candidate.pathExtension.lowercased()),
+                      !name.hasPrefix(".recording-"),
+                      !name.hasPrefix(".audio-import-"),
+                      !name.hasPrefix(".audio-clip-")
+                else { continue }
+
+                // Playback resolves by final path component and root order. Keep the same identity here.
+                let identity = name.folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                guard seenNames.insert(identity).inserted,
+                      let resolved = try? AudioLocator.fileURL(storagePath: name, roots: storage.audioRoots)
+                else { continue }
+                let canonical = resolved.standardizedFileURL.resolvingSymlinksInPath()
+                let fileReferences = referencesByFile[canonical.path] ?? []
+                let storedDisplayName = fileReferences.lazy.compactMap {
+                    displayNames[$0.storagePath]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                }.first { !$0.isEmpty }
+                let attachmentName = fileReferences.lazy.map(\.fileName)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+                let uploadedAt = fileReferences.compactMap(\.uploadedAt).min()
+                result.append(AudioLibraryItem(
+                    id: canonical.path,
+                    storagePath: name,
+                    displayName: storedDisplayName ?? attachmentName ?? name,
+                    fileURL: canonical,
+                    createdAt: uploadedAt ?? values.creationDate ?? values.contentModificationDate,
+                    referenceCount: fileReferences.count,
+                    duration: nil
+                ))
+            }
+        }
+        return result.sorted(by: audioLibraryOrder)
+    }
+
+    static func matching(
+        _ items: [AudioLibraryItem],
+        query: String,
+        sort: AudioLibrarySort = AudioLibrarySort()
+    ) -> [AudioLibraryItem] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let matches = words.isEmpty ? items : items.filter { item in
+            let searchable = "\(item.displayName) \(item.storagePath)"
+            return words.allSatisfy { searchable.localizedCaseInsensitiveContains($0) }
+        }
+        return matches.sorted { left, right in
+            audioLibraryPrecedes(left, right, sort: sort)
+        }
+    }
+
+    private static func audioLibraryOrder(_ left: AudioLibraryItem, _ right: AudioLibraryItem) -> Bool {
+        audioLibraryPrecedes(left, right, sort: AudioLibrarySort())
+    }
+
+    private static func audioLibraryPrecedes(
+        _ left: AudioLibraryItem,
+        _ right: AudioLibraryItem,
+        sort: AudioLibrarySort
+    ) -> Bool {
+        if sort.column == .length, (left.duration == nil) != (right.duration == nil) {
+            return left.duration != nil
+        }
+        if sort.column == .created, (left.createdAt == nil) != (right.createdAt == nil) {
+            return left.createdAt != nil
+        }
+        let order: ComparisonResult
+        switch sort.column {
+        case .name:
+            order = left.displayName.localizedStandardCompare(right.displayName)
+        case .length:
+            order = compareOptional(left.duration, right.duration)
+        case .created:
+            order = compareOptional(left.createdAt, right.createdAt)
+        case .inNote:
+            order = left.isInNote == right.isInNote ? .orderedSame
+                : (left.isInNote ? .orderedDescending : .orderedAscending)
+        }
+        if order == .orderedSame {
+            let nameOrder = left.displayName.localizedStandardCompare(right.displayName)
+            return nameOrder == .orderedSame ? left.id < right.id : nameOrder == .orderedAscending
+        }
+        return sort.ascending ? order == .orderedAscending : order == .orderedDescending
+    }
+
+    private static func compareOptional<Value: Comparable>(_ left: Value?, _ right: Value?) -> ComparisonResult {
+        switch (left, right) {
+        case let (left?, right?):
+            if left == right { return .orderedSame }
+            return left < right ? .orderedAscending : .orderedDescending
+        case (_?, nil), (nil, _?):
+            return .orderedSame
+        case (nil, nil):
+            return .orderedSame
+        }
+    }
+
+    private static func audioLibraryDate(from value: String) -> Date? {
+        guard !value.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+}
+
 /// A byte range from an HTTP `Range` header, for audio playback.
 struct AudioByteRange: Equatable {
     var status: Int

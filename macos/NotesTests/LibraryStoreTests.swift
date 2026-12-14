@@ -129,6 +129,48 @@ final class LibraryStoreTests: XCTestCase {
         store.searchScope = .attachments
         XCTAssertEqual(store.notesMatchingSearch().map(\.id), [first.id])
     }
+
+    func testAudioLibrarySelectionPreservesTheOpenNoteAndUsesSeparateSearch() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-store-audio-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data([1]).write(to: root.appendingPathComponent("attached.wav"))
+        try Data([2]).write(to: root.appendingPathComponent("unattached.wav"))
+        let attachment = RecordedAudio(
+            storagePath: "attached.wav", fileName: "Attached recording",
+            mimeType: "audio/wav", sizeBytes: 1, uploadedAt: Date()
+        )
+        store.saveNote(
+            id: first.id,
+            title: "Audio source",
+            bodyHTML: attachment.figureHTML,
+            createdAtSource: first.createdAtSource
+        )
+        XCTAssertTrue(store.selectNote(first.id))
+        store.searchText = "note search"
+        let storage = LibraryStorage(database: url, managedAudio: root, audioRoots: [root])
+
+        store.refreshAudioLibrary(using: storage)
+        store.selectAudioLibrary()
+        // The runtime storage is deliberately unavailable in isolated tests; use the supplied fixture again.
+        store.refreshAudioLibrary(using: storage)
+        store.audioSearchText = "unattached"
+
+        XCTAssertTrue(store.isShowingAudioLibrary)
+        XCTAssertEqual(store.audioLibraryItems.count, 2)
+        XCTAssertEqual(store.audioLibraryItemsMatchingSearch().map(\.storagePath), ["unattached.wav"])
+        XCTAssertEqual(store.openNote?.id, first.id)
+        XCTAssertEqual(store.searchText, "note search")
+        store.sortAudioLibrary(by: .name)
+        XCTAssertEqual(store.audioLibrarySort, AudioLibrarySort(column: .name, ascending: true))
+        store.sortAudioLibrary(by: .name)
+        XCTAssertEqual(store.audioLibrarySort, AudioLibrarySort(column: .name, ascending: false))
+
+        store.selectFolder(nil)
+        XCTAssertFalse(store.isShowingAudioLibrary)
+        XCTAssertEqual(store.openNote?.id, first.id)
+    }
 }
 
 extension LibraryStoreTests {

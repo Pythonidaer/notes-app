@@ -56,7 +56,9 @@ struct FolderSourceList: NSViewRepresentable {
         context.coordinator.apply(
             folders: store.folders,
             notes: store.notes,
-            folderID: store.folderID
+            folderID: store.folderID,
+            workspaceSelection: store.workspaceSelection,
+            audioCount: store.audioLibraryItems.count
         )
     }
 
@@ -65,6 +67,7 @@ struct FolderSourceList: NSViewRepresentable {
 final class OutlineItem: NSObject {
     enum Kind {
         case allNotes
+        case audio
         case folder(Folder)
     }
 

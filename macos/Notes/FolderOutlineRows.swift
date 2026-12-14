@@ -1,7 +1,7 @@
 import AppKit
 
 extension FolderOutlineCoordinator {
-    func rebuild(folders: [Folder], notes: [NoteSummary]) {
+    func rebuild(folders: [Folder], notes: [NoteSummary], audioCount: Int) {
         let counts = Self.counts(notes)
         let grouped = Dictionary(grouping: folders, by: { $0.parentID ?? "" })
         func ordered(_ parent: String) -> [Folder] {
@@ -22,7 +22,12 @@ extension FolderOutlineCoordinator {
         }
         let folderRoots = nodes("")
         let all = OutlineItem(kind: .allNotes, count: notes.count, children: [])
+        #if NOTES_DEV
+        let audio = OutlineItem(kind: .audio, count: audioCount, children: [])
+        roots = [all, audio] + folderRoots
+        #else
         roots = [all] + folderRoots
+        #endif
         itemsByID = [:]
         func index(_ items: [OutlineItem]) {
             for item in items {
@@ -35,7 +40,7 @@ extension FolderOutlineCoordinator {
         index(folderRoots)
     }
 
-    func refreshCounts(notes: [NoteSummary]) {
+    func refreshCounts(notes: [NoteSummary], audioCount: Int) {
         let counts = Self.counts(notes)
         for item in itemsByID.values {
             if case .folder(let folder) = item.kind {
@@ -44,6 +49,9 @@ extension FolderOutlineCoordinator {
         }
         if let all = roots.first, case .allNotes = all.kind {
             all.count = notes.count
+        }
+        if let audio = roots.first(where: { if case .audio = $0.kind { return true }; return false }) {
+            audio.count = audioCount
         }
         guard let outline else { return }
         outline.enumerateAvailableRowViews { rowView, row in
@@ -75,7 +83,9 @@ extension FolderOutlineCoordinator {
     func selectCurrent() {
         guard let outline else { return }
         let item: OutlineItem?
-        if let folderID, let match = itemsByID[folderID] {
+        if workspaceSelection == .audio {
+            item = roots.first { if case .audio = $0.kind { return true }; return false }
+        } else if let folderID, let match = itemsByID[folderID] {
             item = match
             expandAncestors(of: folderID)
         } else {
@@ -112,6 +122,8 @@ extension FolderOutlineCoordinator {
         switch item.kind {
         case .allNotes:
             onDrop(raw, .allNotes, .child)
+        case .audio:
+            return
         case .folder(let folder):
             onDrop(raw, .folder(folder.id), .child)
         }
@@ -128,7 +140,10 @@ extension FolderOutlineCoordinator {
                 if case .folder = $0.kind { return true }
                 return false
             }
-            folderIndex = max(0, index - 1)
+            folderIndex = roots.prefix(max(0, index)).filter {
+                if case .folder = $0.kind { return true }
+                return false
+            }.count
         }
         let ids = siblings.compactMap { item -> String? in
             if case .folder(let folder) = item.kind { return folder.id }
