@@ -1484,7 +1484,7 @@ The final desktop checkpoint leaves the column headings unruled: vertical divide
 
 ## Audio Library file actions
 
-On December 13, 2026, the Audio Library row menu actions were implemented on `feature/voice-recorder` from `72cb4eb`. Notes Dev only.
+On December 13, 2026, the Audio Library row menu actions were implemented on `feature/voice-recorder` from `72cb4eb` and committed as `7c8cc01`. Notes Dev only.
 
 ### Behavior
 
