@@ -1,6 +1,123 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md) and the [iPhone highlight and Format review](#iphone-highlight-and-format-review). The [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md) and the [next iPhone session](#next-iphone-session). The [physical iPhone visual comparison](#physical-iphone-visual-comparison) records the current build and verification. The [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+
+## Physical iPhone visual comparison
+
+On December 13, 2026, Johnny began the **Swift Notes** physical trial from `feature/voice-recorder` at checkpoint `8abf055`. Xcode opened `macos/Notes.xcodeproj`, used the **NotesPhone** scheme, and signed `com.pythonidaer.notes.swift.ios` with the local Personal Team selection. The Apple agreement was accepted, the phone was registered, Developer Mode was enabled, and Xcode reported a successful build.
+
+- The physical destination shown by Xcode was **Jonathan's iPhone** on iOS 27.2.1. The Mac was on macOS 26.6.2 and Johnny reported Xcode 27.0.
+- The initial comparison covered Folders, folder editing, New Folder, search, note editing, and Format. The later force-quit and relaunch checks verified the same disposable note across multiple installs and launches.
+- The iPhone trial uses an offline sample library. The Xcode connection provides installation and debugging.
+
+### Next iPhone session
+
+Start from `feature/voice-recorder` and Johnny’s next list of iPhone fixes. Continue the [physical review](#dark-canvases-and-editor-scale) with the signed NotesPhone build and sample library. Use the supplied recordings to confirm visual differences, check touch behavior on the iPhone, and use disposable simulator data for regression testing. Johnny confirmed that nesting by dropping onto a folder label works. The translucent preview, sibling reordering, and moving a folder back out still need physical touch feedback. The black canvases and stable editor scale passed the simulator checks and are installed for physical review.
+
+Sample audio playback and Record Audio are queued for Stage 2 after Johnny completes the UI refinements. Follow the [companion plan](IOS_COMPANION_PLAN.md#build-in-stages) for later feature work. Pairing, sync, and production library access require their own scope.
+
+### Initial physical comparison checklist
+
+These observations guided the review of the paired Swift Notes and Apple Notes recordings. The [comparison findings](#comparison-of-the-supplied-physical-recordings) and verification below record the results.
+
+**Folders**
+
+- Move each note count closer to its disclosure arrow on the trailing side.
+- Reduce the folder glyphs slightly. The New Folder glyph also appears slightly oversized, although its button size appears correct.
+- Match the **Edit** text size to Apple Notes.
+- Recheck the component gray and screen background colors against the physical reference.
+- Increase the search placeholder text size.
+
+**Folders Edit mode**
+
+- Rework dragging to match Apple Notes' interaction; the current drag behavior felt harder to use.
+- Match the ellipsis and drag-handle glyph sizes to Apple Notes.
+- In the ellipsis menu, use white for ordinary action icons and red for Delete instead of pink.
+
+**New Folder**
+
+- Increase the **New Folder** page-title size.
+- Make the folder-name pill taller and match Apple Notes' shape.
+- Move the clear button closer to the pill's trailing edge.
+
+**Folder search**
+
+- With the keyboard shown, move the search field closer to the leading screen edge and its clear button closer to the trailing edge.
+- While search is active, hide **New Folder** and **Edit**.
+- Remove the **Search** heading and the current result subtitle.
+- Match Apple Notes by trailing-aligning the `# Found` count.
+- Limit note result previews to one truncated line instead of two.
+
+**Open note and editing**
+
+- Darken the note background to match Apple Notes.
+- Match Apple Notes' Aa glyph and move the leading toolbar content closer to the screen edge.
+- Reduce the Back chevron and editing checkmark sizes.
+- Reduce the mobile title and body typography to match Apple Notes.
+
+**Format panel**
+
+- Compare the panel's presentation and bottom spacing frame by frame; Swift Notes currently sits too far above the bottom.
+- Replace the block-quote glyph with the Apple Notes-style reference.
+- Increase the **Format** heading size.
+- Make the panel background a darker gray than its buttons.
+- Increase the control glyph sizes to match Apple Notes.
+
+### Local Xcode state
+
+Opening and signing in Xcode rewrote `project.pbxproj`, added three local NotesPhone team settings, rewrote the shared Notes and Notes Dev schemes, and created `project.xcworkspace/xcuserdata/`. The local Notes Dev scheme references `Notes.app` in its XML. Its `Development` configuration still resolves to `Notes Dev.app` with the development bundle ID. Keep these Xcode changes local, preserve the phone-team selection, and ask before discarding local state.
+
+### Preflight verification at `8abf055`
+
+- Xcode 27.0 detected the connected physical iPhone 16 Pro on iOS 27.2.1 and found Swift Notes installed with bundle identifier `com.pythonidaer.notes.swift.ios`. The NotesPhone Debug scheme resolved to `NotesPhone.app` with automatic signing and the existing local Personal Team selection.
+- The running Mac production app was `/Users/johnnyhammond/Applications/Notes.app` (PID `29498`, bundle ID `com.pythonidaer.notes.swift`). The running Notes Dev app was `macos/.derived/dev-aa.JZJwh0/Build/Products/Development/Notes Dev.app` (PID `14243`), with the `Notes Dev Review` fixture database open. Xcode still resolves the local Notes Dev scheme to `Notes Dev.app` and `com.pythonidaer.notes.swift.dev` under `Development`, even though its scheme XML now references `Notes.app`.
+- The project file comparison found the three NotesPhone team settings and string-to-list normalization of that target’s linker flags amid the generated rewrite. The local project, schemes, and workspace user data were preserved.
+- iPhone Mirroring opened to first-time setup. It was closed and Cursor was activated. The disposable-note force-quit check and physical drag comparison were pending at this point. There was no build, reinstall, or product code change during preflight.
+
+### Comparison of the supplied physical recordings
+
+The two original 60 fps recordings from the iPhone were reviewed at matching states, with closer sampling during drags and the keyboard-to-Format transition. Times below are elapsed from the start of each clip.
+
+- **Folders, 0:00 in both clips.** Swift Notes shows taller rows, wider spacing between counts and disclosure arrows, and larger folder and New Folder glyphs. Its Edit label and search placeholder are smaller. The Swift Notes dark canvas and grouped row fill are brighter in sampled frames.
+- **Folder editing, Swift Notes 0:06–0:15 and Apple Notes 0:05–0:13.** Swift Notes dims the stationary source row and shows an insertion line during reordering. Apple Notes lifts the source row and opens a gap as other rows move. The clips show both apps changing order and nesting. The recordings cannot establish the finger path or touch tolerance. Swift Notes also shows a larger ellipsis, a smaller handle, and pink action icons, including the icon beside its red Delete label. The reference shows neutral action icons and a red destructive icon.
+- **New Folder, Swift Notes 0:25–0:28 and Apple Notes 0:29–0:30.** Swift Notes uses a smaller heading, a shorter name pill, and a clear icon farther from its trailing edge.
+- **Search, Swift Notes 0:36–0:38 and Apple Notes 0:38–0:40.** Swift Notes retains the Folders toolbar, adds a Search heading and an overall result count, and gives previews two lines. The reference clears the top controls, puts a trailing `Found` count in each section header, and uses a single truncated preview line. The active field and its clear icon sit closer to their respective edges.
+- **Editor, Swift Notes 0:39 and 0:47, Apple Notes 0:41–0:42 and 0:47–0:49.** The reference has a black canvas, smaller editing typography and navigation glyphs, and a closer leading Aa control. The note samples differ, so content wrapping was compared only within the matching short editing examples.
+- **Format, Swift Notes 0:47.7–0:48.4 and Apple Notes 0:49.1–0:49.8.** Swift Notes brings the panel in above the keyboard and travels down with it. The reference brings the panel up from the bottom while the keyboard disappears. The settled Swift Notes panel leaves approximately 40 points below it, compared with approximately 8 points in the reference. Swift Notes has smaller heading and action glyphs, less separation between panel and button fills, and a quote-and-lines glyph in place of a leading bar and inset block.
+
+### Physical persistence on the existing install
+
+The disposable **Relaunch check** note (`1ccb0d42-10bc-4022-9b2f-86a8a85acbf2`) was present with a nonempty body before force-quit. Xcode’s device tool sent `SIGKILL` to NotesPhone PID `2208` and confirmed the process stopped. The note remained in the sample database while the app was stopped. Xcode then reopened the existing `com.pythonidaer.notes.swift.ios` install as PID `2314`. A read-only query of the same note in the iPhone sample database confirmed the saved title and body matched exactly across relaunch. The verification record is under `/private/tmp/notes-physical-refinement.Wjo2y1/physical-relaunch.json`.
+
+### Refinement and simulator verification
+
+- Folders now use smaller folder glyphs, tighter count spacing, shorter rows, a larger Edit label, and darker surfaces. Edit mode displays a lifted row and a gap in the order preview. Moving toward the folder label selects nesting. The existing move validation and single save on drop still govern the final order. The folder menu uses a neutral tint with a destructive Delete action. New Folder has a taller pill and a trailing clear button.
+- Active search hides the Folders toolbar, uses a trailing `Found` count per section, and limits previews to a single line. The note editor uses smaller Dynamic Type styles, a smaller native back indicator and completion glyph, and an SF Symbol for Aa. Format enters from the bottom of the screen independently of the keyboard and uses larger controls and a darker panel with separate button fills. Swift Notes keeps its pink accent.
+- Four focused NotesPhone UI tests passed on **Swift Notes Physical Refinement QA** (`7296EC22-1B68-4474-9CE7-3BF134C1D052`). On **Swift Notes Physical Refinement Final** (`26F4AF72-6160-4779-94B7-CFC202EC2766`), six serial dark-mode tests passed. The browse-and-save case timed out during its first cold WebKit load. It passed on retry with a longer first-load allowance and verified the note through termination, relaunch, and reopening. The Format capture confirmed the panel settled about eight points above the bottom with the keyboard hidden. Results are in `Focused.xcresult`, `PhoneSerial.xcresult`, and `PhoneEditorRetest.xcresult` under `/private/tmp/notes-physical-refinement.Wjo2y1/`.
+- The full serial `npm run test:dev` suite passed 198 Mac tests and 12 editor tests. The log is `mac-serial.log` in the same directory.
+
+### Refined build on the physical iPhone
+
+- Xcode built and strict signature verification passed for `DeviceDerivedData/Build/Products/Debug-iphoneos/NotesPhone.app` under `/private/tmp/notes-physical-refinement.Wjo2y1/`. The code directory hash is `143b942c62bae74cae644ce15c61fcc3afd98605`. The build used the existing local team and the same `com.pythonidaer.notes.swift.ios` bundle ID. Its embedded profile reported an expiry of `2027-12-13T18:47:54Z`. Profile expiry and renewal remain untested.
+- Xcode installed the signed build over the existing iPhone app. The disposable note’s saved title and body matched the original install. Xcode force-quit the refined app as PID `2329`, verified it stopped, and reopened it as PID `2330`. The same note still matched after relaunch. The executable is in the new device bundle directory `04B072D7-2DC8-40CB-AF3F-3BE08C857993`. `physical-install.json` and `physical-refined-relaunch.json` record the results.
+- Johnny independently reported seeing **Relaunch check** on the physical iPhone after running Swift Notes again from Xcode with **⌘R** and reopening the app on the phone.
+- Johnny confirmed on the iPhone that dropping a folder onto another folder’s label nests it. He observed that Apple Notes’ lifted row is translucent and makes the destination easier to see. The [next iPhone session](#next-iphone-session) tracks the remaining physical checks.
+
+### Translucent folder drag preview
+
+The lifted folder row now renders at 60% opacity during a drag and 35% over a valid nesting target. The dark-mode simulator recording shows the target label through the lifted row. The focused folder drag test passed for sibling ordering, nesting, cycle rejection, and moving back out. The serial suite passed 198 Mac tests and 12 editor tests. `DragHover.xcresult`, `nesting-hover.png`, and `mac-serial.log` are under `/private/tmp/notes-folder-opacity.1NgZTr/`.
+
+The strict-signature-verified NotesPhone build in `DeviceDerivedData/Build/Products/Debug-iphoneos/NotesPhone.app` under that directory was installed over the iPhone test app. The code directory hash is `6a930279347753ce16f91b9401b991dd85d3af9a`. NotesPhone force-quit from PID `2384` and relaunched as PID `2385` from the new on-device bundle directory `D30AC1E7-56E8-48D3-9B52-E0CFA2B2F0B5`. The title and body of **Relaunch check** matched the original install and the subsequent relaunch. The updated app is open for physical review.
+
+### Dark canvases and editor scale
+
+The paired physical recordings show the Apple Notes title at the same size before and after the keyboard opens. In Swift Notes, **Window light** grows from about 349 to 431 capture pixels wide and its body line clips at the right edge while editing. The new simulator regression reproduced the older build’s zoom, with the accessible title widening from 135 to about 166 points. The sampled Apple Notes canvas was `#000000`. Swift Notes had configured `#08080A` for browsing and `#060608` for the editor.
+
+Both dark iPhone canvases now use `#000000`. The phone-specific WebKit viewport suppresses automatic scaling when the editor gains focus, and the WebKit configuration allows deliberate zoom gestures. The viewport change is scoped to the iPhone WebView and uses the existing Dynamic Type styles. The original regression result is `Baseline.xcresult` under `/private/tmp/notes-editor-stable-scale.vGXSeo/`.
+
+Four focused NotesPhone UI tests passed on **Swift Notes Physical Refinement QA**. The new test checks title and body geometry when editing begins, and title size after tapping Done. `reading.png` and `editing.png` show identical title bounds with the keyboard hidden and open. The sampled backgrounds in those captures and `folders.png` were RGB `(0, 0, 0)`. `EditorFocused.xcresult` and the captures are in the same evidence directory. The full serial suite passed 198 Mac tests and 12 editor tests.
+
+The signed build at `DeviceDerivedData/Build/Products/Debug-iphoneos/NotesPhone.app` in that evidence directory was installed over the iPhone test app with the existing local team and bundle ID. Its code directory hash is `1f9380c10612ef160d8c3e105a6f4fed6d5b41be`. NotesPhone was force-quit as PID `2487` and relaunched as PID `2488` from on-device bundle directory `588ECE91-5CBB-45C4-82AB-12D7CF9021AF`. **Relaunch check** retained its original title and body. The app is open on the physical iPhone for a visual check of the editor transition.
 
 ## iPhone highlight and Format review
 
@@ -11,7 +128,7 @@ On December 13, 2026, the `feature/voice-recorder` working tree corrected the iP
 - On the disposable test simulator, the selected word in note `6a039410-c8e1-415a-9033-9209b102a0e7` saved as a Blue highlight. A separate caret check after relaunch removed the mark and preserved the text. The full serial `npm run test:dev` run passed 198 Mac tests and 12 editor tests.
 - The six existing NotesPhone UI tests passed in `phone.xcresult`. The new highlight regression passed in `highlight-removal.xcresult` after its selector was updated to use WebKit’s line label. It selected a word, applied and removed highlights, and verified both states across relaunches. **Swift Notes iPhone Refinement Test** (`5E9FDF43-2639-4070-88E4-71141BE37385`) is shut down.
 
-### Next session
+### Earlier follow-up plan
 
 - The simulator review checklist has one open item. Wire **Record Audio** to the recorder during the [physical iPhone trial](IOS_COMPANION_PLAN.md#build-in-stages). Start by recording the iPhone model, iOS and macOS versions, and typical recording size. Install NotesPhone with Personal Team signing. Verify playback with a sample, then add recording and check microphone permission, relaunch, signing renewal, and export and restore.
 - Reviewable two-device sync and the limited production pilot are subsequent stages in the [companion plan](IOS_COMPANION_PLAN.md#build-in-stages).

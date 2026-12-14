@@ -2,6 +2,43 @@ import XCTest
 
 final class OfflineNotesTests: XCTestCase {
     @MainActor
+    func testExistingNoteKeepsItsTextSizeWhenEditing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+
+        app.buttons["folder-studio"].tap()
+        app.buttons["note-studio-light"].tap()
+        let title = app.webViews.staticTexts["Window light"]
+        let body = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Put the lamp")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertTrue(body.exists)
+        let readingTitle = title.frame
+        let readingBody = body.frame
+        let readingCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        readingCapture.name = "Window light while reading"
+        readingCapture.lifetime = .keepAlways
+        add(readingCapture)
+
+        body.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.width, readingTitle.width, accuracy: 1)
+        XCTAssertEqual(title.frame.height, readingTitle.height, accuracy: 1)
+        XCTAssertEqual(title.frame.minX, readingTitle.minX, accuracy: 1)
+        XCTAssertEqual(body.frame.width, readingBody.width, accuracy: 1)
+        XCTAssertEqual(body.frame.height, readingBody.height, accuracy: 1)
+        let editingCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        editingCapture.name = "Window light with the keyboard open"
+        editingCapture.lifetime = .keepAlways
+        add(editingCapture)
+
+        app.buttons["finish-editing"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(title.frame.width, readingTitle.width, accuracy: 1)
+        XCTAssertEqual(title.frame.height, readingTitle.height, accuracy: 1)
+    }
+
+    @MainActor
     func testBrowseAndSaveNoteAcrossRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -17,7 +54,7 @@ final class OfflineNotesTests: XCTestCase {
         app.buttons["folder-inbox"].tap()
         app.buttons["note-field-notes"].tap()
         let sampleTitle = app.webViews.staticTexts["Evening field notes"]
-        XCTAssertTrue(sampleTitle.waitForExistence(timeout: 10))
+        XCTAssertTrue(sampleTitle.waitForExistence(timeout: 20))
         XCTAssertFalse(app.navigationBars.staticTexts["Notes"].exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         sampleTitle.tap()
@@ -36,6 +73,10 @@ final class OfflineNotesTests: XCTestCase {
         app.buttons["Text Styles"].tap()
         XCTAssertTrue(app.buttons["Close Format"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let formatCapture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        formatCapture.name = "Format panel after keyboard dismissal"
+        formatCapture.lifetime = .keepAlways
+        add(formatCapture)
         app.buttons["Heading"].tap()
         XCTAssertTrue(app.buttons["Heading"].isSelected)
         app.buttons["Body"].tap()
@@ -127,11 +168,16 @@ final class OfflineNotesTests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
+        XCTAssertFalse(app.buttons["New Folder"].exists)
+        XCTAssertFalse(app.buttons["edit-folders"].exists)
+        XCTAssertFalse(app.staticTexts["Search"].exists)
         search.typeText("field")
         XCTAssertTrue(keyboard.exists)
         XCTAssertTrue(app.buttons["top-hit-field-notes"].exists)
         XCTAssertTrue(app.buttons["search-attachment-field-guide"].exists)
-        XCTAssertTrue(app.staticTexts["search-result-count"].exists)
+        let topHits = app.descendants(matching: .any)["browse-section-Top Hits"].firstMatch
+        XCTAssertTrue(topHits.exists)
+        XCTAssertTrue(topHits.label.contains("1 Found"))
         search.typeText("\n")
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["search-attachment-field-guide"].exists)
@@ -146,6 +192,8 @@ final class OfflineNotesTests: XCTestCase {
         goBack(in: app)
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         app.buttons["Dismiss Search"].tap()
+        XCTAssertTrue(app.buttons["New Folder"].exists)
+        XCTAssertTrue(app.buttons["edit-folders"].exists)
         app.buttons["folder-all"].tap()
         XCTAssertTrue(app.buttons["note-opening-lines"].exists)
         app.buttons["note-opening-lines"].tap()

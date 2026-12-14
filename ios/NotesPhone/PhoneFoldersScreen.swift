@@ -9,10 +9,16 @@ struct PhoneFoldersScreen: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isEditing = false
+    @State private var isSearching = false
     @State private var rowFrames: [String: CGRect] = [:]
     @GestureState private var isDragging = false
-    @State private var draggedFolderID: String?
-    @State private var drop: FolderDrop?
+    @State private var drag: FolderDrag?
+
+    private struct FolderDrag {
+        let folderID: String
+        let translation: CGSize
+        let drop: FolderDrop?
+    }
 
     private struct FolderDrop: Equatable {
         enum Placement { case before, inside, after }
@@ -22,10 +28,10 @@ struct PhoneFoldersScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if library.isReady {
+            if library.isReady, !isSearching {
                 HStack(spacing: 12) {
                     Spacer()
-                    PhoneGlassButton(symbol: "folder.badge.plus", title: "New Folder") {
+                    PhoneGlassButton(symbol: "folder.badge.plus", title: "New Folder", symbolSize: 18) {
                         onCommand(.add(parentID: nil))
                     }
                     if isEditing {
@@ -35,7 +41,7 @@ struct PhoneFoldersScreen: View {
                     } else {
                         Button(action: toggleEditing) {
                             Text("Edit")
-                                .font(.body.weight(.medium))
+                                .font(.title3.weight(.medium))
                                 .foregroundStyle(PhonePalette.ink)
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 44)
@@ -47,10 +53,10 @@ struct PhoneFoldersScreen: View {
                     }
                 }
                 .padding(.horizontal, PhoneBrowseLayout.inset)
-                .padding(.vertical, 6)
+                .padding(.vertical, 1)
             }
             PhoneBrowseScreen(library: library, title: "Folders", createNote: createNote, openNote: openNote,
-                              searchEnabled: !isEditing) {
+                              searchEnabled: !isEditing, isSearching: $isSearching) {
                 if let error = library.loadError {
                     ContentUnavailableView {
                         Label("Sample library unavailable", systemImage: "folder.badge.questionmark")
@@ -87,8 +93,7 @@ struct PhoneFoldersScreen: View {
                 if isEditing {
                     VStack(spacing: 0) {
                         folderDivider(depth: row.depth)
-                        PhoneFolderEditRow(row: row, library: library, onCommand: onCommand, move: move,
-                                           drag: dragGesture(for: row.id))
+                        editRow(row)
                     }
                     .overlay(alignment: .trailing) {
                         Rectangle()
@@ -99,18 +104,11 @@ struct PhoneFoldersScreen: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
-                    .overlay(alignment: drop?.placement == .after ? .bottom : .top) {
-                        if let drop, drop.targetID == row.id, drop.placement != .inside {
-                            Capsule()
-                                .fill(PhonePalette.accent)
-                                .frame(height: 2)
-                                .padding(.horizontal, 12)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .background(drop?.targetID == row.id && drop?.placement == .inside
+                    .background(drag?.drop?.targetID == row.id && drag?.drop?.placement == .inside
                                 ? PhonePalette.accent.opacity(0.16) : .clear)
-                    .opacity(draggedFolderID == row.id ? 0.55 : 1)
+                    .opacity(drag?.folderID == row.id ? 0 : 1)
+                    .offset(y: reorderOffset(for: row.id))
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: drag?.drop)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("folder-reordering")) } action: {
                         rowFrames[row.id] = $0
                     }
@@ -121,12 +119,32 @@ struct PhoneFoldersScreen: View {
             }
         }
         .coordinateSpace(name: "folder-reordering")
+        .overlay(alignment: .topLeading) {
+            if let drag, let row = rows.first(where: { $0.id == drag.folderID }),
+               let frame = rowFrames[drag.folderID] {
+                editRow(row)
+                    .frame(width: frame.width, height: frame.height)
+                    .background(PhonePalette.surface, in: RoundedRectangle(cornerRadius: 10))
+                    .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+                    .compositingGroup()
+                    .opacity(drag.drop?.placement == .inside ? 0.35 : 0.60)
+                    .offset(x: frame.minX + min(12, max(-12, drag.translation.width)),
+                            y: frame.minY + drag.translation.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .onChange(of: Set(rows.map(\.id))) { _, visibleIDs in
             rowFrames = rowFrames.filter { visibleIDs.contains($0.key) }
         }
         .onChange(of: isDragging) { _, dragging in
             if !dragging { clearDrag() }
         }
+    }
+
+    private func editRow(_ row: PhoneLibrary.FolderRow) -> some View {
+        PhoneFolderEditRow(row: row, library: library, onCommand: onCommand, move: moveFolder,
+                           drag: dragGesture(for: row.id))
     }
 
     private func folderDivider(depth: Int) -> some View {
@@ -137,31 +155,33 @@ struct PhoneFoldersScreen: View {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("folder-reordering"))
             .updating($isDragging) { _, dragging, _ in dragging = true }
             .onChanged { value in
-                draggedFolderID = id
-                drop = dropTarget(at: value.location, dragging: id)
+                drag = FolderDrag(folderID: id, translation: value.translation,
+                                  drop: dropTarget(at: value.location, dragging: id,
+                                                   horizontalTravel: value.translation.width))
             }
             .onEnded { value in
                 defer { clearDrag() }
-                guard let drop = dropTarget(at: value.location, dragging: id),
+                guard let drop = dropTarget(at: value.location, dragging: id,
+                                            horizontalTravel: value.translation.width),
                       let target = library.folder(id: drop.targetID) else { return }
                 switch drop.placement {
-                case .before: _ = move(id, target.parentID, target.id)
-                case .inside: _ = move(id, target.id, nil)
-                case .after: _ = move(id, target.parentID, library.siblingAfter(target)?.id)
+                case .before: _ = moveFolder(id, into: target.parentID, before: target.id)
+                case .inside: _ = moveFolder(id, into: target.id, before: nil)
+                case .after: _ = moveFolder(id, into: target.parentID, before: library.siblingAfter(target)?.id)
                 }
             }
     }
 
-    private func dropTarget(at location: CGPoint, dragging id: String) -> FolderDrop? {
+    private func dropTarget(at location: CGPoint, dragging id: String, horizontalTravel: CGFloat) -> FolderDrop? {
         guard let (targetID, bounds) = rowFrames.first(where: { $0.value.contains(location) }),
               targetID != id, let target = library.folder(id: targetID) else { return nil }
-        let edge = min(15, bounds.height / 3)
+        let edge = min(13, bounds.height / 3)
         let placement: FolderDrop.Placement
         if location.y < bounds.minY + edge {
             placement = .before
         } else if location.y > bounds.maxY - edge {
             placement = .after
-        } else if location.x >= bounds.maxX - PhoneBrowseLayout.folderHandleInset {
+        } else if location.x >= bounds.maxX - PhoneBrowseLayout.folderHandleInset || horizontalTravel > -44 {
             guard let source = rowFrames[id] else { return nil }
             placement = source.midY > bounds.midY ? .before : .after
         } else {
@@ -172,16 +192,25 @@ struct PhoneFoldersScreen: View {
         return FolderDrop(targetID: targetID, placement: placement)
     }
 
+    private func reorderOffset(for id: String) -> CGFloat {
+        guard let drag, let drop = drag.drop, drop.placement != .inside,
+              let source = rowFrames[drag.folderID], let target = rowFrames[drop.targetID],
+              let row = rowFrames[id], id != drag.folderID else { return 0 }
+        let insertionY = drop.placement == .before ? target.minY : target.maxY
+        if source.midY < row.midY, row.midY < insertionY { return -source.height }
+        if insertionY < row.midY, row.midY < source.midY { return source.height }
+        return 0
+    }
+
     private func clearDrag() {
-        draggedFolderID = nil
-        drop = nil
+        drag = nil
     }
 
     private func toggleEditing() {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { isEditing.toggle() }
     }
 
-    private func move(_ id: String, _ parentID: String?, _ siblingID: String?) -> Bool {
+    private func moveFolder(_ id: String, into parentID: String?, before siblingID: String?) -> Bool {
         guard library.canMoveFolder(id, into: parentID) else { return false }
         do {
             try withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
@@ -218,18 +247,20 @@ private struct PhoneFolderEditRow<Drag: Gesture>: View {
                 Button(role: .destructive) { onCommand(.delete(folder)) } label: {
                     Label("Delete", systemImage: "trash")
                 }
+                .tint(.red)
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 21))
+                    .font(.system(size: 17))
                     .foregroundStyle(PhonePalette.accent)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
+            .tint(PhonePalette.ink)
             .accessibilityLabel("Actions for \(folder.name)")
             .accessibilityIdentifier("folder-actions-\(folder.id)")
 
             Image(systemName: "line.3.horizontal")
-                .font(.body.weight(.medium))
+                .font(.title3.weight(.regular))
                 .foregroundStyle(PhonePalette.secondaryInk)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

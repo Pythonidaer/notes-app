@@ -81,6 +81,8 @@ struct PhoneEditorWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // Keep pinch zoom available while the viewport suppresses automatic focus zoom.
+        config.ignoresViewportScaleLimits = true
         let content = config.userContentController
         content.add(context.coordinator, name: "noteChanged")
         content.add(context.coordinator, name: "noteEditing")
@@ -207,6 +209,8 @@ struct PhoneEditorWebView: UIViewRepresentable {
     }
 
     private static let mobileEditorScript = """
+        const viewport = document.querySelector('meta[name="viewport"]');
+        if (viewport) viewport.content += ", user-scalable=no";
         const surface = document.createElement("style");
         surface.textContent = `
           :root {
@@ -216,8 +220,8 @@ struct PhoneEditorWebView: UIViewRepresentable {
           html, body { color: inherit; }
           .noteText {
             color: inherit;
-            font: -apple-system-body;
-            line-height: calc(22em / 17);
+            font: -apple-system-callout;
+            line-height: calc(21em / 16);
             min-height: calc(100% + var(--note-date-height, 0px));
             padding: 0 24px 80px;
           }
@@ -235,8 +239,8 @@ struct PhoneEditorWebView: UIViewRepresentable {
             visibility: visible;
           }
           .noteText p.note-title, .noteText p[data-note-title] {
-            font: -apple-system-title1;
-            line-height: calc(34em / 28);
+            font: -apple-system-title2;
+            line-height: calc(28em / 22);
             font-weight: 700;
             margin-top: 10px;
           }

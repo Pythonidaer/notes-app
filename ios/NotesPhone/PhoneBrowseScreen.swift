@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum PhoneBrowseLayout {
-    static let inset: CGFloat = 18
+    static let inset: CGFloat = 16
     static let cornerRadius: CGFloat = 24
     static let folderLabelInset: CGFloat = 60
     static let folderHandleInset: CGFloat = 52
@@ -15,30 +15,30 @@ struct PhoneBrowseScreen<Content: View>: View {
     let openNote: (String) -> Void
     var searchEnabled = true
     var showsSearchControls = true
+    @Binding var isSearching: Bool
     @ViewBuilder let content: () -> Content
 
     @State private var query = ""
-    @State private var isSearching = false
     @FocusState private var searchFocused: Bool
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(isSearching ? "Search" : title)
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(PhonePalette.ink)
-                    .accessibilityAddTraits(.isHeader)
                 if isSearching, !NoteSearch.terms(in: query).isEmpty {
                     PhoneSearchResults(library: library, query: query) { id in
                         searchFocused = false
                         openNote(id)
                     }
                 } else if !isSearching {
+                    Text(title)
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(PhonePalette.ink)
+                        .accessibilityAddTraits(.isHeader)
                     content()
                 }
             }
             .padding(.horizontal, PhoneBrowseLayout.inset)
-            .padding(.top, 22)
+            .padding(.top, isSearching ? 8 : 22)
             .padding(.bottom, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -61,13 +61,15 @@ struct PhoneBrowseScreen<Content: View>: View {
     }
 
     private var searchControls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: isSearching ? 10 : 12) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(PhonePalette.ink)
                     .accessibilityHidden(true)
-                TextField("Search", text: $query, prompt: Text("Search").font(.body.bold())
+                TextField("Search", text: $query, prompt: Text("Search")
                     .foregroundStyle(PhonePalette.secondaryInk))
+                    .font(.title3)
                     .focused($searchFocused)
                     .submitLabel(.search)
                     .onSubmit { searchFocused = false }
@@ -79,6 +81,7 @@ struct PhoneBrowseScreen<Content: View>: View {
                         searchFocused = true
                     } label: {
                         Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(PhonePalette.ink)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -87,18 +90,19 @@ struct PhoneBrowseScreen<Content: View>: View {
                 }
             }
             .foregroundStyle(PhonePalette.secondaryInk)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 52)
+            .padding(.leading, isSearching ? 14 : 16)
+            .padding(.trailing, query.isEmpty ? 16 : 2)
+            .frame(minHeight: 48)
             .phoneGlass(in: Capsule())
 
             if isSearching {
-                PhoneGlassButton(symbol: "xmark", title: "Dismiss Search", size: 52, action: dismissSearch)
+                PhoneGlassButton(symbol: "xmark", title: "Dismiss Search", size: 48, action: dismissSearch)
             } else {
                 PhoneComposeButton(action: createNote)
             }
         }
-        .padding(.horizontal, PhoneBrowseLayout.inset + 4)
-        .padding(.vertical, 7)
+        .padding(.horizontal, isSearching ? 8 : PhoneBrowseLayout.inset + 4)
+        .padding(.vertical, isSearching ? 6 : 7)
     }
 
     private func dismissSearch() {
@@ -122,12 +126,13 @@ struct PhoneGlassButton: View {
     let title: String
     var size: CGFloat = 44
     var fill: Color? = nil
+    var symbolSize: CGFloat = 21
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 21, weight: .semibold))
+                .font(.system(size: symbolSize, weight: .semibold))
                 .foregroundStyle(fill == nil ? PhonePalette.ink : Color.white)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
@@ -158,15 +163,15 @@ struct PhoneSectionTitle: View {
                 .foregroundStyle(PhonePalette.ink)
             if let count {
                 Spacer()
-                Text(count, format: .number)
+                Text("\(count) Found")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(PhonePalette.secondaryInk)
-                    .accessibilityLabel(count == 1 ? "1 result" : "\(count) results")
             }
         }
         .padding(.horizontal, 2)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("browse-section-\(title)")
     }
 }
 
@@ -205,7 +210,7 @@ struct PhoneFolderLabel: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "folder")
-                .font(.system(size: 22, weight: .regular))
+                .font(.system(size: 18, weight: .regular))
                 .foregroundStyle(muted ? PhonePalette.chevron : PhonePalette.accent)
                 .frame(width: 26)
                 .accessibilityHidden(true)
@@ -215,20 +220,22 @@ struct PhoneFolderLabel: View {
                 .lineLimit(2)
             Spacer(minLength: 4)
             if let count {
-                Text(count, format: .number)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(PhonePalette.secondaryInk)
-                    .accessibilityLabel(count == 1 ? "1 note" : "\(count) notes")
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(PhonePalette.chevron)
-                    .accessibilityHidden(true)
+                HStack(spacing: 9) {
+                    Text(count, format: .number)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(PhonePalette.secondaryInk)
+                        .accessibilityLabel(count == 1 ? "1 note" : "\(count) notes")
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PhonePalette.chevron)
+                        .accessibilityHidden(true)
+                }
             }
         }
         .padding(.leading, 20 + CGFloat(min(depth, 6)) * 16)
         .padding(.trailing, count == nil ? 0 : 20)
         .padding(.vertical, 10)
-        .frame(minHeight: 53)
+        .frame(minHeight: 48)
         .contentShape(Rectangle())
     }
 }
@@ -256,7 +263,7 @@ struct PhoneNoteRow: View {
                 }
                 Text(highlight(excerpt.isEmpty ? NoteCalendar.listPreview(note.opening) : excerpt, matching: query))
                     .font(.subheadline)
-                    .lineLimit(folderPath == nil ? 1 : 2)
+                    .lineLimit(1)
             }
             if let folderPath {
                 Label(folderPath, systemImage: "folder")
@@ -287,10 +294,6 @@ private struct PhoneSearchResults: View {
         if count == 0 {
             ContentUnavailableView.search(text: query)
         } else {
-            Text(count == 1 ? "1 result" : "\(count) results")
-                .font(.subheadline)
-                .foregroundStyle(PhonePalette.secondaryInk)
-                .accessibilityIdentifier("search-result-count")
             if let topNote {
                 VStack(alignment: .leading, spacing: 8) {
                     PhoneSectionTitle(title: "Top Hits", count: 1)

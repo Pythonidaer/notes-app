@@ -28,7 +28,7 @@ struct PhoneFormatPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Format")
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 PhoneGlassButton(symbol: "xmark", title: "Close Format", action: dismiss)
@@ -64,18 +64,19 @@ struct PhoneFormatPanel: View {
                 .frame(maxWidth: 106)
 
                 segment {
-                    formatButton("Quote", symbol: "text.quote", command: "quote", selected: state.quote, divider: false)
+                    formatButton("Quote", symbol: "rectangle.leadingthird.inset.filled", command: "quote",
+                                 selected: state.quote, divider: false)
                 }
                 .frame(width: 44)
             }
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
-        .padding(.bottom, 19)
+        .padding(.bottom, 38)
         .foregroundStyle(PhonePalette.ink)
-        .phoneGlass(in: RoundedRectangle(cornerRadius: 30))
+        .background(PhonePalette.surface, in: RoundedRectangle(cornerRadius: 34))
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.bottom, 8)
         .accessibilityIdentifier("format-panel")
         .accessibilityAction(.escape, dismiss)
     }
@@ -136,7 +137,7 @@ struct PhoneFormatPanel: View {
                               selected: Bool = false, enabled: Bool = true, divider: Bool = true) -> some View {
         Button { apply(command) } label: {
             Image(systemName: symbol)
-                .font(.body.weight(.medium))
+                .font(.title3.weight(.medium))
         }
         .buttonStyle(FormatSegmentStyle(selected: selected, divider: divider))
         .disabled(!enabled)

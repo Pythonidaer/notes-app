@@ -54,22 +54,19 @@ struct PhoneNoteScreen: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if editor.showsFormatPanel {
-                    PhoneFormatPanel(state: editor.formatState, highlightColor: highlightColor,
-                                     apply: editor.applyPanelFormat, showHighlightColors: showHighlightPalette) {
-                        editor.closeFormatPanel()
-                    }
-                    .accessibilityHidden(highlightPaletteAnchor != nil)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else if editor.isEditing {
+                if editor.isEditing, !editor.showsFormatPanel {
                     formattingBar
                 }
             }
             .overlay(alignment: .bottom) {
-                if editor.loadState == .ready, !editor.isEditing, !editor.showsFormatPanel {
+                if editor.showsFormatPanel {
+                    formatPanel
+                        .transition(reduceMotion ? .opacity : .offset(y: 280).combined(with: .opacity))
+                } else if editor.loadState == .ready, !editor.isEditing {
                     readingControls
                 }
             }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: editor.showsFormatPanel)
             .overlay {
                 if editor.showsFormatPanel, let anchor = highlightPaletteAnchor {
                     highlightPalette(at: anchor)
@@ -86,6 +83,19 @@ struct PhoneNoteScreen: View {
             } message: {
                 Text("Audio recording will be available in the iPhone device trial.")
             }
+    }
+
+    private var formatPanel: some View {
+        GeometryReader { geometry in
+            PhoneFormatPanel(state: editor.formatState, highlightColor: highlightColor,
+                             apply: editor.applyPanelFormat, showHighlightColors: showHighlightPalette) {
+                editor.closeFormatPanel()
+            }
+            .accessibilityHidden(highlightPaletteAnchor != nil)
+            .frame(width: geometry.size.width)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .ignoresSafeArea(edges: .bottom)
     }
 
     private func highlightPalette(at anchor: CGRect) -> some View {
@@ -121,7 +131,7 @@ struct PhoneNoteScreen: View {
     }
 
     private var doneButton: some View {
-        PhoneGlassButton(symbol: "checkmark", title: "Done", fill: PhonePalette.confirmation) {
+        PhoneGlassButton(symbol: "checkmark", title: "Done", fill: PhonePalette.confirmation, symbolSize: 18) {
             editor.finishEditing()
             library.retrySaves()
         }
@@ -167,9 +177,9 @@ struct PhoneNoteScreen: View {
         let controls = ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 Button(action: editor.showFormatPanel) {
-                    Text("Aa")
-                        .font(.system(size: 23, weight: .medium))
-                        .frame(width: 70, height: 48)
+                    Image(systemName: "textformat")
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(width: 56, height: 48)
                         .foregroundStyle(PhonePalette.ink)
                 }
                 .accessibilityLabel("Text Styles")

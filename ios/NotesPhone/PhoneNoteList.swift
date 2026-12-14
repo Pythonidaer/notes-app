@@ -11,11 +11,13 @@ struct PhoneNoteList: View {
     @State private var arrangement = NoteListArrangement()
     @State private var optionsButtonFrame = CGRect.zero
     @State private var selectedNotes: Set<String>?
+    @State private var isSearching = false
 
     var body: some View {
         let name = library.folderName(id: folderID)
         PhoneBrowseScreen(library: library, title: name, createNote: createNote, openNote: openNote,
-                          searchEnabled: selectedNotes == nil, showsSearchControls: selectedNotes == nil) {
+                          searchEnabled: selectedNotes == nil, showsSearchControls: selectedNotes == nil,
+                          isSearching: $isSearching) {
             folderContents
         }
         .navigationTitle("")

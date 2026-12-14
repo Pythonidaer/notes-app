@@ -3,6 +3,14 @@ import UIKit
 
 @main
 struct NotesPhoneApp: App {
+    init() {
+        let backIndicator = UIImage(systemName: "chevron.backward",
+                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        let navigationBar = UINavigationBar.appearance()
+        navigationBar.backIndicatorImage = backIndicator
+        navigationBar.backIndicatorTransitionMaskImage = backIndicator
+    }
+
     var body: some Scene {
         WindowGroup {
             PhoneLibraryView()
@@ -212,7 +220,7 @@ private struct PhoneFolderNameEditor: View {
     let saveName: (String) throws -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @ScaledMetric(relativeTo: .body) private var nameFieldHeight: CGFloat = 48
+    @ScaledMetric(relativeTo: .body) private var nameFieldHeight: CGFloat = 54
     @State private var name: String
     @State private var errorMessage: String?
 
@@ -229,7 +237,7 @@ private struct PhoneFolderNameEditor: View {
                 PhoneGlassButton(symbol: "xmark", title: "Cancel") { dismiss() }
                 Spacer(minLength: 8)
                 Text(title)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
@@ -238,7 +246,8 @@ private struct PhoneFolderNameEditor: View {
             }
             FolderNameField(name: $name, submit: save)
                 .frame(height: nameFieldHeight)
-                .padding(.horizontal, 17)
+                .padding(.leading, 17)
+                .padding(.trailing, 7)
                 .background(PhonePalette.field, in: Capsule())
             if let errorMessage {
                 Text(errorMessage)
