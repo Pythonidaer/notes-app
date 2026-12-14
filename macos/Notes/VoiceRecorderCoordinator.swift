@@ -67,16 +67,12 @@ final class VoiceRecorderCoordinator: ObservableObject {
 
     weak var clipLibrary: LibraryStore?
     private var clipEditor: AudioClipEditorController?
-    #if NOTES_DEV
     private var laughEditor: LaughDetectionEditorController?
-    #endif
 
     var canTrimClip: Bool { clip != nil && clipURL != nil && clipDuration > 0 }
 
     func trimClip() {
-        #if NOTES_DEV
         laughEditor?.window?.close()
-        #endif
         if let clipEditor {
             clipEditor.showWindow(nil)
             clipEditor.window?.makeKeyAndOrderFront(nil)
@@ -95,7 +91,6 @@ final class VoiceRecorderCoordinator: ObservableObject {
         editor.window?.makeKeyAndOrderFront(nil)
     }
 
-    #if NOTES_DEV
     /// Opens laugh detection for the current recording and closes Trim Clip.
     func showLaughDetection() {
         clipEditor?.window?.close()
@@ -115,13 +110,10 @@ final class VoiceRecorderCoordinator: ObservableObject {
         editor.showWindow(nil)
         editor.window?.makeKeyAndOrderFront(nil)
     }
-    #endif
 
     func closeClipEditor() {
         clipEditor?.window?.close()
-        #if NOTES_DEV
         laughEditor?.window?.close()
-        #endif
     }
 
 
