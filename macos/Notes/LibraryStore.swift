@@ -99,7 +99,7 @@ final class LibraryStore: ObservableObject {
             let opened = try LibraryDatabase.open(file: databaseURL)
             database = opened
             snapshot = try opened.loadLibrarySnapshot()
-            #if NOTES_DEV
+            #if !NOTES_DEV_TESTS
             refreshAudioLibrary()
             #endif
         } catch {
@@ -202,28 +202,20 @@ final class LibraryStore: ObservableObject {
 
     /// Asks before removing a recording from the Audio Library.
     ///
-    /// Managed files are deleted from disk with their sidecars. Legacy originals stay on disk;
-    /// confirmation only removes note attachments and saved display names for those files.
+    /// A file that is not in any note is deleted, including one that still lives in the imported
+    /// export folder. A legacy original that a note still uses stays on disk; confirmation only
+    /// removes those note attachments and saved display names.
     func askToDeleteAudioLibraryItem(_ item: AudioLibraryItem, using storage: LibraryStorage? = nil) {
         let noteCount = item.referencedNotes.count
         let message: String
-        if item.isManaged {
+        if item.isManaged || noteCount == 0 {
             if noteCount == 0 {
-                message = "Delete this recording? The notes stay."
+                message = "Delete this recording? It isn’t in any note."
             } else if noteCount == 1 {
                 message = "Delete this recording? It will be removed from 1 note. The note stays."
             } else {
                 message = "Delete this recording? It will be removed from \(noteCount) notes. The notes stay."
             }
-        } else if noteCount == 0 {
-            message = "This legacy original stays on disk and can’t be removed from the Audio Library."
-            confirmation = Confirmation(
-                title: "Keep legacy original",
-                message: message,
-                confirmTitle: "OK",
-                isDestructive: false
-            ) {}
-            return
         } else if noteCount == 1 {
             message = "Remove this recording from 1 note? The legacy original stays on disk."
         } else {
@@ -289,9 +281,15 @@ final class LibraryStore: ObservableObject {
                     try database.removeAudioDisplayName(storagePath: path)
                 }
             }
-            if item.isManaged {
-                AudioPlaybackCoordinator.shared.stopPlayback(for: .attachment(item.fileURL))
-                try? FileManager.default.removeItem(at: item.fileURL)
+            if item.isManaged || item.referencedNotes.isEmpty {
+                let resolved = try AudioLocator.fileURL(storagePath: item.storagePath, roots: storage.audioRoots)
+                guard resolved.standardizedFileURL.resolvingSymlinksInPath()
+                    == item.fileURL.standardizedFileURL.resolvingSymlinksInPath()
+                else {
+                    throw LibraryError.message("That recording changed. Refresh Audio and try again.")
+                }
+                AudioPlaybackCoordinator.shared.stopPlayback(for: .attachment(resolved))
+                try FileManager.default.removeItem(at: resolved)
                 if let sidecar = TranscriptStorage.url(forStoragePath: item.storagePath, in: storage.managedAudio) {
                     try? FileManager.default.removeItem(at: sidecar)
                 }

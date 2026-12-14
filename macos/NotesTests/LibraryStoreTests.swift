@@ -172,6 +172,77 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(store.openNote?.id, first.id)
     }
 
+    func testAudioLibraryDeleteConfirmationDescribesMissingNotes() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-store-audio-confirm-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let orphanURL = root.appendingPathComponent("orphan.wav")
+        let sharedURL = root.appendingPathComponent("shared.wav")
+        try Data([1]).write(to: orphanURL)
+        try Data([2]).write(to: sharedURL)
+        let shared = RecordedAudio(
+            storagePath: "shared.wav", fileName: "Shared clip",
+            mimeType: "audio/wav", sizeBytes: 1, uploadedAt: Date()
+        )
+        store.saveNote(id: first.id, title: "First host", bodyHTML: shared.figureHTML, createdAtSource: first.createdAtSource)
+        store.saveNote(id: other.id, title: "Second host", bodyHTML: shared.figureHTML, createdAtSource: other.createdAtSource)
+        let storage = LibraryStorage(database: url, managedAudio: root, audioRoots: [root])
+        store.refreshAudioLibrary(using: storage)
+
+        let orphan = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "orphan.wav" })
+        store.askToDeleteAudioLibraryItem(orphan, using: storage)
+        XCTAssertEqual(store.confirmation?.message, "Delete this recording? It isn’t in any note.")
+        XCTAssertEqual(store.confirmation?.confirmTitle, "Delete")
+        XCTAssertTrue(store.confirmation?.isDestructive ?? false)
+        store.confirmation = nil
+
+        let sharedItem = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "shared.wav" })
+        store.askToDeleteAudioLibraryItem(sharedItem, using: storage)
+        XCTAssertEqual(
+            store.confirmation?.message,
+            "Delete this recording? It will be removed from 2 notes. The notes stay."
+        )
+        store.confirmation = nil
+        XCTAssertTrue(FileManager.default.fileExists(atPath: orphanURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sharedURL.path))
+    }
+
+    func testAudioLibraryDeleteRemovesUnusedLegacyFileAndKeepsOneStillInANote() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-store-legacy-delete-\(UUID().uuidString)", isDirectory: true)
+        let managed = directory.appendingPathComponent("managed", isDirectory: true)
+        let legacy = directory.appendingPathComponent("legacy", isDirectory: true)
+        try FileManager.default.createDirectory(at: managed, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let unusedURL = legacy.appendingPathComponent("unused.mp3")
+        let usedURL = legacy.appendingPathComponent("used.wav")
+        try Data([1]).write(to: unusedURL)
+        try Data([2]).write(to: usedURL)
+        let used = RecordedAudio(
+            storagePath: "used.wav", fileName: "Used clip",
+            mimeType: "audio/wav", sizeBytes: 1, uploadedAt: Date()
+        )
+        store.saveNote(id: first.id, title: "Host", bodyHTML: used.figureHTML, createdAtSource: first.createdAtSource)
+        let storage = LibraryStorage(database: url, managedAudio: managed, audioRoots: [managed, legacy])
+        store.refreshAudioLibrary(using: storage)
+
+        let unused = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "unused.mp3" })
+        XCTAssertFalse(unused.isManaged)
+        XCTAssertTrue(unused.referencedNotes.isEmpty)
+        store.askToDeleteAudioLibraryItem(unused, using: storage)
+        XCTAssertEqual(store.confirmation?.message, "Delete this recording? It isn’t in any note.")
+        XCTAssertEqual(store.confirmation?.confirmTitle, "Delete")
+        store.confirmation?.action()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: unusedURL.path))
+
+        let usedItem = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "used.wav" })
+        store.deleteAudioLibraryItem(usedItem, using: storage)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: usedURL.path))
+        XCTAssertFalse(try XCTUnwrap(store.note(id: first.id)?.bodyHTML).contains("used.wav"))
+    }
+
     func testAudioLibraryRenameAndDeleteUpdateSharedNotesWithoutRemovingThem() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("notes-store-audio-actions-\(UUID().uuidString)", isDirectory: true)

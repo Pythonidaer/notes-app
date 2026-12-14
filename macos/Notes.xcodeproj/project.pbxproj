@@ -551,7 +551,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\nif [ \"${CONFIGURATION}\" != \"Development\" ]; then exit 0; fi\nHELPERS=\"${TARGET_BUILD_DIR}/${WRAPPER_NAME}/Contents/Helpers\"\n/bin/mkdir -p \"${HELPERS}\"\n/bin/cp \"${SRCROOT}/NotesDevHelpers/lame\" \"${HELPERS}/lame\"\n/bin/chmod 755 \"${HELPERS}/lame\"\n/usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --identifier com.pythonidaer.notes.swift.dev.lame --timestamp=none \"${HELPERS}/lame\"\n";
+			shellScript = "set -eu\nHELPERS=\"${TARGET_BUILD_DIR}/${WRAPPER_NAME}/Contents/Helpers\"\n/bin/mkdir -p \"${HELPERS}\"\n/bin/cp \"${SRCROOT}/NotesDevHelpers/lame\" \"${HELPERS}/lame\"\n/bin/chmod 755 \"${HELPERS}/lame\"\nif [ \"${CONFIGURATION}\" = \"Development\" ]; then\n  IDENTIFIER=com.pythonidaer.notes.swift.dev.lame\nelse\n  IDENTIFIER=com.pythonidaer.notes.swift.lame\nfi\n/usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --identifier \"${IDENTIFIER}\" --timestamp=none \"${HELPERS}/lame\"\n";
 		};
 		P30000000000000000000083 /* Build editor */ = {
 			isa = PBXShellScriptBuildPhase;

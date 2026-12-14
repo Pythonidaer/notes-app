@@ -104,6 +104,8 @@ After separately approved production backup verification and separate approval t
 
 ## Other backlog
 
+Audio Library speed and table, from the December 14 production session: close Delete immediately instead of leaving the confirmation up for several seconds; show Audio as soon as it is selected; present Created and the other known fields together on first open; use a sticky column header that does not cover rows while scrolling; and offer one Convert item whose submenu shows MP3, WAV, and M4A, with the current format disabled. See the [next desktop session](docs/SESSION_HANDOFF.md#next-desktop-session-audio-library-speed-and-table).
+
 Recently Deleted can go at the bottom of the folder list. A folder needs a … button that appears on hover and opens a menu for rename and the other folder actions.
 
 The app needs the Mac menu bar at the top of the screen while it is the active application. That is the application menu, not another control in the window toolbar.

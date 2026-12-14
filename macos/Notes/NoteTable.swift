@@ -764,17 +764,34 @@ struct AudioLibraryTable: NSViewRepresentable {
             menu.addItem(makeInNotesItem(for: item, row: sender.tag))
             if actions.contains(.delete) {
                 menu.addItem(.separator())
-                let delete = NSMenuItem(title: AudioLibraryMenuAction.delete.title,
-                                        action: #selector(handleMenuAction(_:)), keyEquivalent: "")
-                delete.target = self
-                delete.image = NSImage(systemSymbolName: AudioLibraryMenuAction.delete.symbol,
-                                       accessibilityDescription: nil)
+                let delete = destructiveMenuItem(
+                    title: AudioLibraryMenuAction.delete.title,
+                    symbol: AudioLibraryMenuAction.delete.symbol,
+                    action: #selector(handleMenuAction(_:))
+                )
                 delete.representedObject = MenuSelection(row: sender.tag, action: .delete)
                 menu.addItem(delete)
             }
             let anchor = NSPoint(x: sender.bounds.maxX - menu.size.width,
                                  y: sender.isFlipped ? sender.bounds.maxY : sender.bounds.minY)
             menu.popUp(positioning: nil, at: anchor, in: sender)
+        }
+
+        private func destructiveMenuItem(title: String, symbol: String, action: Selector) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
+                .withSymbolConfiguration(.init(hierarchicalColor: .systemRed))
+            image?.isTemplate = false
+            item.image = image
+            item.attributedTitle = NSAttributedString(
+                string: title,
+                attributes: [
+                    .foregroundColor: NSColor.systemRed,
+                    .font: NSFont.menuFont(ofSize: 0),
+                ]
+            )
+            return item
         }
 
         private func makeInNotesItem(for item: AudioLibraryItem, row: Int) -> NSMenuItem {

@@ -22,12 +22,8 @@ extension FolderOutlineCoordinator {
         }
         let folderRoots = nodes("")
         let all = OutlineItem(kind: .allNotes, count: notes.count, children: [])
-        #if NOTES_DEV
         let audio = OutlineItem(kind: .audio, count: audioCount, children: [])
         roots = [all, audio] + folderRoots
-        #else
-        roots = [all] + folderRoots
-        #endif
         itemsByID = [:]
         func index(_ items: [OutlineItem]) {
             for item in items {
