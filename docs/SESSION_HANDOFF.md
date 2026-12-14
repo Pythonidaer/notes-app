@@ -1,6 +1,6 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md), the [Audio Library inventory review](#audio-library-inventory-review), and the [next desktop session](#next-desktop-session-audio-file-actions). The [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md), the [Audio Library file actions](#audio-library-file-actions), and the earlier [Audio Library inventory review](#audio-library-inventory-review). The [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
 
 ## Physical iPhone visual comparison
 
@@ -1482,13 +1482,44 @@ On `feature/voice-recorder` at `fca160b` plus the working-tree changes, the supp
 
 The final desktop checkpoint leaves the column headings unruled: vertical dividers start at the first recording and end at the last. The signed divider review ran on **Notes Dev Audio Library Review** in PID `23349`, from `macos/.derived/dev-audio-header.UAPxPW/Build/Products/Development/Notes Dev.app`, CDHash `681da235901c25dd5d8fda556b2d0353faa41760`. `audio.png` in that build's derived-data directory shows the final layout. Audio is selected for review. The final serial `npm run test:dev` run passed 202 macOS and 12 editor tests. The checkpoint excludes unrelated iOS and local Xcode edits.
 
-### Next desktop session: Audio file actions
+## Audio Library file actions
 
-Use the existing native Audio row menu and implement the following in Notes Dev. Review `AudioLibraryInventory`, `LibraryStore`, `LibraryDatabase`, and the [audio architecture](architecture/voice-recorder.md). The inventory currently comes from files on disk reconciled against saved note HTML and `audio_display_names`; it is not a standalone audio-records table.
+On December 13, 2026, the Audio Library row menu actions were implemented on `feature/voice-recorder` from `72cb4eb`. Notes Dev only.
 
-- **Delete:** Use the same confirmation pattern as deleting a note or folder. Cancel leaves everything intact. Confirm removes the audio from the inventory and cleans up its persisted metadata and note references without deleting the notes themselves. Establish how to handle legacy originals before enabling deletion.
-- **Rename:** Persist the new name and show it in the inventory and every note containing that audio, including already-open notes and after reopening.
-- **Convert:** Support conversions between MP3, M4A, and WAV, hiding the current format. Use a real encoder and verify the resulting file is playable before changing any references. Decide how replacements, originals, and transcript sidecars should be handled; do not assume AVFoundation encodes MP3.
-- **In Notes:** Add a native submenu accessible by hover or keyboard, listing each distinct note that references the audio. Selecting a note opens it in its folder. Cover both unreferenced recordings and files shared across notes.
+### Behavior
 
-Use disposable synthetic data for mutations and leave the production library, the Audio Library review fixture, and unrelated iOS and Xcode changes alone.
+- **Delete:** Uses the shared `LibraryStore.Confirmation` alert. Cancel changes nothing. Confirm strips attachment figures and `audio_display_names` rows. Managed files and their transcript sidecars are removed from disk. Legacy originals stay on disk; when they have no note references, Delete explains that they cannot be removed from the inventory.
+- **Rename:** Writes `audio_display_names` and rewrites every matching note figure caption/`data-nn-file-name`, then refreshes the open note.
+- **Convert:** Hides the current format. M4A and WAV use AVFoundation. MP3 uses a statically linked LAME 3.100 helper bundled only into Development builds at `Contents/Helpers/lame`, because Apple no longer ships an MP3 encoder. The converted file is verified playable before references move. Managed sources and their sidecars are replaced; legacy originals are preserved as unattached files. Display names move to the new storage path.
+- **In Notes:** A native submenu lists each distinct referencing note once. Selecting one leaves Audio and opens that note in its folder. Unreferenced rows show **Not in any note**.
+
+### Checks
+
+Disposable fixture **Notes Dev Audio Actions** held unattached audio and `Shared callback` attached to **Formatting and search** and **Synthetic speech and transcript**. Signed UI review confirmed Convert to M4A for the shared row (both notes kept the display name and gained the new `.m4a` path), In Notes listing both hosts, and Delete cancel then confirm on unattached audio (count 5→4). Store and conversion unit tests cover rename/delete across shared notes, distinct In Notes entries, path replacement, and format round-trips. The full serial `npm run test:dev` suite passed 207 macOS tests and 12 editor tests.
+
+### Convert table jump
+
+Convert no longer shows a status banner, and the inventory refresh keeps Length and Created stable when the managed storage path changes. Durations for the new path are retained before the first table publish. Destination files inherit the source creation date so Created sorting does not reorder the row.
+
+On Notes Dev Audio Actions, Shared callback Convert to M4A kept the row at the same Y, Length at `00:38`, and Created at Jun 1, 2024. Type updated MP3 → M4A. Frame OCR across the conversion found no Converting banner, no duration dash flash, and no row jump.
+
+### Type column and search note
+
+The Audio table shows a **Type** column between Created and In note from the on-disk extension. Audio search matches `displayName` and `storagePath`, so a query like `syn` also matches legacy `fixture/export/synthetic-tone.wav` even when the display name is Legacy tone.wav.
+
+### Review instance
+
+- Bundle: `/Users/johnnyhammond/Documents/notes-app/macos/.derived/dev-launch.kcuQRa/Build/Products/Development/Notes Dev.app`
+- PID `69125`, bundle ID `com.pythonidaer.notes.swift.dev`, CDHash `b33e7e579fd704a1285e8478a873abc026447701`
+- Fixture: **Notes Dev Audio Actions**
+- Audio is selected with Shared callback as M4A. **Notes Dev Audio Library Review**, production Notes, unrelated iOS changes, and local Xcode signing state were left alone.
+
+### Production readiness
+
+Audio Library inventory and file actions remain Notes Dev only (`#if NOTES_DEV` sidebar). The production Notes UI does not expose Audio, so Delete / Rename / Convert / In Notes cannot run against the live library from this UI. Shared helpers (`ReadingHTML` replace, `audio_display_names`, `AudioFormatConversion`) compile into the production target; the LAME MP3 helper copies only for the Development configuration. Unrelated iOS Phone work and local Xcode scheme/team noise stay out of the Audio Library commit.
+
+This branch is safe to build as a production candidate for install only after the usual separate approval, verified backup, signature check, and atomic install path used in prior Mac releases. Do not enable Audio in production in that session unless Johnny explicitly expands scope.
+
+### Next desktop session: production candidate install
+
+Ship a signed production `Notes.app` from `feature/voice-recorder` after this Audio Library actions commit, without enabling the Audio Library UI. Follow the [Aa formatting production release](#aa-formatting-production-release) safety pattern: approve paths, quit only project Notes, verified private backup with disposable restore, build/signature-verify the production scheme in separate Derived Data, atomic install to the canonical bundle path, LaunchServices open, and post-launch schema/row/audio inventory match. Leave Notes Dev fixtures, iOS changes, and production content edits alone unless separately approved.

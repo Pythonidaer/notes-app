@@ -135,29 +135,57 @@ enum AudioLocator {
     }
 }
 
-/// One playable file shown by the read-only Audio Library.
+/// A note that embeds a recording shown in the Audio Library.
+struct AudioLibraryNoteReference: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let folderID: String?
+}
+
+/// One playable file shown by the Audio Library.
 struct AudioLibraryItem: Identifiable, Equatable {
     let id: String
     let storagePath: String
     let displayName: String
     let fileURL: URL
-    let createdAt: Date?
+    var createdAt: Date?
     let referenceCount: Int
+    /// Distinct notes that embed this file, in title order.
+    let referencedNotes: [AudioLibraryNoteReference]
+    /// True when the playable file lives in managed audio storage.
+    let isManaged: Bool
+    /// Storage paths from note HTML that resolve to this file.
+    let referenceStoragePaths: [String]
     var duration: TimeInterval?
 
     var isInNote: Bool { referenceCount > 0 }
+
+    /// The on-disk container, independent of the displayed name.
+    var fileType: String {
+        fileURL.pathExtension.uppercased()
+    }
+}
+
+/// One saved note body used while building the Audio Library inventory.
+struct AudioLibrarySourceNote: Equatable {
+    let id: String
+    let title: String
+    let folderID: String?
+    let bodyHTML: String
 }
 
 enum AudioLibrarySortColumn: String, Equatable {
     case name
     case length
     case created
+    case type
     case inNote
 }
 
 enum AudioLibraryMenuAction: Equatable {
     case convertToMP3
     case convertToM4A
+    case convertToWAV
     case rename
     case delete
 
@@ -166,7 +194,41 @@ enum AudioLibraryMenuAction: Equatable {
         let format = fileURL.pathExtension.lowercased()
         return (format == "mp3" ? [] : [.convertToMP3])
             + (format == "m4a" ? [] : [.convertToM4A])
+            + (format == "wav" ? [] : [.convertToWAV])
             + [.rename, .delete]
+    }
+}
+
+enum AudioLibraryFormat: String, Equatable {
+    case mp3
+    case m4a
+    case wav
+
+    var pathExtension: String { rawValue }
+
+    var mimeType: String {
+        switch self {
+        case .mp3: "audio/mpeg"
+        case .m4a: "audio/mp4"
+        case .wav: "audio/wav"
+        }
+    }
+
+    var menuAction: AudioLibraryMenuAction {
+        switch self {
+        case .mp3: .convertToMP3
+        case .m4a: .convertToM4A
+        case .wav: .convertToWAV
+        }
+    }
+
+    init?(menuAction: AudioLibraryMenuAction) {
+        switch menuAction {
+        case .convertToMP3: self = .mp3
+        case .convertToM4A: self = .m4a
+        case .convertToWAV: self = .wav
+        case .rename, .delete: return nil
+        }
     }
 }
 
@@ -187,6 +249,7 @@ struct AudioLibrarySort: Equatable {
 /// Builds the Audio Library from present files and saved note attachment references.
 enum AudioLibraryInventory {
     private struct Reference {
+        let note: AudioLibrarySourceNote?
         let storagePath: String
         let fileName: String
         let uploadedAt: Date?
@@ -200,10 +263,27 @@ enum AudioLibraryInventory {
         storage: LibraryStorage,
         files: FileManager = .default
     ) throws -> [AudioLibraryItem] {
-        let references = noteBodies.flatMap { body in
-            ReadingHTML.readingBlocks(in: body).compactMap { block -> Reference? in
+        try items(
+            notes: noteBodies.map {
+                AudioLibrarySourceNote(id: "", title: "", folderID: nil, bodyHTML: $0)
+            },
+            displayNames: displayNames,
+            storage: storage,
+            files: files
+        )
+    }
+
+    static func items(
+        notes: [AudioLibrarySourceNote],
+        displayNames: [String: String] = [:],
+        storage: LibraryStorage,
+        files: FileManager = .default
+    ) throws -> [AudioLibraryItem] {
+        let references = notes.flatMap { note in
+            ReadingHTML.readingBlocks(in: note.bodyHTML).compactMap { block -> Reference? in
                 guard case .audio(let storagePath, let fileName, let uploadedAt) = block else { return nil }
                 return Reference(
+                    note: note.id.isEmpty ? nil : note,
                     storagePath: storagePath,
                     fileName: fileName,
                     uploadedAt: audioLibraryDate(from: uploadedAt)
@@ -218,6 +298,8 @@ enum AudioLibraryInventory {
             referencesByFile[url.standardizedFileURL.resolvingSymlinksInPath().path, default: []].append(reference)
         }
 
+        let managedRoot = storage.managedAudio.standardizedFileURL.resolvingSymlinksInPath()
+        let managedPrefix = managedRoot.path.hasSuffix("/") ? managedRoot.path : managedRoot.path + "/"
         var seenNames = Set<String>()
         var result: [AudioLibraryItem] = []
         let keys: Set<URLResourceKey> = [
@@ -251,22 +333,45 @@ enum AudioLibraryInventory {
                 let storedDisplayName = fileReferences.lazy.compactMap {
                     displayNames[$0.storagePath]?.trimmingCharacters(in: .whitespacesAndNewlines)
                 }.first { !$0.isEmpty }
+                    ?? displayNames[name]?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let attachmentName = fileReferences.lazy.map(\.fileName)
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .first { !$0.isEmpty }
                 let uploadedAt = fileReferences.compactMap(\.uploadedAt).min()
+                let referencedNotes = distinctNotes(in: fileReferences)
+                let referencePaths = Array(Set(fileReferences.map(\.storagePath))).sorted()
+                let isManaged = canonical.path == managedRoot.path
+                    || canonical.path.hasPrefix(managedPrefix)
                 result.append(AudioLibraryItem(
                     id: canonical.path,
                     storagePath: name,
-                    displayName: storedDisplayName ?? attachmentName ?? name,
+                    displayName: storedDisplayName.flatMap { $0.isEmpty ? nil : $0 } ?? attachmentName ?? name,
                     fileURL: canonical,
                     createdAt: uploadedAt ?? values.creationDate ?? values.contentModificationDate,
                     referenceCount: fileReferences.count,
+                    referencedNotes: referencedNotes,
+                    isManaged: isManaged,
+                    referenceStoragePaths: referencePaths,
                     duration: nil
                 ))
             }
         }
         return result.sorted(by: audioLibraryOrder)
+    }
+
+    private static func distinctNotes(in references: [Reference]) -> [AudioLibraryNoteReference] {
+        var seen = Set<String>()
+        var notes: [AudioLibraryNoteReference] = []
+        for reference in references {
+            guard let note = reference.note, seen.insert(note.id).inserted else { continue }
+            notes.append(AudioLibraryNoteReference(id: note.id, title: note.title, folderID: note.folderID))
+        }
+        return notes.sorted {
+            let titleOrder = OpenNoteWindows.title(for: $0.title)
+                .localizedStandardCompare(OpenNoteWindows.title(for: $1.title))
+            if titleOrder != .orderedSame { return titleOrder == .orderedAscending }
+            return $0.id < $1.id
+        }
     }
 
     static func matching(
@@ -307,6 +412,8 @@ enum AudioLibraryInventory {
             order = compareOptional(left.duration, right.duration)
         case .created:
             order = compareOptional(left.createdAt, right.createdAt)
+        case .type:
+            order = left.fileType.localizedStandardCompare(right.fileType)
         case .inNote:
             order = left.isInNote == right.isInNote ? .orderedSame
                 : (left.isInNote ? .orderedDescending : .orderedAscending)

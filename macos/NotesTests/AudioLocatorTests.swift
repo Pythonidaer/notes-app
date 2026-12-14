@@ -8,11 +8,11 @@ final class AudioLocatorTests: XCTestCase {
         )
         XCTAssertEqual(
             AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.MP3")),
-            [.convertToM4A, .rename, .delete]
+            [.convertToM4A, .convertToWAV, .rename, .delete]
         )
         XCTAssertEqual(
             AudioLibraryMenuAction.options(for: URL(fileURLWithPath: "/audio/sample.m4a")),
-            [.convertToMP3, .rename, .delete]
+            [.convertToMP3, .convertToWAV, .rename, .delete]
         )
     }
 
@@ -195,6 +195,81 @@ final class AudioLocatorTests: XCTestCase {
         XCTAssertTrue(
             AudioLibraryInventory.matching(items, query: "", sort: inNoteSort).first?.isInNote == true
         )
+    }
+
+    func testAudioLibraryFileTypeUsesOnDiskExtension() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-audio-type-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let managed = directory.appendingPathComponent("managed", isDirectory: true)
+        try FileManager.default.createDirectory(at: managed, withIntermediateDirectories: true)
+        try Data([1]).write(to: managed.appendingPathComponent("uuid-name.m4a"))
+        try Data([2]).write(to: managed.appendingPathComponent("tone.wav"))
+        let storage = LibraryStorage(
+            database: directory.appendingPathComponent("notes.sqlite"),
+            managedAudio: managed,
+            audioRoots: [managed]
+        )
+        let renamed = RecordedAudio(
+            storagePath: "uuid-name.m4a", fileName: "Shared callback",
+            mimeType: "audio/mp4", sizeBytes: 1, uploadedAt: Date()
+        ).figureHTML
+        let items = try AudioLibraryInventory.items(
+            notes: [AudioLibrarySourceNote(id: "1", title: "Host", folderID: nil, bodyHTML: renamed)],
+            storage: storage
+        )
+        let shared = try XCTUnwrap(items.first { $0.storagePath == "uuid-name.m4a" })
+        XCTAssertEqual(shared.displayName, "Shared callback")
+        XCTAssertEqual(shared.fileType, "M4A")
+        XCTAssertEqual(items.first { $0.storagePath == "tone.wav" }?.fileType, "WAV")
+
+        let typeSort = AudioLibrarySort(column: .type, ascending: true)
+        XCTAssertEqual(
+            AudioLibraryInventory.matching(items, query: "", sort: typeSort).map(\.fileType),
+            ["M4A", "WAV"]
+        )
+    }
+
+    func testAudioLibraryListsDistinctNotesForInNotesMenu() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-audio-notes-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let managed = directory.appendingPathComponent("managed", isDirectory: true)
+        try FileManager.default.createDirectory(at: managed, withIntermediateDirectories: true)
+        try Data([1]).write(to: managed.appendingPathComponent("shared.wav"))
+        let storage = LibraryStorage(
+            database: directory.appendingPathComponent("notes.sqlite"),
+            managedAudio: managed,
+            audioRoots: [managed]
+        )
+        let figure = RecordedAudio(
+            storagePath: "shared.wav", fileName: "Shared",
+            mimeType: "audio/wav", sizeBytes: 1, uploadedAt: Date()
+        ).figureHTML
+        let notes = [
+            AudioLibrarySourceNote(id: "b", title: "Beta", folderID: "comedy", bodyHTML: figure + figure),
+            AudioLibrarySourceNote(id: "a", title: "Alpha", folderID: nil, bodyHTML: figure),
+        ]
+        let items = try AudioLibraryInventory.items(notes: notes, storage: storage)
+        let shared = try XCTUnwrap(items.first { $0.storagePath == "shared.wav" })
+        XCTAssertEqual(shared.referenceCount, 3)
+        XCTAssertEqual(shared.referencedNotes.map(\.id), ["a", "b"])
+        XCTAssertEqual(shared.referencedNotes.map(\.title), ["Alpha", "Beta"])
+        XCTAssertTrue(shared.isManaged)
+    }
+
+    func testEditingAudioReplacesStoragePathAndTranscriptKey() throws {
+        let html = #"<figure class="nn-audio-embed" data-nn-storage-path="old.wav" data-nn-file-name="Old" data-nn-mime-type="audio/wav" data-nn-size-bytes="12"></figure><p data-nn-transcript-for="old.wav">Words</p>"#
+        let replaced = try XCTUnwrap(ReadingHTML.editingAudio(
+            .replace(storagePath: "new.m4a", mimeType: "audio/mp4", sizeBytes: 20),
+            at: "old.wav",
+            in: html
+        ))
+        XCTAssertTrue(replaced.contains(#"data-nn-storage-path="new.m4a""#))
+        XCTAssertTrue(replaced.contains(#"data-nn-mime-type="audio/mp4""#))
+        XCTAssertTrue(replaced.contains(#"data-nn-size-bytes="20""#))
+        XCTAssertTrue(replaced.contains(#"data-nn-transcript-for="new.m4a""#))
+        XCTAssertFalse(replaced.contains("old.wav"))
     }
 
     func testAudioLibraryUsesPlaybackRootOrderAndDropsDeletedFiles() throws {

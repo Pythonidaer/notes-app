@@ -212,10 +212,45 @@ struct NoteWorkspace: View {
                 sort: store.audioLibrarySort,
                 playback: AudioPlaybackCoordinator.shared,
                 onSort: { store.sortAudioLibrary(by: $0) },
-                onUnavailable: { store.refreshAudioLibrary() }
+                onUnavailable: { store.refreshAudioLibrary() },
+                onMenuAction: handleAudioLibraryAction,
+                onOpenNote: { store.openAudioLibraryNote(id: $0) }
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func handleAudioLibraryAction(_ item: AudioLibraryItem, _ action: AudioLibraryMenuAction) {
+        switch action {
+        case .rename:
+            presentAudioLibraryRename(item)
+        case .delete:
+            store.askToDeleteAudioLibraryItem(item)
+        case .convertToMP3:
+            store.convertAudioLibraryItem(item, to: .mp3)
+        case .convertToM4A:
+            store.convertAudioLibraryItem(item, to: .m4a)
+        case .convertToWAV:
+            store.convertAudioLibraryItem(item, to: .wav)
+        }
+    }
+
+    private func presentAudioLibraryRename(_ item: AudioLibraryItem) {
+        let alert = NSAlert()
+        alert.messageText = "Rename"
+        alert.informativeText = "Choose a name for this recording."
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(string: item.displayName)
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        DispatchQueue.main.async {
+            field.currentEditor()?.selectAll(nil)
+        }
+        let response = alert.runModal()
+        guard response == .alertFirstButtonReturn else { return }
+        store.renameAudioLibraryItem(item, to: field.stringValue)
     }
 
     private var openNote: NoteDetail? {

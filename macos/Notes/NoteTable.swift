@@ -507,6 +507,8 @@ struct AudioLibraryTable: NSViewRepresentable {
     @ObservedObject var playback: AudioPlaybackCoordinator
     var onSort: (AudioLibrarySortColumn) -> Void
     var onUnavailable: () -> Void
+    var onMenuAction: (AudioLibraryItem, AudioLibraryMenuAction) -> Void
+    var onOpenNote: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(playback: playback)
@@ -557,6 +559,8 @@ struct AudioLibraryTable: NSViewRepresentable {
         context.coordinator.sort = sort
         context.coordinator.onSort = onSort
         context.coordinator.onUnavailable = onUnavailable
+        context.coordinator.onMenuAction = onMenuAction
+        context.coordinator.onOpenNote = onOpenNote
         context.coordinator.apply(items)
     }
 
@@ -577,6 +581,7 @@ struct AudioLibraryTable: NSViewRepresentable {
         static let nameID = NSUserInterfaceItemIdentifier("audio-name")
         static let lengthID = NSUserInterfaceItemIdentifier("audio-length")
         static let createdID = NSUserInterfaceItemIdentifier("audio-created")
+        static let typeID = NSUserInterfaceItemIdentifier("audio-type")
         static let inNoteID = NSUserInterfaceItemIdentifier("audio-in-note")
         static let actionsID = NSUserInterfaceItemIdentifier("audio-actions")
         static let columns = [
@@ -597,6 +602,10 @@ struct AudioLibraryTable: NSViewRepresentable {
                 resizingMask: .userResizingMask, alignment: .left, sortColumn: .created
             ),
             Column(
+                id: typeID, title: "Type", width: 64, minWidth: 56, maxWidth: 90,
+                resizingMask: .userResizingMask, alignment: .left, sortColumn: .type
+            ),
+            Column(
                 id: inNoteID, title: "In note", width: 90, minWidth: 76, maxWidth: 110,
                 resizingMask: .userResizingMask, alignment: .center, sortColumn: .inNote
             ),
@@ -611,6 +620,8 @@ struct AudioLibraryTable: NSViewRepresentable {
         var sort = AudioLibrarySort()
         var onSort: (AudioLibrarySortColumn) -> Void = { _ in }
         var onUnavailable: () -> Void = {}
+        var onMenuAction: (AudioLibraryItem, AudioLibraryMenuAction) -> Void = { _, _ in }
+        var onOpenNote: (String) -> Void = { _ in }
         private var items: [AudioLibraryItem] = []
         private var signature = ""
 
@@ -631,7 +642,7 @@ struct AudioLibraryTable: NSViewRepresentable {
                 playbackSource = ""
             }
             let nextSignature = items.map {
-                "\($0.id)|\($0.displayName)|\($0.createdAt?.timeIntervalSince1970 ?? -1)|\($0.referenceCount)|\($0.duration ?? -1)"
+                "\($0.id)|\($0.displayName)|\($0.fileType)|\($0.createdAt?.timeIntervalSince1970 ?? -1)|\($0.referenceCount)|\($0.duration ?? -1)"
             }.joined(separator: "\n")
                 + "|\(sort.column.rawValue)|\(sort.ascending)|\(playbackSource)|\(playback.state.isPlaying)"
             guard signature != nextSignature else { return }
@@ -691,6 +702,13 @@ struct AudioLibraryTable: NSViewRepresentable {
                     text: Self.createdText(item.createdAt),
                     showsLeadingRule: true, showsBottomRule: showsBottomRule
                 )
+            case Self.typeID:
+                return textCell(
+                    in: tableView,
+                    identifier: identifier,
+                    text: item.fileType.isEmpty ? "—" : item.fileType,
+                    showsLeadingRule: true, showsBottomRule: showsBottomRule
+                )
             case Self.inNoteID:
                 let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? AudioLibraryStatusCell)
                     ?? AudioLibraryStatusCell()
@@ -722,18 +740,84 @@ struct AudioLibraryTable: NSViewRepresentable {
 
         @objc private func showActions(_ sender: NSButton) {
             guard items.indices.contains(sender.tag) else { return }
+            let item = items[sender.tag]
             let menu = NSMenu()
             menu.autoenablesItems = false
-            for action in AudioLibraryMenuAction.options(for: items[sender.tag].fileURL) {
-                let entry = NSMenuItem(title: action.title, action: nil, keyEquivalent: "")
+            let actions = AudioLibraryMenuAction.options(for: item.fileURL)
+            for action in actions where action != .rename && action != .delete {
+                let entry = NSMenuItem(title: action.title, action: #selector(handleMenuAction(_:)), keyEquivalent: "")
+                entry.target = self
                 entry.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil)
-                // This review presents the menu without changing files or note references.
-                entry.isEnabled = false
+                entry.representedObject = MenuSelection(row: sender.tag, action: action)
+                entry.isEnabled = true
                 menu.addItem(entry)
+            }
+            if actions.contains(.rename) {
+                let rename = NSMenuItem(title: AudioLibraryMenuAction.rename.title,
+                                        action: #selector(handleMenuAction(_:)), keyEquivalent: "")
+                rename.target = self
+                rename.image = NSImage(systemSymbolName: AudioLibraryMenuAction.rename.symbol,
+                                       accessibilityDescription: nil)
+                rename.representedObject = MenuSelection(row: sender.tag, action: .rename)
+                menu.addItem(rename)
+            }
+            menu.addItem(makeInNotesItem(for: item, row: sender.tag))
+            if actions.contains(.delete) {
+                menu.addItem(.separator())
+                let delete = NSMenuItem(title: AudioLibraryMenuAction.delete.title,
+                                        action: #selector(handleMenuAction(_:)), keyEquivalent: "")
+                delete.target = self
+                delete.image = NSImage(systemSymbolName: AudioLibraryMenuAction.delete.symbol,
+                                       accessibilityDescription: nil)
+                delete.representedObject = MenuSelection(row: sender.tag, action: .delete)
+                menu.addItem(delete)
             }
             let anchor = NSPoint(x: sender.bounds.maxX - menu.size.width,
                                  y: sender.isFlipped ? sender.bounds.maxY : sender.bounds.minY)
             menu.popUp(positioning: nil, at: anchor, in: sender)
+        }
+
+        private func makeInNotesItem(for item: AudioLibraryItem, row: Int) -> NSMenuItem {
+            let entry = NSMenuItem(title: "In Notes", action: nil, keyEquivalent: "")
+            entry.image = NSImage(systemSymbolName: "note.text", accessibilityDescription: nil)
+            let submenu = NSMenu()
+            submenu.autoenablesItems = false
+            if item.referencedNotes.isEmpty {
+                let empty = NSMenuItem(title: "Not in any note", action: nil, keyEquivalent: "")
+                empty.isEnabled = false
+                submenu.addItem(empty)
+            } else {
+                for note in item.referencedNotes {
+                    let noteItem = NSMenuItem(
+                        title: OpenNoteWindows.title(for: note.title),
+                        action: #selector(openReferencedNote(_:)),
+                        keyEquivalent: ""
+                    )
+                    noteItem.target = self
+                    noteItem.representedObject = note.id
+                    noteItem.isEnabled = true
+                    submenu.addItem(noteItem)
+                }
+            }
+            entry.submenu = submenu
+            return entry
+        }
+
+        @objc private func handleMenuAction(_ sender: NSMenuItem) {
+            guard let selection = sender.representedObject as? MenuSelection,
+                  items.indices.contains(selection.row)
+            else { return }
+            onMenuAction(items[selection.row], selection.action)
+        }
+
+        @objc private func openReferencedNote(_ sender: NSMenuItem) {
+            guard let noteID = sender.representedObject as? String else { return }
+            onOpenNote(noteID)
+        }
+
+        private struct MenuSelection {
+            let row: Int
+            let action: AudioLibraryMenuAction
         }
 
         private func textCell(
@@ -1002,6 +1086,7 @@ private extension AudioLibraryMenuAction {
         switch self {
         case .convertToMP3: "Convert to MP3"
         case .convertToM4A: "Convert to M4A"
+        case .convertToWAV: "Convert to WAV"
         case .rename: "Rename"
         case .delete: "Delete"
         }
@@ -1009,7 +1094,7 @@ private extension AudioLibraryMenuAction {
 
     var symbol: String {
         switch self {
-        case .convertToMP3, .convertToM4A: "arrow.triangle.2.circlepath"
+        case .convertToMP3, .convertToM4A, .convertToWAV: "arrow.triangle.2.circlepath"
         case .rename: "pencil"
         case .delete: "trash"
         }

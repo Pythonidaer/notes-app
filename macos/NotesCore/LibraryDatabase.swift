@@ -453,6 +453,43 @@ final class LibraryDatabase {
         }
     }
 
+    /// Inserts or replaces the displayed name for one storage path.
+    func setAudioDisplayName(_ displayName: String, storagePath: String) throws {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            try removeAudioDisplayName(storagePath: storagePath)
+            return
+        }
+        let updated = Self.timestamp(Date(), timeZone: TimeZone(secondsFromGMT: 0) ?? .current)
+        try execute(
+            """
+            INSERT INTO audio_display_names (storage_path, display_name, updated_at)
+            VALUES (?1, ?2, ?3)
+            ON CONFLICT(storage_path) DO UPDATE SET
+                display_name = excluded.display_name,
+                updated_at = excluded.updated_at
+            """,
+            [.text(storagePath), .text(trimmed), .text(updated)]
+        )
+    }
+
+    func removeAudioDisplayName(storagePath: String) throws {
+        try execute(
+            "DELETE FROM audio_display_names WHERE storage_path = ?1",
+            [.text(storagePath)]
+        )
+    }
+
+    /// Moves a saved display name from one storage path to another.
+    func moveAudioDisplayName(from oldPath: String, to newPath: String) throws {
+        guard oldPath != newPath else { return }
+        let existing = try displayName(storagePath: oldPath)
+        try removeAudioDisplayName(storagePath: oldPath)
+        if let existing, !existing.isEmpty {
+            try setAudioDisplayName(existing, storagePath: newPath)
+        }
+    }
+
     func tableNames() throws -> [String] {
         try texts(
             "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",

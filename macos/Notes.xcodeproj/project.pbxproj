@@ -5,196 +5,152 @@
 	};
 	objectVersion = 56;
 	objects = {
-		FA0000000000000000000001 /* FirstLetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetter.swift; sourceTree = "<group>"; };
-		FB0000000000000000000001 /* FirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001; };
-		FC0000000000000000000001 /* FirstLetter.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001; };
-		FA0000000000000000000002 /* FirstLetterResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterResults.swift; sourceTree = "<group>"; };
-		FB0000000000000000000002 /* FirstLetterResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002; };
-		FC0000000000000000000002 /* FirstLetterResults.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002; };
-		FA0000000000000000000003 /* FirstLetterPractice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterPractice.swift; sourceTree = "<group>"; };
-		FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003; };
-		FC0000000000000000000003 /* FirstLetterPractice.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003; };
-		FA0000000000000000000004 /* FirstLetterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterView.swift; sourceTree = "<group>"; };
-		FB0000000000000000000004 /* FirstLetterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000004; };
-		FC0000000000000000000004 /* FirstLetterView.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000004; };
-		FA0000000000000000000005 /* FirstLetterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterTests.swift; sourceTree = "<group>"; };
-		FC0000000000000000000005 /* FirstLetterTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000005; };
-		A30000000000000000000003 /* AudioImportControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportControls.swift; sourceTree = "<group>"; };
-		B30000000000000000000004 /* AudioImportControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000003; };
-		A30000000000000000000002 /* AudioImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportTests.swift; sourceTree = "<group>"; };
-		B30000000000000000000003 /* AudioImportTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A30000000000000000000002; };
-		A30000000000000000000001 /* AudioImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImport.swift; sourceTree = "<group>"; };
-		B30000000000000000000001 /* AudioImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001; };
-		B30000000000000000000002 /* AudioImport.swift in Tests */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001; };
 
-		A20000000000000000000016 /* AudioTranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscriptionQueue.swift; sourceTree = "<group>"; };
-		B20000000000000000000016 /* AudioTranscriptionQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016; };
-		B20000000000000000000017 /* AudioTranscriptionQueue.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016; };
-		A20000000000000000000017 /* AudioTranscriptionQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscriptionQueueTests.swift; sourceTree = "<group>"; };
-		B20000000000000000000018 /* AudioTranscriptionQueueTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017; };
-		A20000000000000000000014 /* SavedFileTranscriptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedFileTranscriptionTests.swift; sourceTree = "<group>"; };
-		B20000000000000000000014 /* SavedFileTranscriptionTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014; };
-		A20000000000000000000013 /* ModernFileTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModernFileTranscriber.swift; sourceTree = "<group>"; };
-		B20000000000000000000013 /* ModernFileTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013; };
-		B20000000000000000000015 /* ModernFileTranscriber.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013; };
-		A20000000000000000000011 /* SavedFileTranscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedFileTranscription.swift; sourceTree = "<group>"; };
-		B20000000000000000000011 /* SavedFileTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011; };
-		B20000000000000000000012 /* SavedFileTranscription.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011; };
-		A20000000000000000000001 /* LibraryStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStorage.swift; sourceTree = "<group>"; };
-		B200000000000000000000A1 /* LibraryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001; };
-		B200000000000000000000B1 /* LibraryStorage.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001; };
-		A20000000000000000000002 /* LibraryFixtureSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryFixtureSchema.swift; sourceTree = "<group>"; };
-		B200000000000000000000A2 /* LibraryFixtureSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002; };
-		B200000000000000000000B2 /* LibraryFixtureSchema.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002; };
-		A20000000000000000000003 /* SyntheticLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyntheticLibrary.swift; sourceTree = "<group>"; };
-		B200000000000000000000A3 /* SyntheticLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003; };
-		B200000000000000000000B3 /* SyntheticLibrary.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003; };
-		A20000000000000000000004 /* DevelopmentLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevelopmentLibraryTests.swift; sourceTree = "<group>"; };
-		B200000000000000000000B4 /* DevelopmentLibraryTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004; };
+/* Begin PBXBuildFile section */
+		18000000000000000000001D /* OfflineNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000001C /* OfflineNotesTests.swift */; };
+		18000000000000000000001E /* Editor in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* Editor */; };
+		180000000000000000000029 /* NotesPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000003D /* NotesPhoneApp.swift */; };
+		18000000000000000000002A /* PhoneNoteScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000003E /* PhoneNoteScreen.swift */; };
+		18000000000000000000002B /* PhoneEditorWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000003F /* PhoneEditorWebView.swift */; };
+		18000000000000000000002C /* PhonePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000040 /* PhonePalette.swift */; };
+		18000000000000000000002D /* PhoneLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000041 /* PhoneLibrary.swift */; };
+		18000000000000000000002E /* PhoneLibraryDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000042 /* PhoneLibraryDatabase.swift */; };
+		18000000000000000000002F /* LibraryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* LibraryModels.swift */; };
+		180000000000000000000030 /* NoteCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* NoteCalendar.swift */; };
+		180000000000000000000031 /* ReadingHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* ReadingHTML.swift */; };
+		180000000000000000000032 /* EditorFileServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* EditorFileServer.swift */; };
+		180000000000000000000033 /* PhoneBrowseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000043 /* PhoneBrowseScreen.swift */; };
+		180000000000000000000034 /* PhoneFoldersScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000044 /* PhoneFoldersScreen.swift */; };
+		180000000000000000000035 /* PhoneNoteList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000045 /* PhoneNoteList.swift */; };
+		180000000000000000000036 /* PhoneFolderOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000046 /* PhoneFolderOptions.swift */; };
+		180000000000000000000037 /* PhoneFormatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000047 /* PhoneFormatPanel.swift */; };
+		B10000000000000000000001 /* NotesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* NotesApp.swift */; };
+		B10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* ContentView.swift */; };
+		B10000000000000000000003 /* FolderSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* FolderSidebar.swift */; };
+		B10000000000000000000004 /* NoteListColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* NoteListColumn.swift */; };
+		B10000000000000000000005 /* NoteDetailColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* NoteDetailColumn.swift */; };
+		B10000000000000000000006 /* NoteReadWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* NoteReadWebView.swift */; };
+		B10000000000000000000007 /* NoteEditorWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007 /* NoteEditorWebView.swift */; };
+		B10000000000000000000008 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* LibraryStore.swift */; };
+		B10000000000000000000009 /* FolderSourceList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* FolderSourceList.swift */; };
+		B10000000000000000000010 /* NoteTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* NoteTable.swift */; };
+		B10000000000000000000011 /* LibraryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* LibraryModels.swift */; };
+		B10000000000000000000012 /* LibraryDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* LibraryDatabase.swift */; };
+		B10000000000000000000013 /* NoteCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* NoteCalendar.swift */; };
+		B10000000000000000000014 /* AudioLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* AudioLocator.swift */; };
+		B10000000000000000000015 /* ReadingHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* ReadingHTML.swift */; };
+		B10000000000000000000016 /* EditorFileServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* EditorFileServer.swift */; };
+		B10000000000000000000017 /* LibraryDatabaseStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017 /* LibraryDatabaseStorage.swift */; };
+		B10000000000000000000018 /* SelectionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000018 /* SelectionRow.swift */; };
+		B10000000000000000000019 /* FolderOutlineCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000019 /* FolderOutlineCoordinator.swift */; };
+		B10000000000000000000020 /* FolderOutlineRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* FolderOutlineRows.swift */; };
+		B10000000000000000000021 /* LibraryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* LibraryModels.swift */; };
+		B10000000000000000000022 /* LibraryDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* LibraryDatabase.swift */; };
+		B10000000000000000000023 /* NoteCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* NoteCalendar.swift */; };
+		B10000000000000000000024 /* AudioLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* AudioLocator.swift */; };
+		B10000000000000000000025 /* ReadingHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* ReadingHTML.swift */; };
+		B10000000000000000000026 /* EditorFileServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* EditorFileServer.swift */; };
+		B10000000000000000000027 /* LibraryDatabaseStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017 /* LibraryDatabaseStorage.swift */; };
+		B10000000000000000000028 /* LibraryDatabaseReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* LibraryDatabaseReading.swift */; };
+		B10000000000000000000029 /* LibraryDatabaseReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* LibraryDatabaseReading.swift */; };
+		B10000000000000000000030 /* NoteTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* NoteTypography.swift */; };
+		B10000000000000000000031 /* Fixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000031 /* Fixture.swift */; };
+		B10000000000000000000032 /* LibraryDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* LibraryDatabaseTests.swift */; };
+		B10000000000000000000033 /* NoteCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* NoteCalendarTests.swift */; };
+		B10000000000000000000034 /* AudioLocatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* AudioLocatorTests.swift */; };
+		B10000000000000000000035 /* EditorRoundTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* EditorRoundTripTests.swift */; };
+		B10000000000000000000036 /* NoteFormatMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* NoteFormatMenu.swift */; };
+		B10000000000000000000037 /* NoteTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* NoteTypography.swift */; };
+		B10000000000000000000038 /* NoteDateLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* NoteDateLayoutTests.swift */; };
+		B10000000000000000000039 /* EditorPlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* EditorPlaybackTests.swift */; };
+		B10000000000000000000040 /* NoteFindBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* NoteFindBar.swift */; };
+		B10000000000000000000041 /* Editor in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* Editor */; };
+		B10000000000000000000042 /* NoteSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* NoteSearchField.swift */; };
+		B10000000000000000000043 /* NoteListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* NoteListRow.swift */; };
+		B10000000000000000000044 /* NoteFindTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* NoteFindTests.swift */; };
+		B10000000000000000000045 /* NoteSearchSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* NoteSearchSuggestions.swift */; };
+		B10000000000000000000046 /* NoteAutosave.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000046 /* NoteAutosave.swift */; };
+		B10000000000000000000047 /* NoteAutosave.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000046 /* NoteAutosave.swift */; };
+		B10000000000000000000048 /* NoteAutosaveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000047 /* NoteAutosaveTests.swift */; };
+		B10000000000000000000053 /* NoteCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000053 /* NoteCanvas.swift */; };
+		B10000000000000000000054 /* NoteWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000054 /* NoteWindow.swift */; };
+		B10000000000000000000055 /* OpenNoteWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055 /* OpenNoteWindows.swift */; };
+		B10000000000000000000056 /* OpenNoteWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055 /* OpenNoteWindows.swift */; };
+		B10000000000000000000057 /* OpenNoteWindowsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000056 /* OpenNoteWindowsTests.swift */; };
+		B10000000000000000000058 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* LibraryStore.swift */; };
+		B10000000000000000000059 /* LibraryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000057 /* LibraryStoreTests.swift */; };
+		B10000000000000000000060 /* NoteSearchFieldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000058 /* NoteSearchFieldTests.swift */; };
+		B10000000000000000000061 /* NoteSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* NoteSearchField.swift */; };
+		B10000000000000000000062 /* NoteSearchSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* NoteSearchSuggestions.swift */; };
+		B10000000000000000000063 /* NoteFindBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* NoteFindBar.swift */; };
+		B10000000000000000000064 /* VoiceRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000059 /* VoiceRecording.swift */; };
+		B10000000000000000000065 /* VoiceRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000059 /* VoiceRecording.swift */; };
+		B10000000000000000000066 /* AudioTranscript.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000060 /* AudioTranscript.swift */; };
+		B10000000000000000000067 /* AudioTranscript.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000060 /* AudioTranscript.swift */; };
+		B10000000000000000000068 /* AudioRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000061 /* AudioRecordingService.swift */; };
+		B10000000000000000000069 /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000062 /* TranscriptionService.swift */; };
+		B10000000000000000000070 /* VoiceRecorderCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000063 /* VoiceRecorderCoordinator.swift */; };
+		B10000000000000000000071 /* VoiceRecorderPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000064 /* VoiceRecorderPanel.swift */; };
+		B10000000000000000000072 /* VoiceRecordingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000065 /* VoiceRecordingTests.swift */; };
+		B10000000000000000000073 /* LiveTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000066 /* LiveTranscriber.swift */; };
+		B10000000000000000000074 /* AudioSegmentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000067 /* AudioSegmentsTests.swift */; };
+		B10000000000000000000075 /* AudioRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000061 /* AudioRecordingService.swift */; };
+		B10000000000000000000076 /* AudioPlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000076 /* AudioPlaybackCoordinator.swift */; };
+		B10000000000000000000077 /* AudioPlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000076 /* AudioPlaybackCoordinator.swift */; };
+		B1000000000000000000007A /* NoteFindKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000007A /* NoteFindKeyTests.swift */; };
+		B10000000000000000000155 /* FolderSidebarVisibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000155 /* FolderSidebarVisibility.swift */; };
+		B10000000000000000000156 /* FolderSidebarVisibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000155 /* FolderSidebarVisibility.swift */; };
+		B20000000000000000000011 /* SavedFileTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* SavedFileTranscription.swift */; };
+		B20000000000000000000012 /* SavedFileTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* SavedFileTranscription.swift */; };
+		B20000000000000000000013 /* ModernFileTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* ModernFileTranscriber.swift */; };
+		B20000000000000000000014 /* SavedFileTranscriptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* SavedFileTranscriptionTests.swift */; };
+		B20000000000000000000015 /* ModernFileTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* ModernFileTranscriber.swift */; };
+		B20000000000000000000016 /* AudioTranscriptionQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* AudioTranscriptionQueue.swift */; };
+		B20000000000000000000017 /* AudioTranscriptionQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* AudioTranscriptionQueue.swift */; };
+		B20000000000000000000018 /* AudioTranscriptionQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* AudioTranscriptionQueueTests.swift */; };
+		B200000000000000000000A1 /* LibraryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* LibraryStorage.swift */; };
+		B200000000000000000000A2 /* LibraryFixtureSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* LibraryFixtureSchema.swift */; };
+		B200000000000000000000A3 /* SyntheticLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* SyntheticLibrary.swift */; };
+		B200000000000000000000B1 /* LibraryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* LibraryStorage.swift */; };
+		B200000000000000000000B2 /* LibraryFixtureSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* LibraryFixtureSchema.swift */; };
+		B200000000000000000000B3 /* SyntheticLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* SyntheticLibrary.swift */; };
+		B200000000000000000000B4 /* DevelopmentLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* DevelopmentLibraryTests.swift */; };
+		B30000000000000000000001 /* AudioImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001 /* AudioImport.swift */; };
+		B30000000000000000000002 /* AudioImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001 /* AudioImport.swift */; };
+		B50000000000000000000001 /* AudioFormatConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000001 /* AudioFormatConversion.swift */; };
+		B50000000000000000000002 /* AudioFormatConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000001 /* AudioFormatConversion.swift */; };
+		B50000000000000000000003 /* AudioFormatConversionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000002 /* AudioFormatConversionTests.swift */; };
+		B30000000000000000000003 /* AudioImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000002 /* AudioImportTests.swift */; };
+		B30000000000000000000004 /* AudioImportControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000003 /* AudioImportControls.swift */; };
+		B40000000000000000000001 /* AudioClipCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000001 /* AudioClipCreation.swift */; };
+		B40000000000000000000002 /* AudioClipCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000001 /* AudioClipCreation.swift */; };
+		B40000000000000000000003 /* AudioClipEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000002 /* AudioClipEditor.swift */; };
+		B40000000000000000000004 /* AudioClipCreationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000003 /* AudioClipCreationTests.swift */; };
+		FB0000000000000000000001 /* FirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001 /* FirstLetter.swift */; };
+		FB0000000000000000000002 /* FirstLetterResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002 /* FirstLetterResults.swift */; };
+		FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003 /* FirstLetterPractice.swift */; };
+		FB0000000000000000000004 /* FirstLetterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000004 /* FirstLetterView.swift */; };
+		FC0000000000000000000001 /* FirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001 /* FirstLetter.swift */; };
+		FC0000000000000000000002 /* FirstLetterResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002 /* FirstLetterResults.swift */; };
+		FC0000000000000000000003 /* FirstLetterPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003 /* FirstLetterPractice.swift */; };
+		FC0000000000000000000004 /* FirstLetterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000004 /* FirstLetterView.swift */; };
+		FC0000000000000000000005 /* FirstLetterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000005 /* FirstLetterTests.swift */; };
+/* End PBXBuildFile section */
 
-		A10000000000000000000001 /* NotesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesApp.swift; sourceTree = "<group>"; };
-		A10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		A10000000000000000000003 /* FolderSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebar.swift; sourceTree = "<group>"; };
-		A10000000000000000000009 /* FolderSourceList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSourceList.swift; sourceTree = "<group>"; };
-		A10000000000000000000019 /* FolderOutlineCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderOutlineCoordinator.swift; sourceTree = "<group>"; };
-		A10000000000000000000020 /* FolderOutlineRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderOutlineRows.swift; sourceTree = "<group>"; };
-		A10000000000000000000021 /* NoteFormatMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFormatMenu.swift; sourceTree = "<group>"; };
-		A10000000000000000000004 /* NoteListColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteListColumn.swift; sourceTree = "<group>"; };
-		A10000000000000000000010 /* NoteTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTable.swift; sourceTree = "<group>"; };
-		A10000000000000000000018 /* SelectionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionRow.swift; sourceTree = "<group>"; };
-		A10000000000000000000005 /* NoteDetailColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteDetailColumn.swift; sourceTree = "<group>"; };
-		A10000000000000000000024 /* NoteFindBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindBar.swift; sourceTree = "<group>"; };
-		A10000000000000000000025 /* NoteSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchField.swift; sourceTree = "<group>"; };
-		A10000000000000000000027 /* NoteSearchSuggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchSuggestions.swift; sourceTree = "<group>"; };
-		A10000000000000000000026 /* NoteListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteListRow.swift; sourceTree = "<group>"; };
-		A10000000000000000000038 /* NoteFindTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindTests.swift; sourceTree = "<group>"; };
-		A1000000000000000000007A /* NoteFindKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindKeyTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000006 /* NoteReadWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteReadWebView.swift; sourceTree = "<group>"; };
-		A10000000000000000000007 /* NoteEditorWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorWebView.swift; sourceTree = "<group>"; };
-		A10000000000000000000008 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
-		A10000000000000000000011 /* LibraryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModels.swift; sourceTree = "<group>"; };
-		A10000000000000000000012 /* LibraryDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabase.swift; sourceTree = "<group>"; };
-		A10000000000000000000017 /* LibraryDatabaseStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabaseStorage.swift; sourceTree = "<group>"; };
-		A10000000000000000000022 /* LibraryDatabaseReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabaseReading.swift; sourceTree = "<group>"; };
-		A10000000000000000000013 /* NoteCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCalendar.swift; sourceTree = "<group>"; };
-		A10000000000000000000014 /* AudioLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLocator.swift; sourceTree = "<group>"; };
-		A10000000000000000000015 /* ReadingHTML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingHTML.swift; sourceTree = "<group>"; };
-		A10000000000000000000016 /* EditorFileServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorFileServer.swift; sourceTree = "<group>"; };
-		A10000000000000000000023 /* NoteTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTypography.swift; sourceTree = "<group>"; };
-		A10000000000000000000046 /* NoteAutosave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteAutosave.swift; sourceTree = "<group>"; };
-		A10000000000000000000047 /* NoteAutosaveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteAutosaveTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000053 /* NoteCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCanvas.swift; sourceTree = "<group>"; };
-		A10000000000000000000054 /* NoteWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteWindow.swift; sourceTree = "<group>"; };
-		A10000000000000000000055 /* OpenNoteWindows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenNoteWindows.swift; sourceTree = "<group>"; };
-		A10000000000000000000155 /* FolderSidebarVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebarVisibility.swift; sourceTree = "<group>"; };
-		A10000000000000000000056 /* OpenNoteWindowsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenNoteWindowsTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000057 /* LibraryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStoreTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000058 /* NoteSearchFieldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchFieldTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000059 /* VoiceRecording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecording.swift; sourceTree = "<group>"; };
-		A10000000000000000000060 /* AudioTranscript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscript.swift; sourceTree = "<group>"; };
-		A10000000000000000000061 /* AudioRecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecordingService.swift; sourceTree = "<group>"; };
-		A10000000000000000000062 /* TranscriptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionService.swift; sourceTree = "<group>"; };
-		A10000000000000000000076 /* AudioPlaybackCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlaybackCoordinator.swift; sourceTree = "<group>"; };
-		A10000000000000000000063 /* VoiceRecorderCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorderCoordinator.swift; sourceTree = "<group>"; };
-		A40000000000000000000001 /* AudioClipCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipCreation.swift; sourceTree = "<group>"; };
-		A40000000000000000000002 /* AudioClipEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipEditor.swift; sourceTree = "<group>"; };
-		A10000000000000000000064 /* VoiceRecorderPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorderPanel.swift; sourceTree = "<group>"; };
-		A10000000000000000000066 /* LiveTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranscriber.swift; sourceTree = "<group>"; };
-		A40000000000000000000003 /* AudioClipCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipCreationTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000067 /* AudioSegmentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSegmentsTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000065 /* VoiceRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecordingTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000031 /* Fixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixture.swift; sourceTree = "<group>"; };
-		A10000000000000000000032 /* LibraryDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabaseTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000033 /* NoteCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCalendarTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000034 /* AudioLocatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLocatorTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000035 /* EditorRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorRoundTripTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000036 /* NoteDateLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteDateLayoutTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000037 /* EditorPlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPlaybackTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000041 /* Editor */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Editor; sourceTree = "<group>"; };
-		A10000000000000000000051 /* Notes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Notes.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A10000000000000000000052 /* NotesTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotesTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* Begin PBXContainerItemProxy section */
+		18000000000000000000000B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 180000000000000000000001;
+			remoteInfo = NotesPhone;
+		};
+/* End PBXContainerItemProxy section */
 
-		B10000000000000000000001 /* NotesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001; };
-		B10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002; };
-		B10000000000000000000003 /* FolderSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003; };
-		B10000000000000000000009 /* FolderSourceList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009; };
-		B10000000000000000000019 /* FolderOutlineCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000019; };
-		B10000000000000000000020 /* FolderOutlineRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020; };
-		B10000000000000000000036 /* NoteFormatMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021; };
-		B10000000000000000000004 /* NoteListColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004; };
-		B10000000000000000000010 /* NoteTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010; };
-		B10000000000000000000018 /* SelectionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000018; };
-		B10000000000000000000005 /* NoteDetailColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005; };
-		B10000000000000000000040 /* NoteFindBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024; };
-		B10000000000000000000042 /* NoteSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025; };
-		B10000000000000000000045 /* NoteSearchSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027; };
-		B10000000000000000000043 /* NoteListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026; };
-		B10000000000000000000044 /* NoteFindTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038; };
-		B1000000000000000000007A /* NoteFindKeyTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A1000000000000000000007A; };
-		B10000000000000000000006 /* NoteReadWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006; };
-		B10000000000000000000007 /* NoteEditorWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007; };
-		B10000000000000000000008 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008; };
-		B10000000000000000000011 /* LibraryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011; };
-		B10000000000000000000012 /* LibraryDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012; };
-		B10000000000000000000017 /* LibraryDatabaseStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017; };
-		B10000000000000000000028 /* LibraryDatabaseReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022; };
-		B10000000000000000000013 /* NoteCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013; };
-		B10000000000000000000014 /* AudioLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014; };
-		B10000000000000000000015 /* ReadingHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015; };
-		B10000000000000000000016 /* EditorFileServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016; };
-		B10000000000000000000030 /* NoteTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023; };
-		B10000000000000000000046 /* NoteAutosave.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000046; };
-		B10000000000000000000047 /* NoteAutosave.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000046; };
-		B10000000000000000000048 /* NoteAutosaveTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000047; };
-		B10000000000000000000053 /* NoteCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000053; };
-		B10000000000000000000054 /* NoteWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000054; };
-		B10000000000000000000055 /* OpenNoteWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055; };
-		B10000000000000000000155 /* FolderSidebarVisibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000155; };
-		B10000000000000000000056 /* OpenNoteWindows.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055; };
-		B10000000000000000000156 /* FolderSidebarVisibility.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000155; };
-		B10000000000000000000057 /* OpenNoteWindowsTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000056; };
-		B10000000000000000000037 /* NoteTypography.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023; };
-		B10000000000000000000021 /* LibraryModels.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011; };
-		B10000000000000000000022 /* LibraryDatabase.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012; };
-		B10000000000000000000027 /* LibraryDatabaseStorage.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017; };
-		B10000000000000000000029 /* LibraryDatabaseReading.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022; };
-		B10000000000000000000023 /* NoteCalendar.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013; };
-		B10000000000000000000024 /* AudioLocator.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014; };
-		B10000000000000000000025 /* ReadingHTML.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015; };
-		B10000000000000000000026 /* EditorFileServer.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016; };
-		B10000000000000000000058 /* LibraryStore.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008; };
-		B10000000000000000000059 /* LibraryStoreTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000057; };
-		B10000000000000000000060 /* NoteSearchFieldTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000058; };
-		B10000000000000000000061 /* NoteSearchField.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025; };
-		B10000000000000000000062 /* NoteSearchSuggestions.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027; };
-		B10000000000000000000063 /* NoteFindBar.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024; };
-		B10000000000000000000031 /* Fixture.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000031; };
-		B10000000000000000000032 /* LibraryDatabaseTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032; };
-		B10000000000000000000033 /* NoteCalendarTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033; };
-		B10000000000000000000034 /* AudioLocatorTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034; };
-		B10000000000000000000035 /* EditorRoundTripTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035; };
-		B10000000000000000000038 /* NoteDateLayoutTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036; };
-		B10000000000000000000039 /* EditorPlaybackTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037; };
-		B10000000000000000000064 /* VoiceRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000059; };
-		B10000000000000000000065 /* VoiceRecording.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000059; };
-		B10000000000000000000066 /* AudioTranscript.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000060; };
-		B10000000000000000000067 /* AudioTranscript.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000060; };
-		B10000000000000000000068 /* AudioRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000061; };
-		B10000000000000000000069 /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000062; };
-		B10000000000000000000076 /* AudioPlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000076; };
-		B10000000000000000000077 /* AudioPlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000076; };
-		B10000000000000000000070 /* VoiceRecorderCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000063; };
-		B40000000000000000000001 /* AudioClipCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000001; };
-		B40000000000000000000002 /* AudioClipCreation.swift in Tests */ = {isa = PBXBuildFile; fileRef = A40000000000000000000001; };
-		B40000000000000000000003 /* AudioClipEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000002; };
-		B10000000000000000000071 /* VoiceRecorderPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000064; };
-		B10000000000000000000073 /* LiveTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000066; };
-		B40000000000000000000004 /* AudioClipCreationTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A40000000000000000000003; };
-		B10000000000000000000074 /* AudioSegmentsTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000067; };
-		B10000000000000000000075 /* AudioRecordingService.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000061; };
-		B10000000000000000000072 /* VoiceRecordingTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = A10000000000000000000065; };
-		B10000000000000000000041 /* Editor in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041; };
-
+/* Begin PBXFileReference section */
+		180000000000000000000003 /* NotesPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NotesPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		180000000000000000000004 /* NotesPhoneUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotesPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		18000000000000000000001C /* OfflineNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineNotesTests.swift; sourceTree = "<group>"; };
 		18000000000000000000003D /* NotesPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesPhoneApp.swift; sourceTree = "<group>"; };
 		18000000000000000000003E /* PhoneNoteScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNoteScreen.swift; sourceTree = "<group>"; };
 		18000000000000000000003F /* PhoneEditorWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneEditorWebView.swift; sourceTree = "<group>"; };
@@ -206,28 +162,117 @@
 		180000000000000000000045 /* PhoneNoteList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNoteList.swift; sourceTree = "<group>"; };
 		180000000000000000000046 /* PhoneFolderOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFolderOptions.swift; sourceTree = "<group>"; };
 		180000000000000000000047 /* PhoneFormatPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFormatPanel.swift; sourceTree = "<group>"; };
-		18000000000000000000001C /* OfflineNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineNotesTests.swift; sourceTree = "<group>"; };
-		180000000000000000000003 /* NotesPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NotesPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		180000000000000000000004 /* NotesPhoneUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotesPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000001 /* NotesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A10000000000000000000003 /* FolderSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebar.swift; sourceTree = "<group>"; };
+		A10000000000000000000004 /* NoteListColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteListColumn.swift; sourceTree = "<group>"; };
+		A10000000000000000000005 /* NoteDetailColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteDetailColumn.swift; sourceTree = "<group>"; };
+		A10000000000000000000006 /* NoteReadWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteReadWebView.swift; sourceTree = "<group>"; };
+		A10000000000000000000007 /* NoteEditorWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditorWebView.swift; sourceTree = "<group>"; };
+		A10000000000000000000008 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000009 /* FolderSourceList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSourceList.swift; sourceTree = "<group>"; };
+		A10000000000000000000010 /* NoteTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTable.swift; sourceTree = "<group>"; };
+		A10000000000000000000011 /* LibraryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModels.swift; sourceTree = "<group>"; };
+		A10000000000000000000012 /* LibraryDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabase.swift; sourceTree = "<group>"; };
+		A10000000000000000000013 /* NoteCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCalendar.swift; sourceTree = "<group>"; };
+		A10000000000000000000014 /* AudioLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLocator.swift; sourceTree = "<group>"; };
+		A10000000000000000000015 /* ReadingHTML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingHTML.swift; sourceTree = "<group>"; };
+		A10000000000000000000016 /* EditorFileServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorFileServer.swift; sourceTree = "<group>"; };
+		A10000000000000000000017 /* LibraryDatabaseStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabaseStorage.swift; sourceTree = "<group>"; };
+		A10000000000000000000018 /* SelectionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionRow.swift; sourceTree = "<group>"; };
+		A10000000000000000000019 /* FolderOutlineCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderOutlineCoordinator.swift; sourceTree = "<group>"; };
+		A10000000000000000000020 /* FolderOutlineRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderOutlineRows.swift; sourceTree = "<group>"; };
+		A10000000000000000000021 /* NoteFormatMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFormatMenu.swift; sourceTree = "<group>"; };
+		A10000000000000000000022 /* LibraryDatabaseReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabaseReading.swift; sourceTree = "<group>"; };
+		A10000000000000000000023 /* NoteTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTypography.swift; sourceTree = "<group>"; };
+		A10000000000000000000024 /* NoteFindBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindBar.swift; sourceTree = "<group>"; };
+		A10000000000000000000025 /* NoteSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchField.swift; sourceTree = "<group>"; };
+		A10000000000000000000026 /* NoteListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteListRow.swift; sourceTree = "<group>"; };
+		A10000000000000000000027 /* NoteSearchSuggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchSuggestions.swift; sourceTree = "<group>"; };
+		A10000000000000000000031 /* Fixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixture.swift; sourceTree = "<group>"; };
+		A10000000000000000000032 /* LibraryDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryDatabaseTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000033 /* NoteCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCalendarTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000034 /* AudioLocatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLocatorTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000035 /* EditorRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorRoundTripTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000036 /* NoteDateLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteDateLayoutTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000037 /* EditorPlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPlaybackTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000038 /* NoteFindTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000041 /* Editor */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Editor; sourceTree = "<group>"; };
+		A10000000000000000000046 /* NoteAutosave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteAutosave.swift; sourceTree = "<group>"; };
+		A10000000000000000000047 /* NoteAutosaveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteAutosaveTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000051 /* Notes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Notes.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000052 /* NotesTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotesTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000053 /* NoteCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCanvas.swift; sourceTree = "<group>"; };
+		A10000000000000000000054 /* NoteWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteWindow.swift; sourceTree = "<group>"; };
+		A10000000000000000000055 /* OpenNoteWindows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenNoteWindows.swift; sourceTree = "<group>"; };
+		A10000000000000000000056 /* OpenNoteWindowsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenNoteWindowsTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000057 /* LibraryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStoreTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000058 /* NoteSearchFieldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteSearchFieldTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000059 /* VoiceRecording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecording.swift; sourceTree = "<group>"; };
+		A10000000000000000000060 /* AudioTranscript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscript.swift; sourceTree = "<group>"; };
+		A10000000000000000000061 /* AudioRecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecordingService.swift; sourceTree = "<group>"; };
+		A10000000000000000000062 /* TranscriptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionService.swift; sourceTree = "<group>"; };
+		A10000000000000000000063 /* VoiceRecorderCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorderCoordinator.swift; sourceTree = "<group>"; };
+		A10000000000000000000064 /* VoiceRecorderPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorderPanel.swift; sourceTree = "<group>"; };
+		A10000000000000000000065 /* VoiceRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecordingTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000066 /* LiveTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranscriber.swift; sourceTree = "<group>"; };
+		A10000000000000000000067 /* AudioSegmentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSegmentsTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000076 /* AudioPlaybackCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlaybackCoordinator.swift; sourceTree = "<group>"; };
+		A1000000000000000000007A /* NoteFindKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindKeyTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000155 /* FolderSidebarVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebarVisibility.swift; sourceTree = "<group>"; };
+		A20000000000000000000001 /* LibraryStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStorage.swift; sourceTree = "<group>"; };
+		A20000000000000000000002 /* LibraryFixtureSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryFixtureSchema.swift; sourceTree = "<group>"; };
+		A20000000000000000000003 /* SyntheticLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyntheticLibrary.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* DevelopmentLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevelopmentLibraryTests.swift; sourceTree = "<group>"; };
+		A20000000000000000000011 /* SavedFileTranscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedFileTranscription.swift; sourceTree = "<group>"; };
+		A20000000000000000000013 /* ModernFileTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModernFileTranscriber.swift; sourceTree = "<group>"; };
+		A20000000000000000000014 /* SavedFileTranscriptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedFileTranscriptionTests.swift; sourceTree = "<group>"; };
+		A20000000000000000000016 /* AudioTranscriptionQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscriptionQueue.swift; sourceTree = "<group>"; };
+		A20000000000000000000017 /* AudioTranscriptionQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTranscriptionQueueTests.swift; sourceTree = "<group>"; };
+		A30000000000000000000001 /* AudioImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImport.swift; sourceTree = "<group>"; };
+		A50000000000000000000001 /* AudioFormatConversion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFormatConversion.swift; sourceTree = "<group>"; };
+		A50000000000000000000002 /* AudioFormatConversionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFormatConversionTests.swift; sourceTree = "<group>"; };
+		A30000000000000000000002 /* AudioImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportTests.swift; sourceTree = "<group>"; };
+		A30000000000000000000003 /* AudioImportControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioImportControls.swift; sourceTree = "<group>"; };
+		A40000000000000000000001 /* AudioClipCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipCreation.swift; sourceTree = "<group>"; };
+		A40000000000000000000002 /* AudioClipEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipEditor.swift; sourceTree = "<group>"; };
+		A40000000000000000000003 /* AudioClipCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipCreationTests.swift; sourceTree = "<group>"; };
+		FA0000000000000000000001 /* FirstLetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetter.swift; sourceTree = "<group>"; };
+		FA0000000000000000000002 /* FirstLetterResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterResults.swift; sourceTree = "<group>"; };
+		FA0000000000000000000003 /* FirstLetterPractice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterPractice.swift; sourceTree = "<group>"; };
+		FA0000000000000000000004 /* FirstLetterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterView.swift; sourceTree = "<group>"; };
+		FA0000000000000000000005 /* FirstLetterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
 
-		180000000000000000000029 /* NotesPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000003D; };
-		18000000000000000000002A /* PhoneNoteScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000003E; };
-		18000000000000000000002B /* PhoneEditorWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000003F; };
-		18000000000000000000002C /* PhonePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000040; };
-		18000000000000000000002D /* PhoneLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000041; };
-		18000000000000000000002E /* PhoneLibraryDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000042; };
-		18000000000000000000002F /* LibraryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011; };
-		180000000000000000000030 /* NoteCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013; };
-		180000000000000000000031 /* ReadingHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015; };
-		180000000000000000000032 /* EditorFileServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016; };
-		180000000000000000000033 /* PhoneBrowseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000043; };
-		180000000000000000000034 /* PhoneFoldersScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000044; };
-		180000000000000000000035 /* PhoneNoteList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000045; };
-		180000000000000000000036 /* PhoneFolderOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000046; };
-		180000000000000000000037 /* PhoneFormatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000047; };
-		18000000000000000000001D /* OfflineNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000001C; };
-		18000000000000000000001E /* Editor in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041; };
-
+/* Begin PBXGroup section */
+		180000000000000000000005 /* NotesPhone */ = {
+			isa = PBXGroup;
+			children = (
+				18000000000000000000003D /* NotesPhoneApp.swift */,
+				18000000000000000000003E /* PhoneNoteScreen.swift */,
+				18000000000000000000003F /* PhoneEditorWebView.swift */,
+				180000000000000000000040 /* PhonePalette.swift */,
+				180000000000000000000041 /* PhoneLibrary.swift */,
+				180000000000000000000042 /* PhoneLibraryDatabase.swift */,
+				180000000000000000000046 /* PhoneFolderOptions.swift */,
+				180000000000000000000047 /* PhoneFormatPanel.swift */,
+				180000000000000000000045 /* PhoneNoteList.swift */,
+				180000000000000000000044 /* PhoneFoldersScreen.swift */,
+				180000000000000000000043 /* PhoneBrowseScreen.swift */,
+			);
+			name = NotesPhone;
+			path = ../ios/NotesPhone;
+			sourceTree = "<group>";
+		};
+		180000000000000000000006 /* NotesPhoneUITests */ = {
+			isa = PBXGroup;
+			children = (
+				18000000000000000000001C /* OfflineNotesTests.swift */,
+			);
+			name = NotesPhoneUITests;
+			path = ../ios/NotesPhoneUITests;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000001 /* Notes */ = {
 			isa = PBXGroup;
 			children = (
@@ -284,6 +329,7 @@
 				A10000000000000000000014 /* AudioLocator.swift */,
 				A10000000000000000000059 /* VoiceRecording.swift */,
 				A30000000000000000000001 /* AudioImport.swift */,
+				A50000000000000000000001 /* AudioFormatConversion.swift */,
 				A10000000000000000000060 /* AudioTranscript.swift */,
 				A20000000000000000000011 /* SavedFileTranscription.swift */,
 				A20000000000000000000016 /* AudioTranscriptionQueue.swift */,
@@ -311,6 +357,7 @@
 				A10000000000000000000058 /* NoteSearchFieldTests.swift */,
 				A10000000000000000000033 /* NoteCalendarTests.swift */,
 				A10000000000000000000034 /* AudioLocatorTests.swift */,
+				A50000000000000000000002 /* AudioFormatConversionTests.swift */,
 				A10000000000000000000065 /* VoiceRecordingTests.swift */,
 				A40000000000000000000003 /* AudioClipCreationTests.swift */,
 				A10000000000000000000067 /* AudioSegmentsTests.swift */,
@@ -348,45 +395,20 @@
 			);
 			sourceTree = "<group>";
 		};
+/* End PBXGroup section */
 
-		180000000000000000000005 /* NotesPhone */ = {
-			isa = PBXGroup;
-			children = (
-				18000000000000000000003D /* NotesPhoneApp.swift */,
-				18000000000000000000003E /* PhoneNoteScreen.swift */,
-				18000000000000000000003F /* PhoneEditorWebView.swift */,
-				180000000000000000000040 /* PhonePalette.swift */,
-				180000000000000000000041 /* PhoneLibrary.swift */,
-				180000000000000000000042 /* PhoneLibraryDatabase.swift */,
-				180000000000000000000046 /* PhoneFolderOptions.swift */,
-				180000000000000000000047 /* PhoneFormatPanel.swift */,
-				180000000000000000000045 /* PhoneNoteList.swift */,
-				180000000000000000000044 /* PhoneFoldersScreen.swift */,
-				180000000000000000000043 /* PhoneBrowseScreen.swift */,
-			);
-			name = NotesPhone;
-			path = ../ios/NotesPhone;
-			sourceTree = "<group>";
-		};
-		180000000000000000000006 /* NotesPhoneUITests */ = {
-			isa = PBXGroup;
-			children = (
-				18000000000000000000001C /* OfflineNotesTests.swift */,
-			);
-			name = NotesPhoneUITests;
-			path = ../ios/NotesPhoneUITests;
-			sourceTree = "<group>";
-		};
-
+/* Begin PBXNativeTarget section */
 		180000000000000000000001 /* NotesPhone */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 18000000000000000000000C;
+			buildConfigurationList = 18000000000000000000000C /* Build configuration list for PBXNativeTarget "NotesPhone" */;
 			buildPhases = (
 				180000000000000000000007 /* Sources */,
 				180000000000000000000008 /* Resources */,
 			);
-			buildRules = ();
-			dependencies = ();
+			buildRules = (
+			);
+			dependencies = (
+			);
 			name = NotesPhone;
 			productName = NotesPhone;
 			productReference = 180000000000000000000003 /* NotesPhone.app */;
@@ -394,11 +416,12 @@
 		};
 		180000000000000000000002 /* NotesPhoneUITests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 18000000000000000000000D;
+			buildConfigurationList = 18000000000000000000000D /* Build configuration list for PBXNativeTarget "NotesPhoneUITests" */;
 			buildPhases = (
 				180000000000000000000009 /* Sources */,
 			);
-			buildRules = ();
+			buildRules = (
+			);
 			dependencies = (
 				18000000000000000000000A /* PBXTargetDependency */,
 			);
@@ -407,19 +430,6 @@
 			productReference = 180000000000000000000004 /* NotesPhoneUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
-		18000000000000000000000A /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 180000000000000000000001 /* NotesPhone */;
-			targetProxy = 18000000000000000000000B /* PBXContainerItemProxy */;
-		};
-		18000000000000000000000B /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = E10000000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 180000000000000000000001;
-			remoteInfo = NotesPhone;
-		};
-
 		D10000000000000000000001 /* Notes */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = L20000000000000000000002 /* Build configuration list for PBXNativeTarget "Notes" */;
@@ -427,6 +437,7 @@
 				P30000000000000000000083 /* Build editor */,
 				P10000000000000000000081 /* Sources */,
 				P20000000000000000000082 /* Resources */,
+				P60000000000000000000086 /* Copy Notes Dev LAME helper */,
 			);
 			buildRules = (
 			);
@@ -453,7 +464,9 @@
 			productReference = A10000000000000000000052 /* NotesTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+/* End PBXNativeTarget section */
 
+/* Begin PBXProject section */
 		E10000000000000000000001 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
@@ -490,7 +503,75 @@
 				180000000000000000000002 /* NotesPhoneUITests */,
 			);
 		};
+/* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		180000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				18000000000000000000001E /* Editor in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		P20000000000000000000082 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000041 /* Editor in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		P50000000000000000000085 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		P60000000000000000000086 /* Copy Notes Dev LAME helper */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/NotesDevHelpers/lame",
+			);
+			name = "Copy Notes Dev LAME helper";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Helpers/lame",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nif [ \"${CONFIGURATION}\" != \"Development\" ]; then exit 0; fi\nHELPERS=\"${TARGET_BUILD_DIR}/${WRAPPER_NAME}/Contents/Helpers\"\n/bin/mkdir -p \"${HELPERS}\"\n/bin/cp \"${SRCROOT}/NotesDevHelpers/lame\" \"${HELPERS}/lame\"\n/bin/chmod 755 \"${HELPERS}/lame\"\n/usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --identifier com.pythonidaer.notes.swift.dev.lame --timestamp=none \"${HELPERS}/lame\"\n";
+		};
+		P30000000000000000000083 /* Build editor */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build editor";
+			outputPaths = (
+				"$(SRCROOT)/Notes/Editor/index.html",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cd \"$SRCROOT/..\" && npm exec vite -- --config macos/editor/vite.config.js build || exit $?\nif [ \"$CONFIGURATION\" = Development ]; then\n  mkdir -p \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" && cp \"$SRCROOT/DevFixtures/synthetic-speech.m4a\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/synthetic-speech.m4a\" || exit $?\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
 		180000000000000000000007 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -513,14 +594,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		180000000000000000000008 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				18000000000000000000001E /* Editor in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		180000000000000000000009 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -529,7 +602,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-
 		P10000000000000000000081 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -567,6 +639,7 @@
 				B10000000000000000000014 /* AudioLocator.swift in Sources */,
 				B10000000000000000000064 /* VoiceRecording.swift in Sources */,
 				B30000000000000000000001 /* AudioImport.swift in Sources */,
+				B50000000000000000000001 /* AudioFormatConversion.swift in Sources */,
 				B10000000000000000000066 /* AudioTranscript.swift in Sources */,
 				B20000000000000000000011 /* SavedFileTranscription.swift in Sources */,
 				B20000000000000000000016 /* AudioTranscriptionQueue.swift in Sources */,
@@ -591,151 +664,79 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		P20000000000000000000082 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				B10000000000000000000041 /* Editor in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		P30000000000000000000083 /* Build editor */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Build editor";
-			outputPaths = (
-				"$(SRCROOT)/Notes/Editor/index.html",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "cd \"$SRCROOT/..\" && npm exec vite -- --config macos/editor/vite.config.js build || exit $?\nif [ \"$CONFIGURATION\" = Development ]; then\n  mkdir -p \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" && cp \"$SRCROOT/DevFixtures/synthetic-speech.m4a\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/synthetic-speech.m4a\" || exit $?\nfi\n";
-		};
 		P40000000000000000000084 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				FC0000000000000000000005 /* FirstLetterTests.swift in Tests */,
-				FC0000000000000000000004 /* FirstLetterView.swift in Tests */,
-				FC0000000000000000000003 /* FirstLetterPractice.swift in Tests */,
-				FC0000000000000000000002 /* FirstLetterResults.swift in Tests */,
-				FC0000000000000000000001 /* FirstLetter.swift in Tests */,
-				B200000000000000000000B1 /* LibraryStorage.swift in Tests */,
-				B200000000000000000000B2 /* LibraryFixtureSchema.swift in Tests */,
-				B200000000000000000000B3 /* SyntheticLibrary.swift in Tests */,
-				B200000000000000000000B4 /* DevelopmentLibraryTests.swift in Tests */,
-				B20000000000000000000014 /* SavedFileTranscriptionTests.swift in Tests */,
-				B20000000000000000000018 /* AudioTranscriptionQueueTests.swift in Tests */,
-				B30000000000000000000003 /* AudioImportTests.swift in Tests */,
+				FC0000000000000000000005 /* FirstLetterTests.swift in Sources */,
+				FC0000000000000000000004 /* FirstLetterView.swift in Sources */,
+				FC0000000000000000000003 /* FirstLetterPractice.swift in Sources */,
+				FC0000000000000000000002 /* FirstLetterResults.swift in Sources */,
+				FC0000000000000000000001 /* FirstLetter.swift in Sources */,
+				B200000000000000000000B1 /* LibraryStorage.swift in Sources */,
+				B200000000000000000000B2 /* LibraryFixtureSchema.swift in Sources */,
+				B200000000000000000000B3 /* SyntheticLibrary.swift in Sources */,
+				B200000000000000000000B4 /* DevelopmentLibraryTests.swift in Sources */,
+				B20000000000000000000014 /* SavedFileTranscriptionTests.swift in Sources */,
+				B20000000000000000000018 /* AudioTranscriptionQueueTests.swift in Sources */,
+				B30000000000000000000003 /* AudioImportTests.swift in Sources */,
 				B10000000000000000000077 /* AudioPlaybackCoordinator.swift in Sources */,
-				B10000000000000000000021 /* LibraryModels.swift in Tests */,
-				B10000000000000000000022 /* LibraryDatabase.swift in Tests */,
-				B10000000000000000000027 /* LibraryDatabaseStorage.swift in Tests */,
-				B10000000000000000000029 /* LibraryDatabaseReading.swift in Tests */,
-				B10000000000000000000023 /* NoteCalendar.swift in Tests */,
-				B10000000000000000000024 /* AudioLocator.swift in Tests */,
-				B10000000000000000000065 /* VoiceRecording.swift in Tests */,
-				B30000000000000000000002 /* AudioImport.swift in Tests */,
-				B10000000000000000000067 /* AudioTranscript.swift in Tests */,
-				B20000000000000000000012 /* SavedFileTranscription.swift in Tests */,
-				B20000000000000000000017 /* AudioTranscriptionQueue.swift in Tests */,
-				B20000000000000000000015 /* ModernFileTranscriber.swift in Tests */,
-				B10000000000000000000025 /* ReadingHTML.swift in Tests */,
-				B10000000000000000000037 /* NoteTypography.swift in Tests */,
-				B10000000000000000000047 /* NoteAutosave.swift in Tests */,
-				B10000000000000000000048 /* NoteAutosaveTests.swift in Tests */,
-				B10000000000000000000056 /* OpenNoteWindows.swift in Tests */,
-				B10000000000000000000156 /* FolderSidebarVisibility.swift in Tests */,
-				B10000000000000000000057 /* OpenNoteWindowsTests.swift in Tests */,
-				B10000000000000000000026 /* EditorFileServer.swift in Tests */,
-				B10000000000000000000058 /* LibraryStore.swift in Tests */,
-				B10000000000000000000031 /* Fixture.swift in Tests */,
-				B10000000000000000000032 /* LibraryDatabaseTests.swift in Tests */,
-				B10000000000000000000059 /* LibraryStoreTests.swift in Tests */,
-				B10000000000000000000061 /* NoteSearchField.swift in Tests */,
-				B10000000000000000000062 /* NoteSearchSuggestions.swift in Tests */,
-				B10000000000000000000063 /* NoteFindBar.swift in Tests */,
-				B10000000000000000000060 /* NoteSearchFieldTests.swift in Tests */,
-				B10000000000000000000033 /* NoteCalendarTests.swift in Tests */,
-				B10000000000000000000034 /* AudioLocatorTests.swift in Tests */,
-				B10000000000000000000072 /* VoiceRecordingTests.swift in Tests */,
-				B40000000000000000000004 /* AudioClipCreationTests.swift in Tests */,
-				B10000000000000000000074 /* AudioSegmentsTests.swift in Tests */,
-				B40000000000000000000002 /* AudioClipCreation.swift in Tests */,
-				B10000000000000000000075 /* AudioRecordingService.swift in Tests */,
-				B10000000000000000000035 /* EditorRoundTripTests.swift in Tests */,
-				B10000000000000000000044 /* NoteFindTests.swift in Tests */,
-				B1000000000000000000007A /* NoteFindKeyTests.swift in Tests */,
-				B10000000000000000000039 /* EditorPlaybackTests.swift in Tests */,
-				B10000000000000000000038 /* NoteDateLayoutTests.swift in Tests */,
+				B10000000000000000000021 /* LibraryModels.swift in Sources */,
+				B10000000000000000000022 /* LibraryDatabase.swift in Sources */,
+				B10000000000000000000027 /* LibraryDatabaseStorage.swift in Sources */,
+				B10000000000000000000029 /* LibraryDatabaseReading.swift in Sources */,
+				B10000000000000000000023 /* NoteCalendar.swift in Sources */,
+				B10000000000000000000024 /* AudioLocator.swift in Sources */,
+				B10000000000000000000065 /* VoiceRecording.swift in Sources */,
+				B30000000000000000000002 /* AudioImport.swift in Sources */,
+				B50000000000000000000002 /* AudioFormatConversion.swift in Sources */,
+				B10000000000000000000067 /* AudioTranscript.swift in Sources */,
+				B20000000000000000000012 /* SavedFileTranscription.swift in Sources */,
+				B20000000000000000000017 /* AudioTranscriptionQueue.swift in Sources */,
+				B20000000000000000000015 /* ModernFileTranscriber.swift in Sources */,
+				B10000000000000000000025 /* ReadingHTML.swift in Sources */,
+				B10000000000000000000037 /* NoteTypography.swift in Sources */,
+				B10000000000000000000047 /* NoteAutosave.swift in Sources */,
+				B10000000000000000000048 /* NoteAutosaveTests.swift in Sources */,
+				B10000000000000000000056 /* OpenNoteWindows.swift in Sources */,
+				B10000000000000000000156 /* FolderSidebarVisibility.swift in Sources */,
+				B10000000000000000000057 /* OpenNoteWindowsTests.swift in Sources */,
+				B10000000000000000000026 /* EditorFileServer.swift in Sources */,
+				B10000000000000000000058 /* LibraryStore.swift in Sources */,
+				B10000000000000000000031 /* Fixture.swift in Sources */,
+				B10000000000000000000032 /* LibraryDatabaseTests.swift in Sources */,
+				B10000000000000000000059 /* LibraryStoreTests.swift in Sources */,
+				B10000000000000000000061 /* NoteSearchField.swift in Sources */,
+				B10000000000000000000062 /* NoteSearchSuggestions.swift in Sources */,
+				B10000000000000000000063 /* NoteFindBar.swift in Sources */,
+				B10000000000000000000060 /* NoteSearchFieldTests.swift in Sources */,
+				B10000000000000000000033 /* NoteCalendarTests.swift in Sources */,
+				B10000000000000000000034 /* AudioLocatorTests.swift in Sources */,
+				B50000000000000000000003 /* AudioFormatConversionTests.swift in Sources */,
+				B10000000000000000000072 /* VoiceRecordingTests.swift in Sources */,
+				B40000000000000000000004 /* AudioClipCreationTests.swift in Sources */,
+				B10000000000000000000074 /* AudioSegmentsTests.swift in Sources */,
+				B40000000000000000000002 /* AudioClipCreation.swift in Sources */,
+				B10000000000000000000075 /* AudioRecordingService.swift in Sources */,
+				B10000000000000000000035 /* EditorRoundTripTests.swift in Sources */,
+				B10000000000000000000044 /* NoteFindTests.swift in Sources */,
+				B1000000000000000000007A /* NoteFindKeyTests.swift in Sources */,
+				B10000000000000000000039 /* EditorPlaybackTests.swift in Sources */,
+				B10000000000000000000038 /* NoteDateLayoutTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		P50000000000000000000085 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
+/* End PBXSourcesBuildPhase section */
 
-		18000000000000000000000C = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				180000000000000000000051 /* Debug */,
-				180000000000000000000052 /* Development */,
-				180000000000000000000053 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
+/* Begin PBXTargetDependency section */
+		18000000000000000000000A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 180000000000000000000001 /* NotesPhone */;
+			targetProxy = 18000000000000000000000B /* PBXContainerItemProxy */;
 		};
+/* End PBXTargetDependency section */
 
-		18000000000000000000000D = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				180000000000000000000054 /* Debug */,
-				180000000000000000000055 /* Development */,
-				180000000000000000000056 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
-
-		L10000000000000000000001 /* Build configuration list for PBXProject "Notes" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				M10000000000000000000001 /* Debug */,
-				F20000000000000000000001 /* Development */,
-				M20000000000000000000002 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		L20000000000000000000002 /* Build configuration list for PBXNativeTarget "Notes" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				M30000000000000000000003 /* Debug */,
-				F20000000000000000000002 /* Development */,
-				M40000000000000000000004 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		L30000000000000000000003 /* Build configuration list for PBXNativeTarget "NotesTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				M50000000000000000000005 /* Debug */,
-				F20000000000000000000003 /* Development */,
-				M60000000000000000000006 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-
+/* Begin XCBuildConfiguration section */
 		180000000000000000000051 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -745,7 +746,10 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				OTHER_LDFLAGS = "-lsqlite3 -lxml2";
+				OTHER_LDFLAGS = (
+					"-lsqlite3",
+					"-lxml2",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pythonidaer.notes.swift.ios;
 				PRODUCT_NAME = NotesPhone;
 				SDKROOT = iphoneos;
@@ -754,7 +758,6 @@
 			};
 			name = Debug;
 		};
-
 		180000000000000000000052 /* Development */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -764,7 +767,10 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				OTHER_LDFLAGS = "-lsqlite3 -lxml2";
+				OTHER_LDFLAGS = (
+					"-lsqlite3",
+					"-lxml2",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pythonidaer.notes.swift.ios;
 				PRODUCT_NAME = NotesPhone;
 				SDKROOT = iphoneos;
@@ -773,7 +779,6 @@
 			};
 			name = Development;
 		};
-
 		180000000000000000000053 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -783,7 +788,10 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				OTHER_LDFLAGS = "-lsqlite3 -lxml2";
+				OTHER_LDFLAGS = (
+					"-lsqlite3",
+					"-lxml2",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pythonidaer.notes.swift.ios;
 				PRODUCT_NAME = NotesPhone;
 				SDKROOT = iphoneos;
@@ -792,7 +800,6 @@
 			};
 			name = Release;
 		};
-
 		180000000000000000000054 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -807,7 +814,6 @@
 			};
 			name = Debug;
 		};
-
 		180000000000000000000055 /* Development */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -822,7 +828,6 @@
 			};
 			name = Development;
 		};
-
 		180000000000000000000056 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -836,26 +841,6 @@
 				TEST_TARGET_NAME = NotesPhone;
 			};
 			name = Release;
-		};
-
-		M10000000000000000000001 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				COPY_PHASE_STRIP = NO;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				ONLY_ACTIVE_ARCH = YES;
-				SDKROOT = macosx;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_STRICT_CONCURRENCY = minimal;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
 		};
 		F20000000000000000000001 /* Development */ = {
 			isa = XCBuildConfiguration;
@@ -876,6 +861,77 @@
 			};
 			name = Development;
 		};
+		F20000000000000000000002 /* Development */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_REQUIRED = YES;
+				CODE_SIGN_ENTITLEMENTS = NotesDev.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_TESTABILITY = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Notes Dev";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-lsqlite3",
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.pythonidaer.notes.swift.dev;
+				PRODUCT_NAME = "Notes Dev";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NOTES_DEV";
+			};
+			name = Development;
+		};
+		F20000000000000000000003 /* Development */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"-lsqlite3",
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.pythonidaer.notes.swift.tests;
+				PRODUCT_NAME = NotesTests;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NOTES_DEV_TESTS";
+			};
+			name = Development;
+		};
+		M10000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
 		M20000000000000000000002 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -895,9 +951,9 @@
 		M30000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CODE_SIGNING_REQUIRED = NO;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_TESTABILITY = YES;
@@ -919,43 +975,12 @@
 			};
 			name = Debug;
 		};
-		F20000000000000000000002 /* Development */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				CODE_SIGN_STYLE = Manual;
-				CODE_SIGNING_REQUIRED = YES;
-				CODE_SIGN_ENTITLEMENTS = NotesDev.entitlements;
-				ENABLE_APP_SANDBOX = YES;
-				ENABLE_HARDENED_RUNTIME = NO;
-				ENABLE_TESTABILITY = NO;
-				ENABLE_DEBUG_DYLIB = NO;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Notes Dev";
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				OTHER_LDFLAGS = (
-					"-lsqlite3",
-					"-framework",
-					WebKit,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.pythonidaer.notes.swift.dev;
-				PRODUCT_NAME = "Notes Dev";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NOTES_DEV";
-			};
-			name = Development;
-		};
 		M40000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CODE_SIGNING_REQUIRED = NO;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -996,27 +1021,6 @@
 			};
 			name = Debug;
 		};
-		F20000000000000000000003 /* Development */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGNING_ALLOWED = NO;
-				GENERATE_INFOPLIST_FILE = YES;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-					"@loader_path/../Frameworks",
-				);
-				OTHER_LDFLAGS = (
-					"-lsqlite3",
-					"-framework",
-					WebKit,
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.pythonidaer.notes.swift.tests;
-				PRODUCT_NAME = NotesTests;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NOTES_DEV_TESTS";
-			};
-			name = Development;
-		};
 		M60000000000000000000006 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1037,6 +1041,60 @@
 			};
 			name = Release;
 		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		18000000000000000000000C /* Build configuration list for PBXNativeTarget "NotesPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				180000000000000000000051 /* Debug */,
+				180000000000000000000052 /* Development */,
+				180000000000000000000053 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		18000000000000000000000D /* Build configuration list for PBXNativeTarget "NotesPhoneUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				180000000000000000000054 /* Debug */,
+				180000000000000000000055 /* Development */,
+				180000000000000000000056 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		L10000000000000000000001 /* Build configuration list for PBXProject "Notes" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				M10000000000000000000001 /* Debug */,
+				F20000000000000000000001 /* Development */,
+				M20000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		L20000000000000000000002 /* Build configuration list for PBXNativeTarget "Notes" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				M30000000000000000000003 /* Debug */,
+				F20000000000000000000002 /* Development */,
+				M40000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		L30000000000000000000003 /* Build configuration list for PBXNativeTarget "NotesTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				M50000000000000000000005 /* Debug */,
+				F20000000000000000000003 /* Development */,
+				M60000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
 	};
 	rootObject = E10000000000000000000001 /* Project object */;
 }

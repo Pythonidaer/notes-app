@@ -171,6 +171,60 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertFalse(store.isShowingAudioLibrary)
         XCTAssertEqual(store.openNote?.id, first.id)
     }
+
+    func testAudioLibraryRenameAndDeleteUpdateSharedNotesWithoutRemovingThem() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notes-store-audio-actions-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sharedURL = root.appendingPathComponent("shared.wav")
+        let orphanURL = root.appendingPathComponent("orphan.wav")
+        try Data([1, 2, 3]).write(to: sharedURL)
+        try Data([4, 5, 6]).write(to: orphanURL)
+        let shared = RecordedAudio(
+            storagePath: "shared.wav", fileName: "Shared clip",
+            mimeType: "audio/wav", sizeBytes: 3, uploadedAt: Date()
+        )
+        store.saveNote(id: first.id, title: "First host", bodyHTML: shared.figureHTML, createdAtSource: first.createdAtSource)
+        store.saveNote(id: other.id, title: "Second host", bodyHTML: shared.figureHTML, createdAtSource: other.createdAtSource)
+        let storage = LibraryStorage(database: url, managedAudio: root, audioRoots: [root])
+        store.selectAudioLibrary()
+        store.refreshAudioLibrary(using: storage)
+
+        let sharedItem = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "shared.wav" })
+        XCTAssertEqual(Set(sharedItem.referencedNotes.map(\.id)), [first.id, other.id])
+        store.renameAudioLibraryItem(sharedItem, to: "Renamed clip", using: storage)
+        XCTAssertEqual(store.audioLibraryItems.first { $0.storagePath == "shared.wav" }?.displayName, "Renamed clip")
+        XCTAssertTrue(try XCTUnwrap(store.note(id: first.id)?.bodyHTML).contains("Renamed clip"))
+        XCTAssertTrue(try XCTUnwrap(store.note(id: other.id)?.bodyHTML).contains("Renamed clip"))
+
+        let orphanItem = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "orphan.wav" })
+        store.deleteAudioLibraryItem(orphanItem, using: storage)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanURL.path))
+        XCTAssertFalse(store.audioLibraryItems.contains { $0.storagePath == "orphan.wav" })
+
+        let renamed = try XCTUnwrap(store.audioLibraryItems.first { $0.storagePath == "shared.wav" })
+        store.deleteAudioLibraryItem(renamed, using: storage)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sharedURL.path))
+        XCTAssertFalse(store.audioLibraryItems.contains { $0.storagePath == "shared.wav" })
+        XCTAssertEqual(store.note(id: first.id)?.title, "First host")
+        XCTAssertEqual(store.note(id: other.id)?.title, "Second host")
+        XCTAssertFalse(try XCTUnwrap(store.note(id: first.id)?.bodyHTML).contains("shared.wav"))
+        XCTAssertFalse(try XCTUnwrap(store.note(id: other.id)?.bodyHTML).contains("shared.wav"))
+    }
+
+    func testOpenAudioLibraryNoteSelectsItsFolder() throws {
+        let folderID = try LibraryDatabase.open(file: url).folders().first?.id
+        store.saveNote(id: first.id, title: "Folder note", bodyHTML: "<p>Hi</p>", createdAtSource: first.createdAtSource)
+        if let folderID {
+            store.moveNote(first.id, to: folderID)
+        }
+        store.selectAudioLibrary()
+        store.openAudioLibraryNote(id: first.id)
+        XCTAssertFalse(store.isShowingAudioLibrary)
+        XCTAssertEqual(store.openNote?.id, first.id)
+        XCTAssertEqual(store.folderID, folderID)
+    }
 }
 
 extension LibraryStoreTests {

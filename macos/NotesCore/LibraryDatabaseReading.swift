@@ -19,6 +19,24 @@ extension LibraryDatabase {
         try texts("SELECT body_html FROM notes ORDER BY id", [])
     }
 
+    /// Notes and bodies used to build the Audio Library inventory and its In Notes menu.
+    func audioLibrarySourceNotes() throws -> [AudioLibrarySourceNote] {
+        try query(
+            """
+            SELECT id, title, folder_id, body_html
+            FROM notes
+            ORDER BY id
+            """
+        ).map { row in
+            AudioLibrarySourceNote(
+                id: text(row, 0) ?? "",
+                title: text(row, 1) ?? "",
+                folderID: text(row, 2),
+                bodyHTML: text(row, 3) ?? ""
+            )
+        }
+    }
+
     func profile() throws -> Profile {
         let rows = try query(
             "SELECT id, username, color_scheme, default_folder_id FROM profile LIMIT 1"

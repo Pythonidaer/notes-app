@@ -200,6 +200,7 @@ enum ReadingHTML {
     enum AudioEdit {
         case remove
         case rename(String)
+        case replace(storagePath: String, mimeType: String?, sizeBytes: Int?)
         case insertTranscript([String])
     }
 
@@ -369,11 +370,41 @@ enum ReadingHTML {
                 result.replaceSubrange(range, with: """
                 <figure\(opening) data-nn-file-name="\(label)">\(contents)<figcaption class="nn-audio-caption">\(label)</figcaption></figure>
                 """)
+            case .replace(let nextPath, let mimeType, let sizeBytes):
+                var opening = replacing(#"\s+data-nn-storage-path="[^"]*""#, in: figure.opening, with: "")
+                opening += #" data-nn-storage-path="\#(escaped(nextPath))""#
+                if let mimeType {
+                    opening = replacing(#"\s+data-nn-mime-type="[^"]*""#, in: opening, with: "")
+                    opening += #" data-nn-mime-type="\#(escaped(mimeType))""#
+                }
+                if let sizeBytes {
+                    opening = replacing(#"\s+data-nn-size-bytes="[^"]*""#, in: opening, with: "")
+                    opening += #" data-nn-size-bytes="\#(sizeBytes)""#
+                }
+                let body = String(result[range])
+                guard let start = body.firstIndex(of: ">"),
+                      let end = body.range(of: "</figure>", options: [.backwards, .caseInsensitive]) else { continue }
+                let contents = body[body.index(after: start)..<end.lowerBound]
+                result.replaceSubrange(range, with: "<figure\(opening)>\(contents)</figure>")
             case .insertTranscript:
                 break
             }
         }
+        if case .replace(let nextPath, _, _) = edit {
+            result = replacingTranscriptKeys(from: storagePath, to: nextPath, in: result)
+        }
         return result
+    }
+
+    /// Rewrites `data-nn-transcript-for` values that pointed at `from` so they follow a converted file.
+    static func replacingTranscriptKeys(from oldPath: String, to newPath: String, in html: String) -> String {
+        let old = escaped(decodedEntities(oldPath))
+        let next = escaped(decodedEntities(newPath))
+        guard old != next else { return html }
+        return html.replacingOccurrences(
+            of: #"data-nn-transcript-for="\#(old)""#,
+            with: #"data-nn-transcript-for="\#(next)""#
+        )
     }
 
     private static func audio(in opening: String) -> EmbeddedAudio {
