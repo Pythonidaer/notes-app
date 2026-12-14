@@ -1,6 +1,6 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md), the [next desktop session](#next-desktop-session), the [Audio Library speed and table](#audio-library-speed-and-table) checkpoint, and the [production Audio Library install](#production-audio-library-install). The [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md), the [next desktop session](#next-desktop-session-laughter-detection-spike), the [laugh analysis plan](architecture/laugh-analysis.md), and the [production install of Audio Library speed](#production-install-of-audio-library-speed). The [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
 
 ## Physical iPhone visual comparison
 
@@ -1554,6 +1554,61 @@ On **Notes Dev Audio Actions**, the four recordings showed name, length, created
 
 ## Next desktop session: install Audio Library speed in production
 
+Completed on December 14, 2026. See [Production install of Audio Library speed](#production-install-of-audio-library-speed).
+
 Johnny asked to install this Audio Library speed and table commit into production so he can test it against his own notes and recordings. Follow the [production Audio Library install](#production-audio-library-install): quit only project Notes after confirming saves, take a verified private backup with a disposable restore, build and signature-check the production scheme in separate Derived Data, and atomically install to `~/Applications/Notes.app`. Open that library. Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team alone. Do not change note content or delete a recording unless Johnny explicitly confirms that action during the test.
 
 The last installed production candidate is CDHash `514fb1d6902174f4192d14e2aa42d81f2f018009` at `~/Applications/Notes.app`. At the end of the speed review, production Notes was PID `29290` with `~/Library/Application Support/com.pythonidaer.notes/notes.sqlite` open. The earlier backup remains `/Users/johnnyhammond/NotesBackups/notes-app/voice-recorder-430c709-20261213/`. Take a new backup of the library as it is at install time.
+
+## Production install of Audio Library speed
+
+On December 14, 2026, the Audio Library speed and table commit was installed into production from `feature/voice-recorder` at `421f5a9`. It was not merged to main. The uncommitted iPhone edits and the local iPhone signing team stayed uncommitted. Notes Dev PID `56661` stayed on **Notes Dev Audio Actions**. Apple Notes was not running.
+
+Production Notes PID `29290` quit through its normal save-before-quit path. The closed library file was unchanged: 2,400,256 bytes, SHA-256 `cf0640c2b15cae9dac2b440457d30f75aec98555496ea11758bfba4f8d392cc5`, DELETE journal mode, and no SQLite sidecars. The private backup is `/Users/johnnyhammond/NotesBackups/notes-app/voice-recorder-421f5a9-20261214.o8cmixtb/`. The SQLite Online Backup API snapshot and an independent disposable restore matched the closed library: integrity ok, 350 notes, 23 folders, 43 audio display names, plus the profile and app meta rows. Managed audio (241 files), legacy audio (40 files), and practice (1 file) were cloned and their SHA-256 inventories matched the live trees. The disposable restore was removed after it matched. Earlier backups were left in place, including the December 13 backup with 280 managed files and 44 legacy files. This install did not delete a note or a recording. The smaller audio inventory was already on disk before the backup.
+
+The Debug production scheme was built in `macos/.derived/production-audio-speed-421f5a9/`. Strict signature verification passed for bundle ID `com.pythonidaer.notes.swift`, ad hoc CDHash `413d7594eb51298975f9e88de77fb893fead3088`, and the existing `com.apple.security.get-task-allow` entitlement. The LAME helper is `Contents/Helpers/lame`, identifier `com.pythonidaer.notes.swift.lame`, CDHash `d2a3e3938b2046bf3955af76a4c6f0c118aa0fba`. The previous signed bundles, both CDHash `514fb1d6902174f4192d14e2aa42d81f2f018009`, are `pinned-prior/Notes.app` and `canonical-prior/Notes.app`.
+
+The candidate was installed by atomic exchange at `~/Applications/Notes.app` and `macos/.derived/Build/Products/Debug/Notes.app`. LaunchServices opened the pinned bundle as PID `76472` with `/Users/johnnyhammond/Library/Application Support/com.pythonidaer.notes/notes.sqlite` open. After launch, the schema, row fingerprints, file bytes, and the three audio inventories still matched the backup. No note content was edited. A System Events probe of the window contents failed without a click. The window title is Notes, and the visible note is whatever the app restored. Audio is the sidebar row under All notes.
+
+Johnny is checking Delete dismissal, the folder-to-Audio switch, the first row paint, the sticky header while scrolling, and the Convert submenu. Do not merge to main, and do not change a note or recording, unless he confirms that action.
+
+He later relaunched the pinned app. At the laughter-spike handoff, production Notes is PID `83608` with the same database open. The file is still 2,400,256 bytes and the table counts still match the backup: 350 notes, 23 folders, 43 audio display names, plus the profile and app meta rows. The file SHA-256 is now `bd90d6d7e63527cceef08d3f0756400d211b0bc970b685c13b027a4549339e19`, so the rows are no longer byte-identical to the install snapshot. This handoff did not inspect which rows changed. Notes Dev remains PID `56661` on **Notes Dev Audio Actions**.
+
+## Next desktop session: laughter detection spike
+
+Prototype automatic laughter detection on real comedy-set audio with Jon Gillick’s [laughter-detection](https://github.com/jrgillick/laughter-detection) model. Keep it outside the app. Read [AGENTS.md](../AGENTS.md), [WORKFLOW.md](WORKFLOW.md), this section, and [Laugh analysis](architecture/laugh-analysis.md#first-spike-gillick-laughter-detection). Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team alone. Do not change the app UI, schema, or production data. Stop after each step and show the plan before continuing. `laughter-test/` and `tools/laughter-detection/` are already in `.gitignore`.
+
+Production audio is files, not blobs. The database is `~/Library/Application Support/com.pythonidaer.notes/notes.sqlite`. Open it with SQLite’s read-only URI. There is no database credential. Managed recordings are in `note-audio/` beside that database. Imported originals are in `/Users/johnnyhammond/Documents/notesnursery/notes-export/note-audio`. Note HTML stores the file name on the audio figure. `audio_display_names` stores display names. There is no duration column. Notes Dev’s sandbox cannot read these paths, so the Python tools run on the host. The December 14 backup remains `/Users/johnnyhammond/NotesBackups/notes-app/voice-recorder-421f5a9-20261214.o8cmixtb/`. The live database hash has changed since that snapshot, so choose the five files from the live library.
+
+`segment_laughter.py` on current `master` loads `checkpoints/in_use/resnet_with_augmentation/best.pth.tar`, resamples features to 8 kHz, and defaults to threshold `0.5` and minimum length `0.2` seconds. The published environment is Python 3.6.1, librosa 0.8.1, and PyTorch 1.3.1. Try a current Python and PyTorch first. The script’s `distutils.util.strtobool` does not exist in Python 3.12, and it selects CUDA or CPU only.
+
+### Paste-ready prompt
+
+```
+Continue Swift Notes on feature/voice-recorder. Read AGENTS.md, docs/WORKFLOW.md, docs/SESSION_HANDOFF.md at “Next desktop session: laughter detection spike,” and the Gillick spike in docs/architecture/laugh-analysis.md.
+
+Goal: prototype automatic laughter detection on real comedy-set audio, using https://github.com/jrgillick/laughter-detection (master, the August 2021 PyTorch model). For each file, report laughs per minute and laughter seconds per minute. This is a host-side test spike. Do not change the app UI, schema, or production data. Do not merge to main. Leave the uncommitted iPhone edits and the local iPhone signing team alone. Work in small steps and stop after each step with what you found and the plan for the next step.
+
+Notes Dev’s sandbox cannot read the production library. Run Python on the host. laughter-test/ and tools/laughter-detection/ are already gitignored. Do not commit exported audio, results, the clone, or the virtualenv.
+
+Step 1 — Explore first, no file changes.
+Find how recordings are stored. The production database is ~/Library/Application Support/com.pythonidaer.notes/notes.sqlite. Audio bytes are files in note-audio/ beside it, or in /Users/johnnyhammond/Documents/notesnursery/notes-export/note-audio. Note HTML stores the file name; audio_display_names stores display names. There is no audio blob and no duration column. Summarize the dev and production layout, then propose the laughter-test/ directories before writing code.
+
+Step 2 — Choose 5 production recordings, then wait.
+Write scripts/laughter/export_test_audio.py. Open the production database with SQLite’s read-only URI. There is no database credential. List candidates with different lengths and recording conditions, preferably real comedy sets that a note references. For each candidate show the display name, storage file name, extension, root, duration, and whether a note references it. Get durations from the audio files, not from SQL. Skip transcript sidecars and staging files. Stop and ask me to confirm the five files before copying anything.
+After I confirm, copy those five files to ./laughter-test/raw/. Write laughter-test/manifest.csv with the original file name and the storage path. Never write, modify, or delete anything in the production database or the production audio directories. Production Notes may be open; a read-only copy is enough. Do not quit it unless the read-only open is blocked.
+
+Step 3 — Convert the copies to WAV.
+Check that ffmpeg is installed. If it is missing, tell me how to install it and stop. Convert every file in laughter-test/raw/ to 16 kHz mono WAV in laughter-test/wav/ with:
+ffmpeg -y -i <in> -ar 16000 -ac 1 <out>.wav
+Verify each output exists and report its duration. The Gillick script resamples features to 8 kHz itself. Keep the 16 kHz copies unless that resample fails, and tell me before switching the conversion rate.
+
+Step 4 — Set up the model in isolation.
+Clone https://github.com/jrgillick/laughter-detection into tools/laughter-detection/. Create its virtualenv inside that gitignored directory. Try a current Python and PyTorch before the pinned Python 3.6 / PyTorch 1.3.1 pair. Patch only what fails, including distutils.util.strtobool on Python 3.12, and document every change. Confirm checkpoints/in_use/resnet_with_augmentation/best.pth.tar loads. The script uses CUDA or CPU, not Metal. Report dependency and device errors instead of hiding them.
+
+Step 5 — Wrapper.
+Create scripts/laughter/analyze.py. Loop over laughter-test/wav/*.wav. Use the same segmentation as segment_laughter.py, with --threshold and --min_length (defaults 0.5 and 0.2). Do not save the cut laugh clips unless I ask. Collect (start, end) segments. For each file compute duration in minutes with librosa.get_duration, laugh count, laughs per minute, total laughter seconds from the union of intervals, and laughter seconds per minute. Whole-file duration includes audio before and after the set. Write laughter-test/results.csv, print a summary table, and save each file’s segments as JSON in laughter-test/segments/.
+
+Step 6 — Validate one clip.
+Pick one clip of about five minutes. Print its detected segments and wait for my hand labels, or use timestamps I provide. Compare the detected count with my count. Recommend threshold and min_length changes. A big crowd laugh or applause may arrive as one segment, so laughter seconds per minute may be more trustworthy than the count.
+```

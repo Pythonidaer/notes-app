@@ -26,3 +26,7 @@ dist-ssr
 *.sln
 *.sw?
 .aider*
+
+# Local laughter-detection spike. Audio copies, the cloned model, and its virtualenv stay out of Git.
+laughter-test/
+tools/laughter-detection/

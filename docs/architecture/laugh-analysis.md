@@ -82,6 +82,16 @@ Summary shows per-minute raw counts, duration, and review status. Long files dec
 
 Hand-calculated fixtures cover boundary-spanning laughs, overlap union, partial bins, groans, no laughs, zero duration, selected start offsets, and duplicate detections. Test annotation edits/restart, model rerun preserving corrections, cancelled jobs, corrupted audio, and source hash changes. Benchmark a representative long set on the target Mac before setting memory/time budgets.
 
+## First spike: Gillick laughter detection
+
+The next experiment is an isolated host-side prototype, not an app feature. It uses Jon Gillick’s [laughter-detection](https://github.com/jrgillick/laughter-detection) repository, current `master` as of the August 2021 PyTorch update. The checkpoint in the clone is `checkpoints/in_use/resnet_with_augmentation/best.pth.tar`. `segment_laughter.py` resamples features to 8 kHz. Its published defaults are `--threshold 0.5` and `--min_length 0.2`. The 2018 TensorFlow tag is `v1.0`; use `master` unless a load failure forces a documented fallback.
+
+Run it as ordinary Python in this checkout. Notes Dev’s sandbox cannot read the production library, and the shipped app must not depend on ffmpeg or a developer virtualenv. The model was tested on Python 3.6.1, librosa 0.8.1, and PyTorch 1.3.1. Try a current Python and PyTorch first, patch only what fails, and record every change. `distutils.util.strtobool` in `segment_laughter.py` is gone in Python 3.12. The script selects CUDA or CPU and does not use Metal.
+
+Copy five confirmed production recordings into gitignored `laughter-test/`. Convert those copies to WAV. Do not write the production database or the production audio trees. There is no audio blob and no duration column: files live beside `notes.sqlite` in `note-audio/`, or in the Notes Nursery export folder, and note HTML stores the file name. The procedure, metrics, and stop-after-each-step rule are in the [next desktop session](../SESSION_HANDOFF.md#next-desktop-session-laughter-detection-spike).
+
+For this spike, laughs per minute is the whole-file event count times 60 divided by the file duration. Laughter seconds per minute is the union of laugh intervals, in seconds, times 60 divided by that duration. Whole-file duration includes anything before and after the set. A crowd laugh that the model returns as one segment counts as one laugh; the seconds measure is the more stable of the two. These outputs stay in `laughter-test/` and do not become `ReactionEvent` rows.
+
 ## Primary references
 
 - YAMNet architecture/input contract and transfer-learning tutorial: https://www.tensorflow.org/tutorials/audio/transfer_learning_audio
