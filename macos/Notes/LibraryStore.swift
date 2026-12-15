@@ -172,7 +172,8 @@ final class LibraryStore: ObservableObject {
             var items = try AudioLibraryInventory.items(
                 notes: database.audioLibrarySourceNotes(),
                 displayNames: database.audioDisplayNames(),
-                storage: storage
+                managedAudio: storage.managedAudio,
+                audioRoots: storage.audioRoots
             )
             let durations = durationCache()
             retainedAudioDurations.removeAll()
@@ -238,7 +239,8 @@ final class LibraryStore: ObservableObject {
         var items = try AudioLibraryInventory.items(
             notes: database.audioLibrarySourceNotes(),
             displayNames: database.audioDisplayNames(),
-            storage: storage
+            managedAudio: storage.managedAudio,
+            audioRoots: storage.audioRoots
         )
         for index in items.indices {
             if let duration = durations[items[index].storagePath] {

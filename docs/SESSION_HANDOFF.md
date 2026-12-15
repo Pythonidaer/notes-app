@@ -1,25 +1,189 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md) and the [next iPhone session: audio library plan](#next-iphone-session-audio-library-plan). The [iPhone note toolbar and transition checkpoint](#iphone-note-toolbar-and-transition-checkpoint) records the installed note UI. The [production laugh detection install](#production-install-of-laugh-detection), the [laugh detection review](#laugh-detection-review), the [laugh analysis plan](architecture/laugh-analysis.md), the [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md) and the [iPhone Audio library checkpoint](#iphone-audio-library-checkpoint). The [later Audio follow-ups](#later-audio-follow-ups) are a backlog, not the default next task. The [iPhone Audio library plan](#iphone-audio-library-plan) is the spec that checkpoint implements. The [iPhone note toolbar and transition checkpoint](#iphone-note-toolbar-and-transition-checkpoint) records the installed note UI. The [production laugh detection install](#production-install-of-laugh-detection), the [laugh detection review](#laugh-detection-review), the [laugh analysis plan](architecture/laugh-analysis.md), the [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
 
-## Next iPhone session: audio library plan
+## iPhone Audio library checkpoint
 
-Plan only. Johnny will supply iPhone UI screenshot mockups in the session. Do not implement, change the phone sample library, or open the production Mac library until the plan is agreed. Stay on `feature/voice-recorder`. Leave the local Personal Team lines in `project.pbxproj` and `xcuserdata` unstaged.
+On December 14, 2026, the iPhone Audio library from the plan below was implemented on `feature/voice-recorder`. This checkpoint is that commit. Production Notes stayed PID `98708` at `~/Applications/Notes.app`. The three already-running NotesPhone processes were left alone: PID `41327` on Swift Notes Physical Refinement QA (`7296EC22-1B68-4474-9CE7-3BF134C1D052`), PID `95062` on iPhone 18 Pro `BEC89F44-ACD3-458F-A7A3-E6F8160963B8`, and PID `96835` on Swift Notes iPhone UI Review (`45BBE496-B506-415D-B9B5-875313B7FD7F`). The disposable simulator **Swift Notes iPhone UI Test** (`DA764BC8-C033-4679-AA84-6A8246A8A7A0`) ran the new UI test and was shut down afterward. A later request installed this build on the physical iPhone; that install is recorded below. The three `DEVELOPMENT_TEAM = GW487VFKLS` lines in `project.pbxproj` and untracked `xcuserdata` stay unstaged. Recording and sync were not added.
 
-The desktop Audio Library is the behavior to carry over. **Audio** sits under All notes. Each present WAV, MP3, and M4A row shows play and pause, the display name, length as `00:00`, the created date, the type (`WAV`, `MP3`, or `M4A`), and whether a note references the file. The row menu is **Convert** (submenu of the other formats), **Rename**, **In Notes** (one entry per referencing note, or **Not in any note**), and red **Delete**. Delete removes managed files, transcript sidecars, and note references. A legacy original that is not in a note stays on disk and the confirmation says it cannot be removed from the inventory. Rename updates `audio_display_names` and every matching note caption. Convert hides the current format, checks the new file is playable, and moves note references. MP3 conversion on the Mac uses the bundled LAME helper. Read [Audio Library file actions](#audio-library-file-actions) and [Audio Library inventory review](#audio-library-inventory-review) before proposing a phone layout.
+### What the phone does
 
-The iPhone app still uses its own offline sample library. It does not read the Mac production database. Record Audio on an open note is still an information alert. The phone sample has no Audio browser. The plan should say how a phone lists the same facts in a narrow layout, how “in a note” is shown, and how Convert, Rename, jump-to-note, and Delete map to the desktop rules. Flag iPhone MP3 encoding as an open question because the Mac path depends on LAME. Playback can be part of the plan. Recording, sync, and production-library access stay out of this planning session.
+- Folders shows **Audio** in its own group above the folders: a pink `waveform` in the same size and color as the folder icons, with no tile behind it, plus the unfiltered file count and a chevron. The accessibility label is “Audio, N recordings.” The row stays visible during folder Edit, does not drag, and has no rename or delete. New Folder does not create it.
+- `PhoneRoute.audio` pushes `PhoneAudioScreen`. The navigation bar background is hidden so the system back button keeps its glass circle. The large title **Audio** and the filtered “N recordings” line, including “1 recordings” and “0 recordings,” scroll with the rows. The top-right glass ellipsis opens New Recording, Select Files, Sort By, and Group By Date. Sort By keeps one field and Newest First or Oldest First selected together. The fields are Default (Date Edited), Date Created, Title, In Note, Length, and Type. Group By Date defaults to on and uses the note-list sections. The search capsule stays fixed at the bottom, full width, and does not open Folders search.
+- Inventory, sort, and matching call `AudioLibraryInventory` and `AudioLibrarySort`. The phone passes its sandbox roots in order: Application Support `note-audio`, then `legacy-audio`. `AudioLocator.audioRoot` and `copyRoot` compile only on macOS outside Notes Dev. `LibraryStorage`, `LibraryStore`, and `AudioPlaybackCoordinator` stay on the Mac target.
+- WAV and M4A conversion uses the shared AVFoundation path. The LAME `Process` path compiles only on macOS. Choosing Convert to MP3 shows “MP3 encoding is not available on iPhone.” and writes no file. Playback of the bundled MP3 does ship.
+- `AudioTimeFormat` lives in `macos/NotesCore/AudioTimeFormat.swift` and is compiled into Notes, NotesTests, and NotesPhone. Recording code stays in `VoiceRecording.swift` on the Mac.
+- Phone schema version 2 adds `audio_display_names`. A new library and a schema-1 migration create that table and copy in any missing sample files. A figure is appended only when that sample note still exists and does not already reference the path. Other notes stay unchanged.
+- The five synthetic samples are `shared-callback.mp3` (Shared callback), `studio-room.m4a` (Studio room), `unattached-audio.wav` (Unattached audio), `legacy-kept.wav` (Legacy tone), and `legacy-unused.m4a` (Unused legacy). The MP3 is the existing synthetic fixture from `AudioImportTests`, bundled as `ios/NotesPhone/shared-callback.mp3`. WAV and M4A tones are written with AVFoundation. LAME was not run.
+- Playback is one phone-owned `AVPlayer`. Leaving the Audio screen pauses. Rename, convert, In Notes, and delete follow the December 14 desktop rules in the plan. A referenced legacy delete keeps the file, removes the display name and note figures, and the remaining row title is the storage name.
+
+### Verification
+
+`NotesPhoneUITests/OfflineNotesTests/testAudioLibraryListsPlaysAndEditsSandboxRecordings` passed on Swift Notes iPhone UI Test after that simulator’s Notes Phone container was removed, so schema 0 seeded five files. The result is `/tmp/notes-audio-library/Logs/Test/Test-NotesPhone-2026.12.14_18-11-45--0500.xcresult`. The test checks the folder row, row fields, search by display name and by storage path, the sort chips, play and pause, WAV to M4A, the MP3 alert, rename of the Studio room caption inside **Before the next session**, In Notes, deletion of the unattached file, and the legacy keep-on-disk delete. After that delete the row is `legacy-kept.wav` and its check reads “Not in a note.”
+
+The full serial `npm run test:dev` suite passed 220 macOS tests and 12 editor tests. The result is `macos/.derived/dev-tests/Logs/Test/Test-Notes Dev-2026.12.14_18-13-57--0500.xcresult`.
+
+No Mac Notes Dev review instance was started for the simulator pass.
+
+### Physical test install
+
+On December 14, 2026, Johnny asked to install this build on the paired iPhone so the existing Swift Notes test library could be used. Production Notes stayed PID `98708` at `~/Applications/Notes.app`. Its database was not opened.
+
+The device is Jonathan’s iPhone, iPhone 16 Pro (`iPhone17,1`), UDID `00008140-001C5D941444801C`. The previous app, PID `8003` in bundle directory `3D70D98B-F3D7-47B5-B804-6D3981308486`, was terminated before the copy. The closed sample library at that moment was integrity ok, schema 1, 28,672 bytes, SHA-256 `c3a336ae0695ff6aa6bea0d2438ecddff883ff1e6a4af8bf7244009bfd3bc291`, 18 notes, and 5 folders. There was no WAL file.
+
+The signed device build is `/tmp/notes-audio-device/DerivedData/Build/Products/Debug-iphoneos/NotesPhone.app`. Strict signature verification passed for bundle ID `com.pythonidaer.notes.swift.ios`, team `GW487VFKLS`, Apple Development: Jonathan M Hammond (`7J88Z8TKWT`), and CDHash `c1cb91af15adf4942cfcd00f7a49c2f014d63dd4`. The embedded wildcard profile expires `2027-12-13T18:47:54Z`. It was installed over the existing app into bundle directory `3753722D-94BB-488D-977B-6C212F18FBC4` and launched as PID `8233`.
+
+After launch the same data container was schema 2, integrity ok, still 18 notes and the same 5 folders. Five display names were added. The only note bodies that changed are the four sample notes that received a recording figure: **Evening field notes**, **Opening lines**, **Before the next session**, and **For the weekend**. **Relaunch check** (`1ccb0d42-10bc-4022-9b2f-86a8a85acbf2`) kept body SHA-256 `f60e0239c08206b87be0f255d0a83f061e1b1a78cac78cfb66ce32da8cf78f5d`. iPhone Mirroring showed Folders with **Audio**, 5 recordings, above All Notes, which still shows 18. The local signing team and `xcuserdata` stay unstaged.
+
+A later menu-color pass retinted the Audio more menu: Convert, Rename, and In Notes use `PhonePalette.ink`, and Delete uses system red. That build was installed over the same test library into bundle directory `7D00CF72-43B2-4872-A069-3CFCB1AA6852` and launched as PID `8296`. Schema 2 was already in place, so the notes were not rewritten.
+
+The iPhone Convert submenu then dropped **Convert to MP3**. WAV and M4A remain, including for a file that is already MP3. The Mac menu still lists MP3. Playback of an existing MP3 is unchanged. That build was installed into bundle directory `9B444DFA-AB86-438F-BAD4-D0ECBBCC67B1` and launched as PID `8330`. The test library was not rewritten.
+
+The Folders Audio row then dropped the pink tile. Its `waveform` uses the same pink, size, and 26-point width as the folder icons. That build was installed into bundle directory `DE3EE564-65AB-44BD-9D3F-688CC268FE0C` and launched as PID `8357`. iPhone Mirroring shows the plain pink waveform lined up with the folder icons.
+
+The Audio screen then gained the same top-right glass ellipsis as a folder. The menu is New Recording, Select Files, Sort By, and Group By Date. Sort By selects one field and Newest First or Oldest First together. The fields are Default (Date Edited), Date Created, Title, In Note, Length, and Type. Date Edited is the display-name `updated_at`, which changes on rename and convert and otherwise matches the created time. The sort chips are gone. Group By Date uses the note-list sections and defaults to on. New Recording shows the existing device-trial alert. Select Files shows checkmarks and a count. That build was installed into bundle directory `A21707C9-CE7E-43A4-9F5E-F1DAB5611512` and launched as PID `8457`. The Audio UI test was rerun on the disposable simulator after its Notes Phone container was removed. It passed at `/tmp/notes-audio-library/Logs/Test/Test-NotesPhone-2026.12.14_18-55-23--0500.xcresult`, covering the options menu instead of the sort chips and confirming Convert to MP3 is absent. That simulator was shut down afterward. UI interaction has stopped, and iPhone Mirroring remains in front.
+
+### Later Audio follow-ups
+
+Recorded on December 14, 2026, after the options menu was on the phone. This is a backlog. It is not the next session’s task unless Johnny asks for one of these items. Transcription, trimming, and LLM features wait until recording works and he has tried it on the physical test app.
+
+- The Audio search capsule spans the bottom width. Note lists keep search to the left of the liquid-glass New Note circle (`PhoneComposeButton`, `square.and.pencil`, 52 points). Audio should use that arrangement with a `waveform` in a liquid-glass circle. That button and **New Recording** in the ellipsis open the same recorder.
+- **Select Files** pulls rows closer together because the selection circle is smaller than the play/pause control. Keep the circle at its current size and keep each row in the same place as in the playback list.
+- **Select Files** needs a liquid-glass trash button at the bottom right so several files can be deleted together. Deletion follows the existing per-file rules from the row menu, including keeping a referenced legacy file on disk.
+- In a note, the bottom-left paperclip menu’s **Record Audio** waveform should be white (`PhonePalette.ink`). The recorder should match the Apple Notes sheet attached that evening: title **New Recording**, the date and running time, a red waveform with a yellow playhead, a large `00:00.00` timer, 15-second back, play, and 15-second forward, a glass ellipsis at the top left (Rename, Save Audio to Files, Share Audio, and red Delete), and a yellow check at the top right. Idle shows the red record button. A paused take shows **RESUME**. A speech-bubble control sits at the bottom left; transcription behind it is later work. The same sheet is the recorder for a note, for **New Recording**, and for the Audio waveform button. While a note is recording, the audio component should become visible in the note, as it does in Apple Notes. After recording works, install it on the physical test app for Johnny to try.
+
+## iPhone Audio library plan
+
+Agreed on December 14, 2026. This replaces the planning brief that was titled “Next iPhone session: audio library plan.” The next session implements this plan. This session changed no Swift code and did not open the phone sample library, the Mac production library, or any backup.
+
+Stay on `feature/voice-recorder` at `b2a5d41`. Production Notes remained PID `98708` at `~/Applications/Notes.app`. Three NotesPhone simulator processes were already running and were left alone: PID `41327` on Swift Notes Physical Refinement QA (`7296EC22-1B68-4474-9CE7-3BF134C1D052`), PID `95062` on iPhone 18 Pro `BEC89F44-ACD3-458F-A7A3-E6F8160963B8`, and PID `96835` on Swift Notes iPhone UI Review (`45BBE496-B506-415D-B9B5-875313B7FD7F`). The three `DEVELOPMENT_TEAM = GW487VFKLS` lines in `project.pbxproj` and untracked `xcuserdata` stay unstaged. Recording, sync, and production-library access stay out.
+
+The source of the layout is the attached mockups: Folders with an Audio row, the Audio list and its more menu, and the other app’s Voice Memos list as a density example. The source of the data and actions is the current desktop Audio Library in `AudioLibraryInventory`, `LibraryStore`, and the Audio table menu. Read [Audio Library file actions](#audio-library-file-actions), [Audio Library inventory review](#audio-library-inventory-review), and [Audio Library speed and table](#audio-library-speed-and-table) when an action’s history matters. Where this plan and an older handoff sentence disagree, this plan is the one to implement.
+
+### Folders
+
+Add **Audio** above the existing folder group, in its own rounded group, matching the Folders mockup. It is a destination, not a folder. The row shows a pink rounded rectangle with a light `waveform` symbol, the label **Audio**, the count of present files, and a chevron. Use `PhonePalette.accent` for the tile and a white symbol in both appearances. Folder rows keep the current pink folder glyph.
+
+The count is the full inventory, the same number the desktop sidebar shows. Use the folder row’s existing count and chevron layout. Accessibility label: “Audio, N recordings.” Tapping pushes the Audio screen. The row stays visible during folder Edit, does not drag, and has no rename or delete. New Folder does not create it. All Notes and the real folders stay as they are, including New Folder and Edit.
+
+### Audio screen
+
+A pushed screen with the system back button on a hidden-background navigation bar, so the iOS 26 back control keeps its Liquid Glass circle. Draw the large title **Audio** in the scroll content, the same Large Title role as Folders. Under it, a secondary line reads “N recordings,” using the filtered count and the desktop header’s plural, including “1 recordings” and “0 recordings.”
+
+Leave out the mockup’s top-right **Edit** button. The desktop library has no multi-select edit. Leave out the pink microphone beside search. Recording stays the existing information alert on an open note. Leave out the Voice Memos tab bar, Settings, Recorder, timestamp filenames, and the top waveform button. That screenshot only shows how a phone can stack a play control, a name, a duration, a date, and a more button. Swift Notes uses the desktop display name, format, and in-note mark on that kind of row.
+
+Rows sit on the canvas with hairline separators, the same divider color as the other phone lists. They are not inside a second rounded card. The title, count, sort chips, and rows scroll. The search field stays fixed at the bottom.
+
+### What each row shows
+
+One row per present WAV, MP3, or M4A file the phone library knows about. Missing note references, hidden files, symlinks, directories, and names beginning `.recording-`, `.audio-import-`, or `.audio-clip-` stay out, as they do on the desktop. The first sandbox root that contains a file name wins.
+
+Each row shows:
+
+- Play and pause. The idle control is a circular play button with at least a 44-point target. While that file is playing, the control is pink and shows pause, and a 2-point accent line runs along the bottom of the row. One file plays at a time. Starting another pauses the first. Reaching the end returns the row to play, and the next play starts from the beginning. A missing file refreshes the inventory. Leaving the Audio screen pauses playback, because the phone has no second transport for that file. Delete and convert of the playing file stop it first.
+- The desktop display name: saved `audio_display_names` for a referencing storage path, then the saved name for the file name, then the figure’s `data-nn-file-name`, then the storage file name. One line, tail truncation.
+- A secondary line, middle-dot separated: length, format, created date. Length uses `AudioTimeFormat.short` (`00:07`, or `1:02:03` past an hour). An unknown length is `—` until the duration load fills that cell in place. Format is the on-disk extension in uppercase: `MP3`, `WAV`, or `M4A`. A missing extension is `—`.
+- The created instant is the earliest figure `data-nn-uploaded-at`, then the file creation date, then the modification date. Show `—` when it is missing, `Today at 4:44 PM` when it is today, `Dec 10 at 4:44 PM` in the current year, and `Dec 10, 2025 at 4:44 PM` in another year. The compact current-year form is the Audio mockup’s date. The year remains available when it would otherwise disappear.
+- Whether a note references the file. A pink `checkmark.circle.fill` when `referenceCount` is greater than zero. No mark when the file is in no note. The check is not a button. Accessibility: “In a note” or “Not in a note.”
+
+### Search filters the rows
+
+The bottom control is the existing Liquid Glass search capsule: magnifying glass, placeholder **Search**, and a clear button once there is text. It is full width. There is no New Note button and no dismiss button beside it, because this search does not replace the screen with Top Hits, Notes, and Attachments.
+
+Typing filters immediately. The query is separate from Folders search. Every whitespace-separated word must occur, case-insensitively, in the display name or the storage path. That is `AudioLibraryInventory.matching`. Typing `mp3` matches an `.mp3` storage path. Clearing the text shows every file again. Scrolling dismisses the keyboard and keeps the query. The subtitle count follows the filtered rows. The Folders row keeps the unfiltered count. A query that matches nothing leaves the title, “0 recordings,” and the chips, with no rows. Playback continues when its row is filtered out, and the row reappears with the same play state when the query includes it again.
+
+### Sort chips
+
+The chips are the desktop column sorts, in a horizontally scrolling row. Order: **Created**, **Type**, **In note**, **Name**, **Length**. The mockup shows the first three; Name and Length scroll into view so the phone keeps every desktop sort. The chips do not hide files. Search is the only filter.
+
+The selected chip is a pink filled capsule and shows ↑ or ↓. The others are Liquid Glass capsules with the column name. Default is Created, descending, newest first. Tapping the selected chip toggles direction. Tapping another chip selects it and uses the desktop rule: ascending, except Created, which starts descending. Ties break by display name, then id. Missing length and missing created date sort last. Reuse `AudioLibrarySort` and `AudioLibraryInventory.matching` rather than writing a second ordering.
+
+### More menu
+
+The row’s trailing control is a plain ellipsis with a 44-point target and the label “Actions for {display name}.” It opens a native menu, which is Liquid Glass on iOS 26. Order and symbols match the desktop menu and the mockup:
+
+1. **Convert**, `arrow.triangle.2.circlepath`, with a submenu.
+2. **Rename**, `pencil`.
+3. **In Notes**, `note.text`, with a submenu.
+4. A separator.
+5. **Delete**, `trash`, red label and red symbol.
+
+**Convert.** The submenu lists **Convert to MP3**, **Convert to WAV**, and **Convert to M4A**. The file’s current format stays visible and disabled. This is the December 14 desktop menu. The older “omit the current format” sentence is not the menu to build. WAV and M4A use the shared AVFoundation conversion. The new file is checked playable before any note reference moves. There is no converting banner. The row keeps its length and created date, and the new file inherits the source creation date so Created sort does not jump. The display name moves to the new storage path. A managed source and its transcript sidecar are removed after the new file is in place. A legacy source stays on disk as its own unattached row. A failure leaves the original file and shows the error in the phone’s existing alert.
+
+**Rename.** Reuse the folder name sheet: Liquid Glass cancel, pink checkmark, title **Rename**, and the sentence “Choose a name for this recording.” The field starts with the display name selected. An empty name stays disabled and writes nothing. Saving updates `audio_display_names` and every matching note figure’s caption and `data-nn-file-name` through `ReadingHTML.editingAudio(.rename)`, then refreshes the phone’s cached note. The row title updates from that saved name.
+
+**In Notes.** One enabled row per distinct referencing note, in the desktop title-then-id order, using the phone’s list title. Choosing one leaves Audio and opens that note: set the navigation path to the note’s folder and then the note, with editing off, so Back returns to the folder. An empty list shows a disabled **Not in any note**. A missing note reports “That note is not in the library.”
+
+**Delete.** Use the confirmation copy in `LibraryStore.askToDeleteAudioLibraryItem` as of December 14:
+
+- No note references: “Delete this recording? It isn’t in any note.”
+- One note, managed file: “Delete this recording? It will be removed from 1 note. The note stays.”
+- Several notes, managed file: “Delete this recording? It will be removed from N notes. The notes stay.”
+- One note, legacy file: “Remove this recording from 1 note? The legacy original stays on disk.”
+- Several notes, legacy file: “Remove this recording from N notes? The legacy original stays on disk.”
+
+The alert title is “Delete recording.” Confirm is “Delete.” Cancel changes nothing. Dismiss the alert before the file work, as the desktop does.
+
+A managed file is removed from disk, including its transcript sidecar, its display name, and its note figures. A file in no note is also removed from disk, including one that lives in the phone’s legacy directory. A legacy file that a note still uses stays on disk and stays in the library, with the checkmark and note references removed. The planning prompt’s older sentence, that an unreferenced legacy file cannot be removed, belongs to the December 13 file-actions note. The production install later that day replaced it with the rule above. Implement the current rule.
+
+### iPhone MP3 encoding
+
+Call this out separately. The Mac encodes MP3 with the bundled LAME helper at `Contents/Helpers/lame`, and falls back to a Homebrew `lame` executable. The iPhone cannot run that helper. AVFoundation on the phone can write M4A and WAV. It does not encode MP3.
+
+The first implementation still shows **Convert to MP3** and disables it when the file is already MP3. Choosing it for a WAV or M4A shows an alert that MP3 encoding is not available on iPhone, and writes no file. Do not add a LAME binary, a Homebrew path, or an in-process encoder in that session. Playback of an existing MP3 does ship. A later session can choose an encoder.
+
+### Phone sample data
+
+The phone inventory is the phone sandbox only. Roots are an app-owned `note-audio` directory and a sandbox legacy directory used so a sample can take the legacy delete path. Pass those roots in that order. Do not compile `AudioLocator.audioRoot`, the production export folder, the production database, a backup, or a Notes Dev container into the phone’s search path. `AudioLocator.swift` currently publishes that production path outside Notes Dev. Do not add that file to the iPhone target until the production path is confined to macOS.
+
+The phone schema is version 1 and has no `audio_display_names` table and no audio files. `PhoneSearchAttachment` rows such as “Park ambience.m4a” are search-catalog text. They are not Audio Library files. Leave that catalog alone.
+
+The implementation bumps the phone schema to version 2 and adds the desktop table:
+
+```sql
+CREATE TABLE audio_display_names (
+  storage_path TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)
+```
+
+On a new library, and when migrating a schema-1 library, add the table and copy in any missing sample files. Attach a figure only to a sample note that still exists and does not already reference that path. Do not rewrite notes the user created. The physical phone’s 18-note sample library must survive this migration, but this implementation does not install onto that phone.
+
+Seed short synthetic tones, not production recordings. Generate the WAV and M4A files with AVFoundation. Copy the MP3 from a tiny bundled fixture. Do not run LAME to create it.
+
+| Storage name | Root | Display name | Notes | Role |
+| --- | --- | --- | --- | --- |
+| `shared-callback.mp3` | managed | Shared callback | **Evening field notes** and **Opening lines** | Shared file, MP3 playback, In Notes lists two notes, current format disabled |
+| `studio-room.m4a` | managed | Studio room | **Before the next session** | One-note M4A, rename updates that caption |
+| `unattached-audio.wav` | managed | Unattached audio | none | No checkmark, **Not in any note**, delete removes the file |
+| `legacy-kept.wav` | legacy | Legacy tone | **For the weekend** | Delete keeps the file and clears the checkmark |
+| `legacy-unused.m4a` | legacy | Unused legacy | none | Delete removes the unreferenced legacy file |
+
+Give each file an explicit creation date spread across days, and store that same instant in `data-nn-uploaded-at` when a note references it. Give them distinct short durations so the length cells can be checked. Figures use the attributes `ReadingHTML` already reads: `nn-audio-embed`, `data-nn-storage-path`, `data-nn-file-name`, and `data-nn-uploaded-at`.
+
+### Liquid Glass
+
+Use the existing `phoneGlass` helper and the [iPhone Liquid Glass notes](../typography.md#iphone-liquid-glass). Apply regular glass to the back button’s system chrome, the bottom search capsule, unselected sort chips, the native more menu, and the rename sheet’s cancel control. The selected sort chip, the playing pause control, the in-note check, the Audio tile, and the rename checkmark use the pink accent and are not glass. Row ellipsis, play outlines, and the list surface stay plain on the neutral canvas. The iOS 17 fallback remains the existing material fill.
+
+### Implementation bounds
+
+Add the Audio route and screen beside the current phone screens. Perform inventory, rename, convert, and delete in `PhoneLibrary` and `PhoneLibraryDatabase`. Call `ReadingHTML.editingAudio` for caption, path, and removal edits. Share the Foundation inventory and the WAV/M4A conversion only after the production audio root and the LAME process path cannot be reached from the iPhone target. Keep `LibraryStore` and `AudioPlaybackCoordinator` on the Mac. A phone-owned `AVPlayer` is enough for play and pause.
+
+Transcript actions, trim, laugh detection, move, and a separate detach command stay out. If a managed transcript sidecar exists, delete and convert remove it with the desktop `transcripts/{file}.transcript.json` rule. The sample set does not include one.
+
+Review on a disposable simulator. Do not install on the physical iPhone in the implementation session. Do not quit production Notes or open its database. Leave the three running NotesPhone processes and their sample libraries alone. A new UI test covers the folder row, row fields, search by display name and by storage path, the sort chips, play and pause, WAV to M4A conversion, the MP3-unavailable alert, rename of a caption, In Notes, and both delete outcomes. Run the full serial suite once that behavior is in place. Adding phone sources to the Xcode project is expected. Leave the three Personal Team lines and `xcuserdata` unstaged.
 
 ### Paste-ready prompt
 
 ```
-Continue Swift Notes on feature/voice-recorder. Read AGENTS.md, docs/WORKFLOW.md, and docs/SESSION_HANDOFF.md at “Next iPhone session: audio library plan,” “Audio Library file actions,” and “Audio Library inventory review.”
+Continue Swift Notes on feature/voice-recorder. Read AGENTS.md, docs/WORKFLOW.md, and docs/SESSION_HANDOFF.md at “iPhone Audio library plan.”
 
-Plan the iPhone Audio library. Do not implement it. I will provide UI screenshot mockups. Use those mockups and the desktop Audio Library as the source of the plan.
+Implement the agreed iPhone Audio library. I will attach the same three reference images used to write the plan: the Folders screen with the Audio row, the Audio list with its more menu and bottom search field, and the other app’s Voice Memos list. Use those attachments with the plan. The Voice Memos image is only a density example.
 
-The phone should offer a way to see every audio file the library knows about. Each row needs play and pause, the display name the desktop uses, the length as 00:00, the created date, and the format (MP3, WAV, or M4A). Show whether the file is in a note, in whatever form fits the mockups. A more menu should convert the file type, rename it, jump to one of the notes that contain it, or delete it. Match the desktop rules: Convert omits the current format, Rename updates the display name and note captions, In Notes opens one referencing note, and Delete removes managed files and note references. A legacy file that is not in a note cannot be removed from disk. Call out iPhone MP3 encoding separately, because the Mac converter uses the bundled LAME helper.
+Audio is its own row above the folders. The Audio screen lists every present WAV, MP3, and M4A file in the phone sandbox with play and pause, the desktop display name, length as 00:00, the created date, and the format. A pink check means a note references the file. The more menu converts, renames, opens one referencing note, or deletes, using the current desktop rules in that plan. Search filters the rows by display name and storage path. Sort chips cover Created, Type, In note, Name, and Length.
 
-The iPhone sample library is separate from the Mac production library. Do not open production notes, recordings, or backups. Do not add recording or sync in this session. Leave the local Personal Team lines in project.pbxproj and xcuserdata unstaged. Write the agreed plan into docs/SESSION_HANDOFF.md and stop before implementation.
+Convert to WAV and M4A on the phone. Convert to MP3 stays in the menu and reports that iPhone MP3 encoding is unavailable. Do not bundle LAME. Seed the five synthetic phone samples from the plan. Do not open production notes, recordings, or backups. Do not add recording or sync. Do not install on the physical iPhone. Leave the local Personal Team lines in project.pbxproj and xcuserdata unstaged.
 ```
 
 ## iPhone note toolbar and transition checkpoint

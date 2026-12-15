@@ -1,7 +1,7 @@
 import Foundation
 
 enum AudioLocator {
-    #if !NOTES_DEV && !NOTES_DEV_TESTS
+    #if os(macOS) && !NOTES_DEV && !NOTES_DEV_TESTS
     static let audioRoot = URL(
         fileURLWithPath: "/Users/johnnyhammond/Documents/notesnursery/notes-export/note-audio",
         isDirectory: true
@@ -211,7 +211,7 @@ enum AudioLibrarySortColumn: String, Equatable {
     case inNote
 }
 
-enum AudioLibraryMenuAction: Equatable {
+enum AudioLibraryMenuAction: Hashable {
     case convertToMP3
     case convertToM4A
     case convertToWAV
@@ -336,7 +336,8 @@ enum AudioLibraryInventory {
     static func items(
         noteBodies: [String],
         displayNames: [String: String] = [:],
-        storage: LibraryStorage,
+        managedAudio: URL,
+        audioRoots: [URL],
         files: FileManager = .default
     ) throws -> [AudioLibraryItem] {
         try items(
@@ -344,7 +345,8 @@ enum AudioLibraryInventory {
                 AudioLibrarySourceNote(id: "", title: "", folderID: nil, bodyHTML: $0)
             },
             displayNames: displayNames,
-            storage: storage,
+            managedAudio: managedAudio,
+            audioRoots: audioRoots,
             files: files
         )
     }
@@ -352,10 +354,11 @@ enum AudioLibraryInventory {
     static func items(
         notes: [AudioLibrarySourceNote],
         displayNames: [String: String] = [:],
-        storage: LibraryStorage,
+        managedAudio: URL,
+        audioRoots: [URL],
         files: FileManager = .default
     ) throws -> [AudioLibraryItem] {
-        let present = try presentFiles(in: storage, files: files)
+        let present = try presentFiles(in: audioRoots, files: files)
         var referencesByFile: [String: [Reference]] = [:]
         for note in notes {
             for clip in ReadingHTML.audioLibraryClips(in: note.bodyHTML) {
@@ -373,7 +376,7 @@ enum AudioLibraryInventory {
             }
         }
 
-        let managedRoot = storage.managedAudio.standardizedFileURL.resolvingSymlinksInPath()
+        let managedRoot = managedAudio.standardizedFileURL.resolvingSymlinksInPath()
         let managedPrefix = managedRoot.path.hasSuffix("/") ? managedRoot.path : managedRoot.path + "/"
         let result = present.values.map { listed -> AudioLibraryItem in
             let fileReferences = referencesByFile[listed.identity] ?? []
@@ -412,12 +415,12 @@ enum AudioLibraryInventory {
     }
 
     /// Present audio files in root order. The first root that contains a file name wins.
-    private static func presentFiles(in storage: LibraryStorage, files: FileManager) throws -> [String: ListedFile] {
+    private static func presentFiles(in audioRoots: [URL], files: FileManager) throws -> [String: ListedFile] {
         var present: [String: ListedFile] = [:]
         let keys: Set<URLResourceKey> = [
             .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .creationDateKey, .contentModificationDateKey
         ]
-        for root in storage.audioRoots {
+        for root in audioRoots {
             guard files.fileExists(atPath: root.path) else { continue }
             let rootURL = root.standardizedFileURL.resolvingSymlinksInPath()
             let rootPrefix = rootURL.path.hasSuffix("/") ? rootURL.path : rootURL.path + "/"
@@ -461,8 +464,8 @@ enum AudioLibraryInventory {
             notes.append(AudioLibraryNoteReference(id: note.id, title: note.title, folderID: note.folderID))
         }
         return notes.sorted {
-            let titleOrder = OpenNoteWindows.title(for: $0.title)
-                .localizedStandardCompare(OpenNoteWindows.title(for: $1.title))
+            let titleOrder = NoteCalendar.listTitle($0.title)
+                .localizedStandardCompare(NoteCalendar.listTitle($1.title))
             if titleOrder != .orderedSame { return titleOrder == .orderedAscending }
             return $0.id < $1.id
         }

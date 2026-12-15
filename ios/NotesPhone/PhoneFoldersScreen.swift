@@ -66,7 +66,10 @@ struct PhoneFoldersScreen: View {
                         Button("Try Again", action: library.open).buttonStyle(.bordered)
                     }
                 } else if library.isReady {
-                    folderGroup
+                    VStack(alignment: .leading, spacing: 20) {
+                        audioLibrary
+                        folderGroup
+                    }
                 }
             }
         }
@@ -139,6 +142,43 @@ struct PhoneFoldersScreen: View {
         }
         .onChange(of: isDragging) { _, dragging in
             if !dragging { clearDrag() }
+        }
+    }
+
+    private var audioLibrary: some View {
+        PhoneGroup {
+            NavigationLink(value: PhoneRoute.audio) {
+                HStack(spacing: 14) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(PhonePalette.accent)
+                        .frame(width: 26)
+                        .accessibilityHidden(true)
+                    Text("Audio")
+                        .font(.body)
+                        .foregroundStyle(PhonePalette.ink)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 9) {
+                        Text(library.audioFileCount, format: .number)
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(PhonePalette.secondaryInk)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PhonePalette.chevron)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.leading, 20)
+                .padding(.trailing, 20)
+                .padding(.vertical, 10)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Audio, \(library.audioFileCount) recordings")
+            .accessibilityIdentifier("audio-library")
+            .accessibilityAddTraits(.isButton)
         }
     }
 

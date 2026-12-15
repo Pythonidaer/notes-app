@@ -180,7 +180,8 @@ final class AudioLocatorTests: XCTestCase {
 
         let items = try AudioLibraryInventory.items(
             noteBodies: [attached, duplicateReference],
-            storage: storage
+            managedAudio: storage.managedAudio,
+            audioRoots: storage.audioRoots
         )
 
         XCTAssertEqual(Set(items.map(\.storagePath)), ["attached.wav", "orphan.m4a", "legacy.mp3"])
@@ -239,7 +240,8 @@ final class AudioLocatorTests: XCTestCase {
         ).figureHTML
         let items = try AudioLibraryInventory.items(
             notes: [AudioLibrarySourceNote(id: "1", title: "Host", folderID: nil, bodyHTML: renamed)],
-            storage: storage
+            managedAudio: storage.managedAudio,
+            audioRoots: storage.audioRoots
         )
         let shared = try XCTUnwrap(items.first { $0.storagePath == "uuid-name.m4a" })
         XCTAssertEqual(shared.displayName, "Shared callback")
@@ -273,7 +275,8 @@ final class AudioLocatorTests: XCTestCase {
             AudioLibrarySourceNote(id: "b", title: "Beta", folderID: "comedy", bodyHTML: figure + figure),
             AudioLibrarySourceNote(id: "a", title: "Alpha", folderID: nil, bodyHTML: figure),
         ]
-        let items = try AudioLibraryInventory.items(notes: notes, storage: storage)
+        let items = try AudioLibraryInventory.items(notes: notes, managedAudio: storage.managedAudio,
+            audioRoots: storage.audioRoots)
         let shared = try XCTUnwrap(items.first { $0.storagePath == "shared.wav" })
         XCTAssertEqual(shared.referenceCount, 3)
         XCTAssertEqual(shared.referencedNotes.map(\.id), ["a", "b"])
@@ -312,12 +315,14 @@ final class AudioLocatorTests: XCTestCase {
             audioRoots: [managed, legacy]
         )
 
-        let initial = try AudioLibraryInventory.items(noteBodies: [], storage: storage)
+        let initial = try AudioLibraryInventory.items(noteBodies: [], managedAudio: storage.managedAudio,
+            audioRoots: storage.audioRoots)
         XCTAssertEqual(initial.count, 1)
         XCTAssertEqual(initial.first?.fileURL.path, preferred.path)
 
         try FileManager.default.removeItem(at: preferred)
-        let refreshed = try AudioLibraryInventory.items(noteBodies: [], storage: storage)
+        let refreshed = try AudioLibraryInventory.items(noteBodies: [], managedAudio: storage.managedAudio,
+            audioRoots: storage.audioRoots)
         XCTAssertEqual(refreshed.count, 1)
         XCTAssertEqual(refreshed.first?.fileURL.path, legacy.appendingPathComponent("same.wav").path)
     }

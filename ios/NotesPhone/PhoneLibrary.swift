@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 
@@ -8,6 +9,11 @@ final class PhoneLibrary {
     private(set) var notes: [NoteSummary] = []
     private(set) var loadError: String?
     private(set) var saveError: String?
+    private(set) var audioItems: [AudioLibraryItem] = []
+    /// When a recording was last renamed or converted, keyed by storage path.
+    private(set) var audioEditedAt: [String: Date] = [:]
+    private(set) var audioAlert: String?
+    private(set) var playingAudioID: String?
 
     private var details: [String: NoteDetail] = [:]
     private var pendingIDs: Set<String> = []
@@ -26,6 +32,7 @@ final class PhoneLibrary {
             details = Dictionary(uniqueKeysWithValues: loadedNotes.map { ($0.id, $0) })
             notes = loadedNotes.map(Self.makeSummary)
             database = openedDatabase
+            refreshAudio()
             loadError = nil
         } catch {
             loadError = error.localizedDescription
@@ -287,6 +294,321 @@ final class PhoneLibrary {
         return NoteSummary(id: note.id, title: note.title, createdAtSource: note.createdAtSource,
                            modifiedAtSource: note.modifiedAtSource, folderID: note.folderID,
                            opening: String(text.prefix(280)), searchText: ReadingHTML.searchText(in: note.bodyHTML, displayNames: [:]))
+    }
+
+    var audioFileCount: Int { audioItems.count }
+
+    func isPlayingAudio(_ item: AudioLibraryItem) -> Bool {
+        playingAudioID == item.id
+    }
+
+    func clearAudioAlert() {
+        audioAlert = nil
+    }
+
+    /// Asks with the desktop confirmation before a recording is removed.
+    static func deleteAudioConfirmation(for item: AudioLibraryItem) -> String {
+        let noteCount = item.referencedNotes.count
+        if item.isManaged || noteCount == 0 {
+            if noteCount == 0 {
+                return "Delete this recording? It isn’t in any note."
+            } else if noteCount == 1 {
+                return "Delete this recording? It will be removed from 1 note. The note stays."
+            } else {
+                return "Delete this recording? It will be removed from \(noteCount) notes. The notes stay."
+            }
+        } else if noteCount == 1 {
+            return "Remove this recording from 1 note? The legacy original stays on disk."
+        } else {
+            return "Remove this recording from \(noteCount) notes? The legacy original stays on disk."
+        }
+    }
+
+    func refreshAudio() {
+        guard let database else { return }
+        do {
+            let notes = details.values.map {
+                AudioLibrarySourceNote(id: $0.id, title: $0.title, folderID: $0.folderID, bodyHTML: $0.bodyHTML)
+            }
+            var items = try AudioLibraryInventory.items(
+                notes: notes,
+                displayNames: try database.audioDisplayNames(),
+                managedAudio: PhoneAudioSamples.managedRoot,
+                audioRoots: PhoneAudioSamples.roots
+            )
+            for index in items.indices {
+                items[index].duration = audioDurations[items[index].storagePath]
+            }
+            audioEditedAt = try database.audioEditedDates()
+            audioItems = items
+            loadMissingDurations(in: items)
+        } catch {
+            audioAlert = error.localizedDescription
+        }
+    }
+
+    func toggleAudio(_ item: AudioLibraryItem) {
+        guard FileManager.default.fileExists(atPath: item.fileURL.path) else {
+            refreshAudio()
+            return
+        }
+        if playingAudioID == item.id {
+            pauseAudio()
+            return
+        }
+        if pausedURL == item.fileURL {
+            activatePlaybackSession()
+            player?.play()
+            playingAudioID = item.id
+            return
+        }
+        replacePlayer(with: item)
+    }
+
+    func pauseAudio() {
+        player?.pause()
+        playingAudioID = nil
+    }
+
+    func renameAudio(_ item: AudioLibraryItem, to name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let database else { return }
+        let paths = audioReferencePaths(for: item)
+        let edited = editedNotes(paths: paths, edit: .rename(trimmed))
+        try database.transaction {
+            for path in paths {
+                try database.setAudioDisplayName(trimmed, storagePath: path)
+            }
+            for note in edited {
+                try database.save(note)
+            }
+        }
+        edited.forEach(replace)
+        refreshAudio()
+    }
+
+    func convertAudio(_ item: AudioLibraryItem, to format: AudioLibraryFormat) {
+        guard item.fileURL.pathExtension.lowercased() != format.pathExtension else { return }
+        if format == .mp3 {
+            audioAlert = "MP3 encoding is not available on iPhone."
+            return
+        }
+        stopAudio(at: item.fileURL)
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.performAudioConversion(item, to: format)
+            } catch {
+                self.audioAlert = error.localizedDescription
+            }
+        }
+    }
+
+    func deleteAudio(_ item: AudioLibraryItem) {
+        guard let database else { return }
+        stopAudio(at: item.fileURL)
+        do {
+            let paths = audioReferencePaths(for: item)
+            let edited = editedNotes(paths: paths, edit: .remove)
+            let source = try AudioLocator.fileURL(storagePath: item.storagePath, roots: PhoneAudioSamples.roots)
+            guard source.standardizedFileURL.resolvingSymlinksInPath()
+                    == item.fileURL.standardizedFileURL.resolvingSymlinksInPath()
+            else {
+                throw LibraryError.message("That recording changed. Refresh Audio and try again.")
+            }
+            try database.transaction {
+                for path in paths {
+                    try database.removeAudioDisplayName(storagePath: path)
+                }
+                for note in edited {
+                    try database.save(note)
+                }
+            }
+            edited.forEach(replace)
+            if item.isManaged || item.referencedNotes.isEmpty {
+                try? FileManager.default.removeItem(at: source)
+                if let sidecar = PhoneAudioSamples.transcriptSidecar(forStoragePath: item.storagePath) {
+                    try? FileManager.default.removeItem(at: sidecar)
+                }
+            }
+            refreshAudio()
+        } catch {
+            audioAlert = error.localizedDescription
+            refreshAudio()
+        }
+    }
+
+    private var player: AVPlayer?
+    private var pausedURL: URL?
+    private var audioEndObserver: NSObjectProtocol?
+    private var audioDurations: [String: TimeInterval] = [:]
+    private var durationTask: Task<Void, Never>?
+
+    private func performAudioConversion(_ item: AudioLibraryItem, to format: AudioLibraryFormat) async throws {
+        guard let database else { throw LibraryError.message("The sample library is unavailable.") }
+        let source = try AudioLocator.fileURL(storagePath: item.storagePath, roots: PhoneAudioSamples.roots)
+        guard source.standardizedFileURL.resolvingSymlinksInPath()
+                == item.fileURL.standardizedFileURL.resolvingSymlinksInPath()
+        else {
+            throw LibraryError.message("That recording changed. Refresh Audio and try again.")
+        }
+        let managed = PhoneAudioSamples.managedRoot
+        try FileManager.default.createDirectory(at: managed, withIntermediateDirectories: true)
+        let staging = managed.appendingPathComponent(
+            ".audio-convert-\(UUID().uuidString.lowercased())",
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let staged = staging.appendingPathComponent("converted.\(format.pathExtension)")
+        try await AudioFormatConversion.convert(from: source, to: format, output: staged)
+        let values = try staged.resourceValues(forKeys: [.fileSizeKey])
+        guard let size = values.fileSize, size > 0 else {
+            throw LibraryError.message("The converted file is empty.")
+        }
+        let nextPath = "\(UUID().uuidString.lowercased()).\(format.pathExtension)"
+        let destination = managed.appendingPathComponent(nextPath, isDirectory: false)
+        try FileManager.default.moveItem(at: staged, to: destination)
+        if let createdAt = item.createdAt {
+            try? FileManager.default.setAttributes([.creationDate: createdAt], ofItemAtPath: destination.path)
+        }
+        let paths = audioReferencePaths(for: item)
+        let edited = editedNotes(
+            paths: paths,
+            edit: .replace(storagePath: nextPath, mimeType: format.mimeType, sizeBytes: size)
+        )
+        do {
+            try database.transaction {
+                for path in paths {
+                    try database.moveAudioDisplayName(from: path, to: nextPath)
+                }
+                if paths.isEmpty {
+                    try database.moveAudioDisplayName(from: item.storagePath, to: nextPath)
+                }
+                for note in edited {
+                    try database.save(note)
+                }
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
+        edited.forEach(replace)
+        if item.isManaged {
+            try? FileManager.default.removeItem(at: item.fileURL)
+            if let sidecar = PhoneAudioSamples.transcriptSidecar(forStoragePath: item.storagePath) {
+                try? FileManager.default.removeItem(at: sidecar)
+            }
+        }
+        if let duration = item.duration {
+            audioDurations[nextPath] = duration
+        }
+        refreshAudio()
+    }
+
+    private func editedNotes(paths: [String], edit: ReadingHTML.AudioEdit) -> [NoteDetail] {
+        var pending = details
+        var changed: [String: NoteDetail] = [:]
+        for path in paths {
+            for id in pending.keys {
+                guard var note = pending[id],
+                      let html = ReadingHTML.editingAudio(edit, at: path, in: note.bodyHTML),
+                      html != note.bodyHTML else { continue }
+                note.bodyHTML = html
+                note.modifiedAtSource = PhoneLibraryDatabase.timestamp()
+                pending[id] = note
+                changed[id] = note
+            }
+        }
+        return changed.values.sorted { $0.id < $1.id }
+    }
+
+    private func audioReferencePaths(for item: AudioLibraryItem) -> [String] {
+        var paths = Set(item.referenceStoragePaths)
+        paths.insert(item.storagePath)
+        for note in details.values {
+            for clip in ReadingHTML.audioLibraryClips(in: note.bodyHTML) {
+                guard let fileName = AudioLocator.storageFileName(in: clip.storagePath),
+                      AudioLocator.foldedName(fileName) == AudioLocator.foldedName(item.storagePath)
+                else { continue }
+                paths.insert(clip.storagePath)
+            }
+        }
+        return paths.sorted()
+    }
+
+    private func loadMissingDurations(in items: [AudioLibraryItem]) {
+        let missing = items.compactMap { item -> (id: String, storagePath: String, url: URL)? in
+            guard item.duration == nil else { return nil }
+            return (item.id, item.storagePath, item.fileURL)
+        }
+        durationTask?.cancel()
+        guard !missing.isEmpty else {
+            durationTask = nil
+            return
+        }
+        durationTask = Task { [weak self] in
+            var loaded: [String: (storagePath: String, seconds: TimeInterval)] = [:]
+            for file in missing {
+                if Task.isCancelled { return }
+                let duration = try? await AVURLAsset(url: file.url).load(.duration)
+                guard let seconds = duration?.seconds, seconds.isFinite, seconds > 0 else { continue }
+                loaded[file.id] = (file.storagePath, seconds)
+            }
+            guard let self, !Task.isCancelled else { return }
+            for (id, value) in loaded {
+                self.audioDurations[value.storagePath] = value.seconds
+                guard let index = self.audioItems.firstIndex(where: { $0.id == id }),
+                      self.audioItems[index].duration == nil else { continue }
+                self.audioItems[index].duration = value.seconds
+            }
+        }
+    }
+
+    private func replacePlayer(with item: AudioLibraryItem) {
+        removeAudioObserver()
+        let next = AVPlayer(url: item.fileURL)
+        player = next
+        pausedURL = item.fileURL
+        playingAudioID = item.id
+        audioEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: next.currentItem,
+            queue: .main
+        ) { [weak self] _ in
+            self?.finishAudio()
+        }
+        activatePlaybackSession()
+        next.play()
+    }
+
+    private func finishAudio() {
+        player?.pause()
+        player?.seek(to: .zero)
+        playingAudioID = nil
+        pausedURL = nil
+    }
+
+    private func stopAudio(at url: URL) {
+        guard pausedURL == url else { return }
+        player?.pause()
+        playingAudioID = nil
+        pausedURL = nil
+        player?.replaceCurrentItem(with: nil)
+        removeAudioObserver()
+    }
+
+    private func removeAudioObserver() {
+        if let audioEndObserver {
+            NotificationCenter.default.removeObserver(audioEndObserver)
+        }
+        audioEndObserver = nil
+    }
+
+    private func activatePlaybackSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
     }
 }
 

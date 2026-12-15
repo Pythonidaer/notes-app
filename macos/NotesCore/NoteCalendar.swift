@@ -254,6 +254,16 @@ enum NoteCalendar {
         return ("year-\(noteYear)", String(noteYear))
     }
 
+    /// The folder-list section for a date, using Today, Yesterday, and Previous 7 Days.
+    static func section(
+        for date: Date?,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        recentSections: RecentSections = .yesterdayAndPreviousWeek
+    ) -> (key: String, label: String) {
+        classify(date: date, now: now, calendar: calendar, recentSections: recentSections)
+    }
+
     /// A note with its sort date parsed once, so sorting does not parse it again for every comparison.
     private struct DatedNote {
         var note: NoteSummary

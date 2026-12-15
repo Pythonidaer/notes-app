@@ -24,6 +24,15 @@
 		180000000000000000000035 /* PhoneNoteList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000045 /* PhoneNoteList.swift */; };
 		180000000000000000000036 /* PhoneFolderOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000046 /* PhoneFolderOptions.swift */; };
 		180000000000000000000037 /* PhoneFormatPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000047 /* PhoneFormatPanel.swift */; };
+		180000000000000000000038 /* AudioLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* AudioLocator.swift */; };
+		180000000000000000000039 /* AudioFormatConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000001 /* AudioFormatConversion.swift */; };
+		18000000000000000000003A /* AudioTimeFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000006A /* AudioTimeFormat.swift */; };
+		18000000000000000000003B /* PhoneAudioScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000048 /* PhoneAudioScreen.swift */; };
+		18000000000000000000003C /* PhoneAudioSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000049 /* PhoneAudioSamples.swift */; };
+		18000000000000000000004C /* PhoneAudioOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000004D /* PhoneAudioOptions.swift */; };
+		18000000000000000000004A /* shared-callback.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000004B /* shared-callback.mp3 */; };
+		AT0000000000000000000001 /* AudioTimeFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000006A /* AudioTimeFormat.swift */; };
+		AT0000000000000000000002 /* AudioTimeFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000006A /* AudioTimeFormat.swift */; };
 		B10000000000000000000001 /* NotesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* NotesApp.swift */; };
 		B10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* ContentView.swift */; };
 		B10000000000000000000003 /* FolderSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* FolderSidebar.swift */; };
@@ -196,6 +205,10 @@
 		180000000000000000000045 /* PhoneNoteList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNoteList.swift; sourceTree = "<group>"; };
 		180000000000000000000046 /* PhoneFolderOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFolderOptions.swift; sourceTree = "<group>"; };
 		180000000000000000000047 /* PhoneFormatPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFormatPanel.swift; sourceTree = "<group>"; };
+		180000000000000000000048 /* PhoneAudioScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAudioScreen.swift; sourceTree = "<group>"; };
+		180000000000000000000049 /* PhoneAudioSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAudioSamples.swift; sourceTree = "<group>"; };
+		18000000000000000000004D /* PhoneAudioOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAudioOptions.swift; sourceTree = "<group>"; };
+		18000000000000000000004B /* shared-callback.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "shared-callback.mp3"; sourceTree = "<group>"; };
 		A10000000000000000000001 /* NotesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* FolderSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebar.swift; sourceTree = "<group>"; };
@@ -251,6 +264,7 @@
 		A10000000000000000000065 /* VoiceRecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecordingTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000066 /* LiveTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranscriber.swift; sourceTree = "<group>"; };
 		A10000000000000000000067 /* AudioSegmentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSegmentsTests.swift; sourceTree = "<group>"; };
+		A1000000000000000000006A /* AudioTimeFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTimeFormat.swift; sourceTree = "<group>"; };
 		A10000000000000000000076 /* AudioPlaybackCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlaybackCoordinator.swift; sourceTree = "<group>"; };
 		A1000000000000000000007A /* NoteFindKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteFindKeyTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000155 /* FolderSidebarVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebarVisibility.swift; sourceTree = "<group>"; };
@@ -314,6 +328,10 @@
 				180000000000000000000045 /* PhoneNoteList.swift */,
 				180000000000000000000044 /* PhoneFoldersScreen.swift */,
 				180000000000000000000043 /* PhoneBrowseScreen.swift */,
+				180000000000000000000048 /* PhoneAudioScreen.swift */,
+				18000000000000000000004D /* PhoneAudioOptions.swift */,
+				180000000000000000000049 /* PhoneAudioSamples.swift */,
+				18000000000000000000004B /* shared-callback.mp3 */,
 			);
 			name = NotesPhone;
 			path = ../ios/NotesPhone;
@@ -407,6 +425,7 @@
 				A20000000000000000000003 /* SyntheticLibrary.swift */,
 				A10000000000000000000014 /* AudioLocator.swift */,
 				A10000000000000000000059 /* VoiceRecording.swift */,
+				A1000000000000000000006A /* AudioTimeFormat.swift */,
 				A30000000000000000000001 /* AudioImport.swift */,
 				A50000000000000000000001 /* AudioFormatConversion.swift */,
 				A10000000000000000000060 /* AudioTranscript.swift */,
@@ -596,6 +615,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				18000000000000000000001E /* Editor in Resources */,
+				18000000000000000000004A /* shared-callback.mp3 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -686,6 +706,12 @@
 				180000000000000000000035 /* PhoneNoteList.swift in Sources */,
 				180000000000000000000034 /* PhoneFoldersScreen.swift in Sources */,
 				180000000000000000000033 /* PhoneBrowseScreen.swift in Sources */,
+				180000000000000000000038 /* AudioLocator.swift in Sources */,
+				180000000000000000000039 /* AudioFormatConversion.swift in Sources */,
+				18000000000000000000003A /* AudioTimeFormat.swift in Sources */,
+				18000000000000000000003B /* PhoneAudioScreen.swift in Sources */,
+				18000000000000000000004C /* PhoneAudioOptions.swift in Sources */,
+				18000000000000000000003C /* PhoneAudioSamples.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -733,6 +759,7 @@
 				B10000000000000000000013 /* NoteCalendar.swift in Sources */,
 				B10000000000000000000014 /* AudioLocator.swift in Sources */,
 				B10000000000000000000064 /* VoiceRecording.swift in Sources */,
+				AT0000000000000000000001 /* AudioTimeFormat.swift in Sources */,
 				B30000000000000000000001 /* AudioImport.swift in Sources */,
 				B50000000000000000000001 /* AudioFormatConversion.swift in Sources */,
 				B10000000000000000000066 /* AudioTranscript.swift in Sources */,
@@ -795,6 +822,7 @@
 				B10000000000000000000023 /* NoteCalendar.swift in Sources */,
 				B10000000000000000000024 /* AudioLocator.swift in Sources */,
 				B10000000000000000000065 /* VoiceRecording.swift in Sources */,
+				AT0000000000000000000002 /* AudioTimeFormat.swift in Sources */,
 				B30000000000000000000002 /* AudioImport.swift in Sources */,
 				B50000000000000000000002 /* AudioFormatConversion.swift in Sources */,
 				B10000000000000000000067 /* AudioTranscript.swift in Sources */,

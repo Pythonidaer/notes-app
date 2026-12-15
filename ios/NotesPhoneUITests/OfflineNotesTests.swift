@@ -514,4 +514,179 @@ final class OfflineNotesTests: XCTestCase {
         let destination = label.coordinate(withNormalizedOffset: center).withOffset(CGVector(dx: 0, dy: y))
         start.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0.15)
     }
+
+    @MainActor
+    func testAudioLibraryListsPlaysAndEditsSandboxRecordings() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+
+        let audio = app.buttons["audio-library"]
+        XCTAssertTrue(audio.waitForExistence(timeout: 10))
+        XCTAssertEqual(audio.label, "Audio, 5 recordings")
+        audio.tap()
+
+        XCTAssertTrue(app.staticTexts["Shared callback"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Studio room"].exists)
+        XCTAssertTrue(app.staticTexts["Unattached audio"].exists)
+        XCTAssertTrue(app.staticTexts["Legacy tone"].exists)
+        XCTAssertTrue(app.staticTexts["Unused legacy"].exists)
+        XCTAssertEqual(app.staticTexts["audio-count"].label, "5 recordings")
+        waitForDetail("audio-detail-Unattached audio", containing: "00:04", in: app)
+        waitForDetail("audio-detail-Legacy tone", containing: "00:07", in: app)
+        XCTAssertTrue(app.staticTexts["audio-detail-Shared callback"].label.contains("MP3"))
+        XCTAssertTrue(app.staticTexts["audio-detail-Studio room"].label.contains("M4A"))
+        XCTAssertTrue(app.staticTexts["audio-detail-Shared callback"].label.contains("Today at"))
+        XCTAssertEqual(app.images["audio-in-note-Shared callback"].label, "In a note")
+        XCTAssertEqual(app.images["audio-in-note-Unattached audio"].label, "Not in a note")
+
+        let search = app.textFields["audio-search"]
+        search.tap()
+        search.typeText("Studio")
+        XCTAssertEqual(app.staticTexts["audio-count"].label, "1 recordings")
+        XCTAssertTrue(app.staticTexts["Studio room"].exists)
+        XCTAssertFalse(app.staticTexts["Shared callback"].exists)
+        app.buttons["Clear Search"].tap()
+        search.typeText("mp3")
+        XCTAssertTrue(app.staticTexts["Shared callback"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Studio room"].exists)
+        app.buttons["Clear Search"].tap()
+        search.typeText("zzz")
+        XCTAssertEqual(app.staticTexts["audio-count"].label, "0 recordings")
+        XCTAssertFalse(app.staticTexts["Shared callback"].exists)
+        app.buttons["Clear Search"].tap()
+        XCTAssertEqual(app.staticTexts["audio-count"].label, "5 recordings")
+
+        app.buttons["audio-options"].tap()
+        XCTAssertTrue(app.buttons["New Recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Select Files"].exists)
+        app.buttons["Group By Date"].tap()
+        app.buttons["Off"].tap()
+        app.buttons["Sort By"].tap()
+        app.buttons["Title"].tap()
+        XCTAssertEqual(app.buttons["Sort By"].value as? String, "Title")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.20)).tap()
+        XCTAssertTrue(app.buttons["Title"].waitForNonExistence(timeout: 5))
+        assertVerticalOrder(["Legacy tone", "Shared callback", "Studio room", "Unattached audio", "Unused legacy"], in: app)
+
+        app.buttons["audio-options"].tap()
+        app.buttons["Sort By"].tap()
+        app.buttons["Oldest First"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.20)).tap()
+        XCTAssertTrue(app.buttons["Oldest First"].waitForNonExistence(timeout: 5))
+        assertVerticalOrder(["Unused legacy", "Unattached audio", "Studio room", "Shared callback", "Legacy tone"], in: app)
+
+        app.buttons["audio-options"].tap()
+        app.buttons["Sort By"].tap()
+        app.buttons["In Note"].tap()
+        app.buttons["Sort By"].tap()
+        app.buttons["Oldest First"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.20)).tap()
+        XCTAssertTrue(app.buttons["Oldest First"].waitForNonExistence(timeout: 5))
+        XCTAssertLessThan(app.staticTexts["Unattached audio"].frame.minY, app.staticTexts["Shared callback"].frame.minY)
+
+        app.buttons["audio-options"].tap()
+        app.buttons["Sort By"].tap()
+        XCTAssertTrue(app.buttons["Length"].exists)
+        XCTAssertTrue(app.buttons["Type"].exists)
+        XCTAssertTrue(app.buttons["Date Created"].exists)
+        app.buttons["Date Created"].tap()
+        app.buttons["Sort By"].tap()
+        app.buttons["Newest First"].tap()
+        XCTAssertEqual(app.buttons["Sort By"].value as? String, "Date Created")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.20)).tap()
+        XCTAssertTrue(app.buttons["Newest First"].waitForNonExistence(timeout: 5))
+
+        app.buttons["audio-play-Legacy tone"].tap()
+        XCTAssertTrue(app.buttons["Pause Legacy tone"].waitForExistence(timeout: 5))
+        app.buttons["Pause Legacy tone"].tap()
+        XCTAssertTrue(app.buttons["Play Legacy tone"].waitForExistence(timeout: 5))
+
+        app.buttons["audio-actions-Studio room"].tap()
+        app.buttons["Convert"].tap()
+        XCTAssertFalse(app.buttons["Convert to M4A"].isEnabled)
+        XCTAssertTrue(app.buttons["Convert to WAV"].isEnabled)
+        XCTAssertFalse(app.buttons["Convert to MP3"].exists)
+        app.staticTexts["Audio"].tap()
+
+        app.buttons["audio-actions-Shared callback"].tap()
+        app.buttons["Convert"].tap()
+        XCTAssertFalse(app.buttons["Convert to MP3"].exists)
+        XCTAssertTrue(app.buttons["Convert to WAV"].isEnabled)
+        XCTAssertTrue(app.buttons["Convert to M4A"].isEnabled)
+        app.staticTexts["Audio"].tap()
+
+        app.buttons["audio-actions-Shared callback"].tap()
+        app.buttons["In Notes"].tap()
+        XCTAssertTrue(app.buttons["Evening field notes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Opening lines"].exists)
+        XCTAssertLessThan(app.buttons["Evening field notes"].frame.minY, app.buttons["Opening lines"].frame.minY)
+        app.buttons["Evening field notes"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Evening field notes"].waitForExistence(timeout: 20))
+        goBack(in: app)
+        goBack(in: app)
+        app.buttons["audio-library"].tap()
+
+        app.buttons["audio-actions-Studio room"].tap()
+        app.buttons["Rename"].tap()
+        let name = app.textFields["folder-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Choose a name for this recording."].exists)
+        if name.buttons["Clear text"].waitForExistence(timeout: 2) {
+            name.buttons["Clear text"].tap()
+        }
+        name.typeText("Renamed studio")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Renamed studio"].waitForExistence(timeout: 5))
+        app.buttons["audio-actions-Renamed studio"].tap()
+        app.buttons["In Notes"].tap()
+        app.buttons["Before the next session"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Renamed studio"].waitForExistence(timeout: 20))
+        goBack(in: app)
+        goBack(in: app)
+        app.buttons["audio-library"].tap()
+
+        app.buttons["audio-actions-Unattached audio"].tap()
+        app.buttons["In Notes"].tap()
+        XCTAssertTrue(app.buttons["Not in any note"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Not in any note"].isEnabled)
+        app.staticTexts["Audio"].tap()
+        app.buttons["audio-actions-Unattached audio"].tap()
+        app.buttons["Convert"].tap()
+        XCTAssertFalse(app.buttons["Convert to WAV"].isEnabled)
+        app.buttons["Convert to M4A"].tap()
+        waitForDetail("audio-detail-Unattached audio", containing: "M4A", in: app)
+        XCTAssertTrue(app.staticTexts["audio-detail-Unattached audio"].label.contains("00:04"))
+
+        app.buttons["audio-actions-Unattached audio"].tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Delete this recording? It isn’t in any note."].waitForExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Unattached audio"].waitForNonExistence(timeout: 5))
+
+        app.buttons["audio-actions-Legacy tone"].tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Remove this recording from 1 note? The legacy original stays on disk."].waitForExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["legacy-kept.wav"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.images["audio-in-note-legacy-kept.wav"].label, "Not in a note")
+        XCTAssertFalse(app.staticTexts["Legacy tone"].exists)
+    }
+
+    @MainActor
+    private func waitForDetail(_ identifier: String, containing text: String, in app: XCUIApplication) {
+        let detail = app.staticTexts[identifier]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        let matched = NSPredicate(format: "label CONTAINS %@", text)
+        expectation(for: matched, evaluatedWith: detail)
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
+    private func assertVerticalOrder(_ names: [String], in app: XCUIApplication) {
+        let rows = names.map { app.staticTexts[$0] }
+        for index in rows.indices.dropLast() {
+            XCTAssertLessThan(rows[index].frame.minY, rows[index + 1].frame.minY)
+        }
+    }
 }

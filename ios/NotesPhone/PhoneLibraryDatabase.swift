@@ -4,7 +4,7 @@ import SQLite3
 /// Owns the phone's Application Support database and creates the sample library on first open.
 final class PhoneLibraryDatabase {
     private let connection: OpaquePointer
-    private static let schemaVersion = 1
+    private static let schemaVersion = 2
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     static func openSampleLibrary() throws -> PhoneLibraryDatabase {
@@ -109,6 +109,11 @@ final class PhoneLibraryDatabase {
             case 0:
                 try createSchema()
                 try insertSamples()
+                try installAudioSamples()
+                try execute("PRAGMA user_version = \(Self.schemaVersion)")
+            case 1:
+                try createAudioDisplayNames()
+                try installAudioSamples()
                 try execute("PRAGMA user_version = \(Self.schemaVersion)")
             case Self.schemaVersion:
                 break
@@ -118,7 +123,7 @@ final class PhoneLibraryDatabase {
         }
     }
 
-    private func transaction(_ changes: () throws -> Void) throws {
+    func transaction(_ changes: () throws -> Void) throws {
         try execute("BEGIN IMMEDIATE")
         do {
             try changes()
@@ -149,6 +154,82 @@ final class PhoneLibraryDatabase {
                 folder_id TEXT REFERENCES folders(id)
             )
             """)
+        try createAudioDisplayNames()
+    }
+
+    private func createAudioDisplayNames() throws {
+        try execute("""
+            CREATE TABLE audio_display_names (
+                storage_path TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """)
+    }
+
+    /// Copies any missing sample recordings and attaches them to sample notes that do not already reference them.
+    private func installAudioSamples() throws {
+        let samples = try PhoneAudioSamples.installMissingFiles()
+        for sample in samples {
+            try execute("""
+                INSERT OR IGNORE INTO audio_display_names (storage_path, display_name, updated_at)
+                VALUES (?, ?, ?)
+                """, [sample.storageName, sample.displayName, Self.timestamp(sample.createdAt)])
+            let figure = try sample.figureHTML()
+            for noteID in sample.noteIDs {
+                guard var note = try notes().first(where: { $0.id == noteID }),
+                      !ReadingHTML.containsAudio(at: sample.storageName, in: note.bodyHTML) else { continue }
+                note.bodyHTML += figure
+                try save(note)
+            }
+        }
+    }
+
+    func audioEditedDates() throws -> [String: Date] {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return try rows("SELECT storage_path, updated_at FROM audio_display_names") { row in
+            (text(row, 0), parser.date(from: text(row, 1)))
+        }.reduce(into: [:]) { dates, row in
+            if let date = row.1 { dates[row.0] = date }
+        }
+    }
+
+    func audioDisplayNames() throws -> [String: String] {
+        try rows("SELECT storage_path, display_name FROM audio_display_names") { row in
+            (text(row, 0), text(row, 1))
+        }.reduce(into: [:]) { names, row in
+            guard !row.1.isEmpty else { return }
+            names[row.0] = row.1
+        }
+    }
+
+    func setAudioDisplayName(_ displayName: String, storagePath: String) throws {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            try removeAudioDisplayName(storagePath: storagePath)
+            return
+        }
+        try execute("""
+            INSERT INTO audio_display_names (storage_path, display_name, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(storage_path) DO UPDATE SET
+                display_name = excluded.display_name,
+                updated_at = excluded.updated_at
+            """, [storagePath, trimmed, Self.timestamp()])
+    }
+
+    func removeAudioDisplayName(storagePath: String) throws {
+        try execute("DELETE FROM audio_display_names WHERE storage_path = ?", [storagePath])
+    }
+
+    func moveAudioDisplayName(from oldPath: String, to newPath: String) throws {
+        guard oldPath != newPath else { return }
+        let existing = try audioDisplayNames()[oldPath]
+        try removeAudioDisplayName(storagePath: oldPath)
+        if let existing, !existing.isEmpty {
+            try setAudioDisplayName(existing, storagePath: newPath)
+        }
     }
 
     private func insertSamples() throws {

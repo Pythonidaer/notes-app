@@ -7,7 +7,14 @@ import Foundation
 /// does not encode MPEG Layer III.
 enum AudioFormatConversion {
     /// Writes a converted copy at `output` and verifies it decodes before returning.
+    ///
+    /// iPhone can write WAV and M4A. Choosing MP3 there throws before any file is written.
     static func convert(from source: URL, to format: AudioLibraryFormat, output: URL) async throws {
+        #if !os(macOS)
+        if format == .mp3 {
+            throw LibraryError.message("MP3 encoding is not available on iPhone.")
+        }
+        #endif
         if FileManager.default.fileExists(atPath: output.path) {
             try FileManager.default.removeItem(at: output)
         }
@@ -17,7 +24,11 @@ enum AudioFormatConversion {
         case .wav:
             try await exportWAV(from: source, to: output)
         case .mp3:
+            #if os(macOS)
             try await exportMP3(from: source, to: output)
+            #else
+            throw LibraryError.message("MP3 encoding is not available on iPhone.")
+            #endif
         }
         try await verifyPlayable(at: output)
     }
@@ -74,6 +85,7 @@ enum AudioFormatConversion {
         }
     }
 
+    #if os(macOS)
     private static func exportMP3(from source: URL, to output: URL) async throws {
         // macOS still reads MP3, but Apple no longer ships an MP3 encoder. Notes Dev uses LAME when installed.
         guard let lame = lameExecutable() else {
@@ -136,6 +148,7 @@ enum AudioFormatConversion {
             )
         }
     }
+    #endif
 
     /// Confirms the converted file has a finite duration and decodable samples.
     static func verifyPlayable(at url: URL) async throws {

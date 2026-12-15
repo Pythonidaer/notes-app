@@ -22,6 +22,7 @@ struct NotesPhoneApp: App {
 enum PhoneRoute: Hashable {
     case folder(String?)
     case note(String, startsEditing: Bool = false)
+    case audio
 }
 
 enum PhoneFolderCommand: Identifiable {
@@ -58,6 +59,7 @@ private struct PhoneLibraryView: View {
     @State private var library = PhoneLibrary()
     @State private var path: [PhoneRoute] = []
     @State private var folderOptions: PhoneFolderOptionsPresentation?
+    @State private var audioOptions: PhoneAudioOptionsPresentation?
     @State private var nameCommand: PhoneFolderCommand?
     @State private var folderToDelete: Folder?
     @State private var moveCommand: PhoneFolderCommand?
@@ -79,10 +81,13 @@ private struct PhoneLibraryView: View {
                             createNote(in: library.note(id: noteID)?.folderID)
                         }
                         .id(noteID)
+                    case .audio:
+                        PhoneAudioScreen(library: library, openReferencedNote: openAudioNote,
+                                         showOptions: showAudioOptions)
                     }
                 }
         }
-        .accessibilityHidden(folderOptions != nil)
+        .accessibilityHidden(folderOptions != nil || audioOptions != nil)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = library.saveError {
                 HStack {
@@ -116,6 +121,25 @@ private struct PhoneLibraryView: View {
                                            folderOptions.selectNotes()
                                        },
                                        dismiss: { showFolderOptions(nil) })
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.22, anchor: center).combined(with: .opacity))
+                } else if let audioOptions {
+                    let frame = geometry.frame(in: .global)
+                    let button = audioOptions.anchor
+                    let top = max(0, button.minY - frame.minY)
+                    let trailing = max(0, frame.maxX - button.maxX)
+                    let center = UnitPoint(x: (button.midX - frame.minX) / max(frame.width, 1),
+                                           y: (button.midY - frame.minY) / max(frame.height, 1))
+                    PhoneAudioOptions(arrangement: audioOptions.arrangement,
+                                      topInset: top, trailingInset: trailing,
+                                      newRecording: {
+                                          showAudioOptions(nil)
+                                          audioOptions.newRecording()
+                                      },
+                                      selectFiles: {
+                                          showAudioOptions(nil)
+                                          audioOptions.selectFiles()
+                                      },
+                                      dismiss: { showAudioOptions(nil) })
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.22, anchor: center).combined(with: .opacity))
                 }
             }
@@ -184,6 +208,21 @@ private struct PhoneLibraryView: View {
         path.append(.note(id))
     }
 
+    private func openAudioNote(_ id: String) {
+        guard let note = library.note(id: id) else {
+            operationError = "That note is not in the library."
+            return
+        }
+        path = library.folderIDs(through: note.folderID).map { .folder($0) }
+        path.append(.note(note.id))
+    }
+
+    private func showAudioOptions(_ options: PhoneAudioOptionsPresentation?) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
+            audioOptions = options
+        }
+    }
+
     private func showFolderOptions(_ options: PhoneFolderOptionsPresentation?) {
         withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) {
             folderOptions = options
@@ -214,8 +253,9 @@ private struct PhoneLibraryView: View {
     }
 }
 
-private struct PhoneFolderNameEditor: View {
+struct PhoneFolderNameEditor: View {
     let title: String
+    var message: String? = nil
     let saveLabel: String
     let saveName: (String) throws -> Void
 
@@ -224,12 +264,17 @@ private struct PhoneFolderNameEditor: View {
     @State private var name: String
     @State private var errorMessage: String?
 
-    init(title: String, saveLabel: String, name: String, saveName: @escaping (String) throws -> Void) {
+    init(title: String, message: String? = nil, saveLabel: String, name: String,
+         fieldLabel: String = "Folder name", saveName: @escaping (String) throws -> Void) {
         self.title = title
+        self.message = message
         self.saveLabel = saveLabel
+        self.fieldLabel = fieldLabel
         self.saveName = saveName
         _name = State(initialValue: name)
     }
+
+    private let fieldLabel: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -244,7 +289,13 @@ private struct PhoneFolderNameEditor: View {
                 PhoneGlassButton(symbol: "checkmark", title: saveLabel, fill: PhonePalette.confirmation, action: save)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            FolderNameField(name: $name, submit: save)
+            if let message {
+                Text(message)
+                    .font(.body)
+                    .foregroundStyle(PhonePalette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            FolderNameField(name: $name, fieldLabel: fieldLabel, submit: save)
                 .frame(height: nameFieldHeight)
                 .padding(.leading, 17)
                 .padding(.trailing, 7)
@@ -276,6 +327,7 @@ private struct PhoneFolderNameEditor: View {
 
 private struct FolderNameField: UIViewRepresentable {
     @Binding var name: String
+    var fieldLabel: String
     let submit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -291,7 +343,7 @@ private struct FolderNameField: UIViewRepresentable {
         field.clearButtonMode = .whileEditing
         field.returnKeyType = .done
         field.accessibilityIdentifier = "folder-name"
-        field.accessibilityLabel = "Folder name"
+        field.accessibilityLabel = fieldLabel
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Coordinator.nameChanged(_:)), for: .editingChanged)
         return field
@@ -300,6 +352,7 @@ private struct FolderNameField: UIViewRepresentable {
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.editor = self
         if field.text != name { field.text = name }
+        field.accessibilityLabel = fieldLabel
     }
 
     final class Coordinator: NSObject, UITextFieldDelegate {
