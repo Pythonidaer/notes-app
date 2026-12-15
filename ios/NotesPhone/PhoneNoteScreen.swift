@@ -5,6 +5,7 @@ struct PhoneNoteScreen: View {
     let noteID: String
     let startsEditing: Bool
     let createNote: () -> Void
+    var openCreatedNote: (String) -> Void = { _ in }
     @StateObject private var editor = PhoneEditor()
     @StateObject private var recordingBox = RecordingBox()
     @State private var deletionError: String?
@@ -102,7 +103,7 @@ struct PhoneNoteScreen: View {
             }
             .sheet(isPresented: $recordingBox.showsSheet) {
                 if let session = recordingBox.session {
-                    PhoneAudioRecorderScreen(recording: session) {
+                    PhoneAudioRecorderScreen(recording: session, onCreatedNote: openCreatedNote) {
                         recordingBox.finished(session)
                     }
                 }

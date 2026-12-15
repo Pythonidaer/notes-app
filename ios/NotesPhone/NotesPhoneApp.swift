@@ -77,9 +77,9 @@ private struct PhoneLibraryView: View {
                         PhoneNoteList(library: library, folderID: folderID, createNote: { createNote(in: folderID) },
                                       openNote: openNote, onCommand: present, showOptions: showFolderOptions)
                     case .note(let noteID, let startsEditing):
-                        PhoneNoteScreen(library: library, noteID: noteID, startsEditing: startsEditing) {
+                        PhoneNoteScreen(library: library, noteID: noteID, startsEditing: startsEditing, createNote: {
                             createNote(in: library.note(id: noteID)?.folderID)
-                        }
+                        }, openCreatedNote: openAudioNote)
                         .id(noteID)
                     case .audio:
                         PhoneAudioScreen(library: library, openReferencedNote: openAudioNote,

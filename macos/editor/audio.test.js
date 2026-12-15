@@ -11,7 +11,7 @@ import {
   removeAudioTransaction,
   renameAudioTransaction,
 } from "./audioCommands.js";
-import { audioDate, audioDuration, audioLabel, newAudioAttributes } from "./audioCard.js";
+import { audioDate, audioDuration, audioLabel, newAudioAttributes, phoneAudioPreviewText } from "./audioCard.js";
 import { extensions } from "./extensions.js";
 
 const schema = getSchema(extensions);
@@ -107,6 +107,9 @@ test("card text", () => {
   assert.equal(audioDuration(42.4), "42s");
   assert.equal(audioDuration(185), "3m 5s");
   assert.equal(audioDuration(3720), "1h 2m");
+  assert.equal(phoneAudioPreviewText(null), "");
+  assert.equal(phoneAudioPreviewText("  Just   had this thought. "), "Just had this thought.");
+  assert.equal(phoneAudioPreviewText("a".repeat(180)).length, 158);
   assert.equal(audioDuration(Number.NaN), "0s");
   assert.equal(audioDate(""), "");
   assert.equal(audioDate("not a date"), "");

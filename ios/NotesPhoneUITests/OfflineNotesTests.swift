@@ -757,6 +757,37 @@ final class OfflineNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testSavedRecordingOffersTrimBeforeATranscript() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["folder-studio"].tap()
+        app.buttons["note-studio-check"].tap()
+        let body = app.webViews.staticTexts["Print the draft and leave space between paragraphs for pencil marks."]
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        let card = app.webViews.staticTexts["Studio room"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let options = app.buttons["Recording Options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        let trim = app.buttons["Trim"]
+        XCTAssertTrue(trim.waitForExistence(timeout: 3))
+        let addTranscript = app.buttons["Add Transcript to Note"]
+        XCTAssertTrue(addTranscript.exists)
+        XCTAssertFalse(addTranscript.isEnabled)
+        let enabled = NSPredicate(format: "isEnabled == true")
+        expectation(for: enabled, evaluatedWith: trim)
+        waitForExpectations(timeout: 10)
+        trim.tap()
+        XCTAssertTrue(app.staticTexts["Trimming"].waitForExistence(timeout: 3))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.staticTexts["Trimming"].waitForNonExistence(timeout: 3))
+        app.buttons["save-recording"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Before the next session"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     private func waitForDetail(_ identifier: String, containing text: String, in app: XCUIApplication) {
         let detail = app.staticTexts[identifier]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))

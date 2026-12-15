@@ -3,7 +3,7 @@ import Foundation
 import Speech
 import os
 
-@available(macOS 26, *)
+@available(iOS 26, macOS 26, *)
 enum ModernFileTranscriber {
     static let engineName = "Apple SpeechTranscriber (on-device)"
 
@@ -90,7 +90,7 @@ enum ModernFileTranscriber {
     }
 }
 
-@available(macOS 26, *)
+@available(iOS 26, macOS 26, *)
 actor AnalysisAudioInput {
     private let file: AVAudioFile
     private let format: AVAudioFormat

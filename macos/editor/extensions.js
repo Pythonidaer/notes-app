@@ -10,7 +10,7 @@ import { Color, TextStyle } from "@tiptap/extension-text-style";
 import { TableKit } from "@tiptap/extension-table";
 import { StarterKit } from "@tiptap/starter-kit";
 
-import { audioDate, audioDuration, audioLabel } from "./audioCard.js";
+import { audioDate, audioDuration, audioLabel, phoneAudioPreviewText } from "./audioCard.js";
 
 const blockChild = new Set([
   "P",
@@ -357,6 +357,7 @@ const noteAudio = Node.create({
       const figure = document.createElement("figure");
       figure.className = "nn-audio-embed nn-audio-card";
       figure.setAttribute("contenteditable", "false");
+      figure.setAttribute("role", "group");
       const path = node.attrs.storagePath || "";
       if (path) figure.setAttribute("data-nn-storage-path", path);
 
@@ -482,6 +483,31 @@ const noteAudio = Node.create({
         if (event.detail.path !== path) return;
         metadata = event.detail;
         showPlayState();
+        showPreview();
+      }
+
+      const preview = document.createElement("div");
+      preview.className = "nn-audio-preview";
+      preview.hidden = true;
+      const previewLabel = document.createElement("div");
+      previewLabel.className = "nn-audio-preview-label";
+      previewLabel.textContent = "Preview";
+      const previewLine = document.createElement("div");
+      previewLine.className = "nn-audio-preview-line";
+      const previewMark = document.createElement("span");
+      previewMark.className = "nn-audio-preview-mark";
+      previewMark.textContent = "“";
+      previewMark.setAttribute("aria-hidden", "true");
+      const previewText = document.createElement("span");
+      previewLine.append(previewMark, previewText);
+      preview.append(previewLabel, previewLine);
+
+      function showPreview() {
+        const phone = document.documentElement.dataset.phoneNotes === "1";
+        const text = phone ? phoneAudioPreviewText(metadata?.preview) : "";
+        preview.hidden = !text;
+        previewText.textContent = text;
+        figure.classList.toggle("nn-audio-has-preview", Boolean(text));
       }
 
       function postAudioMessage(name) {
@@ -508,7 +534,9 @@ const noteAudio = Node.create({
       }
 
       function showAttrs(attrs) {
-        name.textContent = audioLabel(attrs);
+        const label = audioLabel(attrs);
+        name.textContent = label;
+        figure.setAttribute("aria-label", label);
         date.textContent = audioDate(attrs.uploadedAt);
         date.hidden = !date.textContent;
       }
@@ -568,7 +596,11 @@ const noteAudio = Node.create({
 
       showAttrs(node.attrs);
       showPlayState();
-      figure.append(info, transport);
+      showPreview();
+      const body = document.createElement("div");
+      body.className = "nn-audio-body";
+      body.append(info, transport);
+      figure.append(body, preview);
       return {
         dom: figure,
         update(updated) {

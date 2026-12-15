@@ -407,6 +407,36 @@ final class PhoneLibrary {
         refreshAudio()
     }
 
+    /// Saves an exported clip as its own note. The source file and its note stay as they are.
+    func createClipNote(
+        audio: RecordedAudio, from sourceNoteID: String, storagePath: String, in folderID: String?
+    ) throws -> NoteDetail {
+        guard let database else { throw LibraryError.message("The sample library is unavailable.") }
+        let timestamp = PhoneLibraryDatabase.timestamp()
+        let note = NoteDetail(
+            id: UUID().uuidString.lowercased(),
+            title: audio.fileName,
+            bodyHTML: audio.figureHTML + "<p></p>",
+            createdAtSource: timestamp,
+            modifiedAtSource: timestamp,
+            folderID: folderID
+        )
+        try database.transaction {
+            guard let source = try database.notes().first(where: { $0.id == sourceNoteID }),
+                  ReadingHTML.containsAudio(at: storagePath, in: source.bodyHTML) else {
+                throw LibraryError.message("The source attachment is no longer in its note.")
+            }
+            if let folderID, try !database.folders().contains(where: { $0.id == folderID }) {
+                throw LibraryError.message("The destination folder no longer exists.")
+            }
+            try database.insert(note)
+            try database.setAudioDisplayName(audio.fileName, storagePath: audio.storagePath)
+        }
+        replace(note)
+        refreshAudio()
+        return note
+    }
+
     /// Remembers the name of a recording that was just written into the sandbox audio folder.
     func rememberRecording(named name: String, storagePath: String) throws {
         guard let database else { throw LibraryError.message("The sample library is unavailable.") }

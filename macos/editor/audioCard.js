@@ -13,6 +13,14 @@ export function audioDate(value, locale = undefined) {
   return `${day} at ${time}`;
 }
 
+/** A short verbatim excerpt for the phone card. Empty when there is no transcript. */
+export function phoneAudioPreviewText(value) {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text.length <= 160) return text;
+  return `${text.slice(0, 157)}…`;
+}
+
 /** "0s", "42s", "3m 5s", "1h 2m". */
 export function audioDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0s";

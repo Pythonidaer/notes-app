@@ -17,11 +17,19 @@ enum TranscriptionService {
         var errorDescription: String? {
             switch self {
             case .notAuthorized:
+                #if os(iOS)
+                "Swift Notes can't transcribe audio. Turn on Speech Recognition for Swift Notes in Settings."
+                #else
                 "Notes can't transcribe audio. Turn on Speech Recognition for Notes in System Settings › Privacy & Security."
+                #endif
             case .unsupportedLanguage(let locale):
                 "Transcription isn't available for \(Self.languageName(locale))."
             case .onDeviceUnavailable(let locale):
+                #if os(iOS)
+                "On-device transcription isn't available for \(Self.languageName(locale)) on this iPhone. Audio is not sent anywhere."
+                #else
                 "On-device transcription isn't available for \(Self.languageName(locale)) on this Mac. Turn on Dictation for that language in System Settings › Keyboard to download it."
+                #endif
             case .recognitionFailed:
                 "Speech recognition could not transcribe this recording."
             }
@@ -40,7 +48,7 @@ enum TranscriptionService {
         cacheRoot: URL? = nil
     ) async throws -> AudioTranscript {
         try await SavedFileTranscription.transcript(fileAt: url, storagePath: storagePath, cacheRoot: cacheRoot) { source in
-            if #available(macOS 26, *),
+            if #available(iOS 26, macOS 26, *),
                case .modern(let supportedLocale) = try await FileTranscriptionEngine.selected(
                    isModernAvailable: { SpeechTranscriber.isAvailable },
                    resolveModernLocale: { await SpeechTranscriber.supportedLocale(equivalentTo: locale) }

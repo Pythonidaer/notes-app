@@ -112,7 +112,14 @@ final class PhoneEditor: ObservableObject {
 
     /// Tells the open note's audio card its duration. `missing` disables play until the file is saved.
     /// `activity` is `recording` or `paused` for a take that is not checked off yet.
-    func showAudioCard(path: String, duration: TimeInterval?, missing: Bool, key: String?, activity: String? = nil) {
+    func insertTranscript(_ paragraphs: [String], afterAudio storagePath: String) async -> Bool {
+        guard loadState == .ready, let webView, !paragraphs.isEmpty else { return false }
+        return await boolResult("return window.notesEditor.insertTranscript(storagePath, paragraphs)",
+                                arguments: ["storagePath": storagePath, "paragraphs": paragraphs], in: webView)
+    }
+
+    func showAudioCard(path: String, duration: TimeInterval?, missing: Bool, key: String?, activity: String? = nil,
+                       preview: String? = nil) {
         guard let webView else { return }
         let seconds: Double?
         if activity == nil {
@@ -122,7 +129,8 @@ final class PhoneEditor: ObservableObject {
         } else {
             seconds = 0
         }
-        let metadata = AudioCardMetadata(path: path, key: key, duration: seconds, missing: missing, activity: activity)
+        let metadata = AudioCardMetadata(path: path, key: key, duration: seconds, missing: missing, activity: activity,
+                                         preview: preview)
         guard let data = try? JSONEncoder().encode(metadata),
               let json = String(data: data, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.notesEditor?.setAudioMetadata(\(json), 1)")
@@ -145,8 +153,13 @@ final class PhoneEditor: ObservableObject {
             showAudioCard(path: storagePath, duration: nil, missing: true, key: nil)
             return
         }
+        watchTranscripts()
+        if storagePath != recordingStoragePath {
+            PhoneTranscription.shared.prepare(storagePath: storagePath, url: url, promoted: true)
+        }
+        let preview = savedPreview(for: storagePath)
         if let known = knownDurations[storagePath], known > 0 {
-            showAudioCard(path: storagePath, duration: known, missing: false, key: storagePath)
+            showAudioCard(path: storagePath, duration: known, missing: false, key: storagePath, preview: preview)
             if notePlayerKey == storagePath { notePlayerDuration = known }
             return
         }
@@ -274,8 +287,29 @@ final class PhoneEditor: ObservableObject {
         knownDurations[storagePath] = seconds
         if notePlayerKey == storagePath { notePlayerDuration = max(notePlayerDuration, seconds) }
         if isNew {
-            showAudioCard(path: storagePath, duration: seconds, missing: false, key: storagePath)
+            showAudioCard(path: storagePath, duration: seconds, missing: false, key: storagePath,
+                          preview: savedPreview(for: storagePath))
         }
+    }
+
+    private var watchesTranscripts = false
+
+    private func watchTranscripts() {
+        guard !watchesTranscripts else { return }
+        watchesTranscripts = true
+        NotificationCenter.default.addObserver(
+            forName: .phoneTranscriptUpdated, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let path = note.userInfo?["path"] as? String else { return }
+            MainActor.assumeIsolated {
+                self?.publishFileMetadata(storagePath: path)
+            }
+        }
+    }
+
+    private func savedPreview(for storagePath: String) -> String? {
+        let text = PhoneTranscription.shared.preview(for: storagePath)
+        return text.isEmpty ? nil : text
     }
 
     /// The player item learns its length after playback starts. Until then the published duration is zero.
@@ -338,6 +372,7 @@ final class PhoneEditor: ObservableObject {
         var duration: Double?
         var missing: Bool
         var activity: String?
+        var preview: String?
     }
 
     private struct NotePlaybackState: Encodable {

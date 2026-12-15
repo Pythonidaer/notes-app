@@ -65,6 +65,7 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
     @Published private(set) var recordedTime: TimeInterval = 0
     @Published private(set) var playbackTime: TimeInterval = 0
     @Published var showsRename = false
+    @Published private(set) var showsTrim = false
     @Published var errorMessage: String?
     @Published var shareURL: URL?
     @Published var exportURL: URL?
@@ -236,6 +237,55 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
     var canExport: Bool {
         if reviewsSavedFile { return savedFileURL != nil && phase != .saving }
         return recordedTime > 0.05 && phase != .saving && phase != .requestingPermission
+    }
+
+    var canTrim: Bool {
+        reviewsSavedFile && savedFileURL != nil && recordedTime > 0.05 && phase != .saving
+    }
+
+    var trimSourceURL: URL? { canTrim ? savedFileURL : nil }
+
+    var reviewFileURL: URL? { reviewsSavedFile ? savedFileURL : nil }
+
+    var hasTranscript: Bool {
+        PhoneTranscription.shared.hasTranscript(for: storagePath)
+    }
+
+    func addTranscriptToNote() async {
+        let paragraphs = PhoneTranscription.shared.segments(for: storagePath).map(\.text)
+        guard reviewsSavedFile, !paragraphs.isEmpty else { return }
+        let added = await editor?.insertTranscript(paragraphs, afterAudio: storagePath) ?? false
+        if !added {
+            errorMessage = "The transcript couldn't be added because the audio is no longer in this note."
+        }
+    }
+
+    func beginTrim() {
+        guard canTrim else { return }
+        if phase == .playing {
+            player?.pause()
+            phase = .paused
+        }
+        showsTrim = true
+    }
+
+    func endTrim() {
+        showsTrim = false
+    }
+
+    func makeTrimClip() -> PhoneTrimClip? {
+        guard let url = trimSourceURL else { return nil }
+        beginTrim()
+        return PhoneTrimClip(
+            sourceURL: url,
+            storagePath: storagePath,
+            noteID: noteID,
+            sourceName: title,
+            levels: levels,
+            duration: recordedTime,
+            folderID: library.note(id: noteID)?.folderID,
+            library: library
+        )
     }
 
     func toggleCapture() {
@@ -568,6 +618,7 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
                 didInsert = true
             }
             try library.rememberRecording(named: title, storagePath: storagePath)
+            PhoneTranscription.shared.prepare(storagePath: storagePath, url: destination, promoted: true)
             releaseLiveCard()
             editor?.showAudioCard(path: storagePath, duration: recordedTime, missing: false, key: storagePath)
             capture.discard()
@@ -745,67 +796,23 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
 /// The recorder sheet from Apple Notes. Transcription behind the speech bubble is later work.
 struct PhoneAudioRecorderScreen: View {
     @ObservedObject var recording: PhoneNoteRecording
+    var onCreatedNote: (String) -> Void = { _ in }
     var onFinished: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @State private var trim: PhoneTrimClip?
+    @ObservedObject private var transcription = PhoneTranscription.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                optionsMenu
-                Spacer()
-                saveButton
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-
-            VStack(spacing: 5) {
-                Text(recording.title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Text(recording.subtitle)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color(white: 0.62))
-                    .lineLimit(1)
-            }
-            .padding(.top, 28)
-            .padding(.horizontal, 24)
-
-            RecordingPlayhead(recording: recording)
-
-            HStack {
-                transportButton("gobackward.15", label: "Back 15 Seconds") { recording.skip(by: -15) }
-                Spacer()
-                transportButton(recording.phase == .playing ? "pause.fill" : "play.fill",
-                                label: recording.phase == .playing ? "Pause" : "Play",
-                                size: 30) { recording.togglePlayback() }
-                Spacer()
-                transportButton("goforward.15", label: "Forward 15 Seconds") { recording.skip(by: 15) }
-            }
-            .padding(.horizontal, 52)
-            .disabled(!recording.canReview)
-            .foregroundStyle(recording.canReview ? Color.white : Color(white: 0.38))
-
-            Spacer(minLength: 24)
-
-            ZStack {
-                HStack {
-                    Button {} label: {
-                        Image(systemName: "text.bubble")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(.white)
-                            .frame(width: 46, height: 46)
-                            .phoneGlass(in: Circle(), interactive: true)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Transcript")
-                    Spacer()
+        Group {
+            if recording.showsTrim, let trim {
+                PhoneTrimScreen(trim: trim, onCancel: recording.endTrim) { id in
+                    recording.endTrim()
+                    onCreatedNote(id)
+                    onFinished()
                 }
-                captureButton
+            } else {
+                recorderControls
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
@@ -842,6 +849,75 @@ struct PhoneAudioRecorderScreen: View {
         }
     }
 
+    private var recorderControls: some View {
+        VStack(spacing: 0) {
+            HStack {
+                optionsMenu
+                Spacer()
+                saveButton
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+
+            VStack(spacing: 5) {
+                Text(recording.title)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(recording.subtitle)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color(white: 0.62))
+                    .lineLimit(1)
+            }
+            .padding(.top, 28)
+            .padding(.horizontal, 24)
+
+            if recording.reviewsSavedFile {
+                PhoneSavedTranscript(recording: recording)
+            } else {
+                RecordingPlayhead(recording: recording)
+
+                HStack {
+                    transportButton("gobackward.15", label: "Back 15 Seconds") { recording.skip(by: -15) }
+                    Spacer()
+                    transportButton(recording.phase == .playing ? "pause.fill" : "play.fill",
+                                    label: recording.phase == .playing ? "Pause" : "Play",
+                                    size: 30) { recording.togglePlayback() }
+                    Spacer()
+                    transportButton("goforward.15", label: "Forward 15 Seconds") { recording.skip(by: 15) }
+                }
+                .padding(.horizontal, 52)
+                .disabled(!recording.canReview)
+                .foregroundStyle(recording.canReview ? Color.white : Color(white: 0.38))
+
+                Spacer(minLength: 24)
+
+                ZStack {
+                    HStack {
+                        Button {} label: {
+                            Image(systemName: "text.bubble")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(width: 46, height: 46)
+                                .phoneGlass(in: Circle(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Transcript")
+                        Spacer()
+                    }
+                    captureButton
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    private func openTrim() {
+        trim = recording.makeTrimClip()
+    }
+
     private var optionsMenu: some View {
         Menu {
             Button { recording.showsRename = true } label: {
@@ -855,6 +931,20 @@ struct PhoneAudioRecorderScreen: View {
                 Label("Share Audio", systemImage: "square.and.arrow.up")
             }
             .disabled(!recording.canExport)
+            if recording.reviewsSavedFile {
+                Button {
+                    Task { await recording.addTranscriptToNote() }
+                } label: {
+                    Label("Add Transcript to Note", systemImage: "text.insert")
+                }
+                .disabled(!transcription.hasTranscript(for: recording.storagePath))
+                .accessibilityIdentifier("add-transcript")
+                Button(action: openTrim) {
+                    Label("Trim", systemImage: "scissors")
+                }
+                .disabled(!recording.canTrim)
+                .accessibilityIdentifier("trim-recording")
+            }
             Divider()
             Button(role: .destructive, action: recording.discard) {
                 Label("Delete", systemImage: "trash")

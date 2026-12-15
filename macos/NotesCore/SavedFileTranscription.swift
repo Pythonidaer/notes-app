@@ -1,7 +1,5 @@
-import AppKit
 import CryptoKit
 import Foundation
-import SwiftUI
 
 enum FileTranscriptionEngine: Equatable {
     case legacy
@@ -130,6 +128,10 @@ final class SavedFileTranscriptRequest {
     }
 }
 
+#if os(macOS)
+import AppKit
+import SwiftUI
+
 extension View {
     /// Cancels saved-file work when the canvas disappears or its own window closes.
     func cancelSavedFileTranscription(onClosing window: NSWindow?, perform cancel: @escaping () -> Void) -> some View {
@@ -140,6 +142,7 @@ extension View {
             }
     }
 }
+#endif
 
 struct SavedFileTranscriptPersistence {
     let transcript: AudioTranscript

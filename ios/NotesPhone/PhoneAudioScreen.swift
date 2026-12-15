@@ -83,6 +83,8 @@ struct PhoneAudioScreen: View {
                 .padding(.vertical, 7)
             }
         }
+        .onAppear(perform: transcribeUnattached)
+        .onChange(of: library.audioItems.map(\.id)) { _, _ in transcribeUnattached() }
         .onDisappear {
             showOptions(nil)
             library.pauseAudio()
@@ -125,6 +127,12 @@ struct PhoneAudioScreen: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(library.audioAlert ?? "")
+        }
+    }
+
+    private func transcribeUnattached() {
+        for item in library.audioItems where item.referencedNotes.isEmpty {
+            PhoneTranscription.shared.prepare(storagePath: item.storagePath, url: item.fileURL)
         }
     }
 
