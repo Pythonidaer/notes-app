@@ -387,6 +387,48 @@ final class PhoneEditor: ObservableObject {
         webView?.findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
+    /// Reads the open editor for practice. This does not change the note.
+    func practiceDocument() async throws -> FirstLetterDocument {
+        guard loadState == .ready, let webView else {
+            throw LibraryError.message("The editor is loading. Try Start again.")
+        }
+        let json: String
+        do {
+            json = try await withCheckedThrowingContinuation { continuation in
+                webView.evaluateJavaScript("window.notesEditor.practiceSnapshot(1)") { result, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                        return
+                    }
+                    guard let json = result as? String else {
+                        continuation.resume(throwing: LibraryError.message(
+                            "The editor did not return the practice text. Try Start again."))
+                        return
+                    }
+                    continuation.resume(returning: json)
+                }
+            }
+        } catch let error as LibraryError {
+            throw error
+        } catch {
+            throw LibraryError.message("The editor is loading. Try Start again.")
+        }
+        let capture = try JSONDecoder().decode(PracticeEditorCapture.self, from: Data(json.utf8))
+        switch capture.status {
+        case "composing":
+            throw LibraryError.message("Finish composing text in the note, then try Start again.")
+        case "loading":
+            throw LibraryError.message("The editor is loading. Try Start again.")
+        case "ready":
+            guard capture.generation == 1, let title = capture.title, let html = capture.html else {
+                throw LibraryError.message("The editor changed during capture. Try Start again.")
+            }
+            return FirstLetterDocument(title: title, html: html)
+        default:
+            throw LibraryError.message("The editor did not return the practice text. Try Start again.")
+        }
+    }
+
     func finishEditing() {
         closeFormatPanel(resumeEditing: false)
         webView?.endEditing(true)

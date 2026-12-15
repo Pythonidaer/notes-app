@@ -47,7 +47,8 @@ final class OfflineNotesTests: XCTestCase {
         XCTAssertFalse(app.buttons["Use Light Background"].isEnabled)
         XCTAssertLessThan(app.buttons["Find in Note"].frame.minY, app.buttons["Move Note"].frame.minY)
         XCTAssertLessThan(app.buttons["Move Note"].frame.minY, app.buttons["Use Light Background"].frame.minY)
-        XCTAssertLessThan(app.buttons["Use Light Background"].frame.minY, app.buttons["Delete"].frame.minY)
+        XCTAssertLessThan(app.buttons["Use Light Background"].frame.minY, app.buttons["First Letter"].frame.minY)
+        XCTAssertLessThan(app.buttons["First Letter"].frame.minY, app.buttons["Delete"].frame.minY)
         app.buttons["Find in Note"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -74,6 +75,61 @@ final class OfflineNotesTests: XCTestCase {
         app.launch()
         app.buttons["folder-inbox"].tap()
         XCTAssertFalse(app.staticTexts[titleText].exists)
+    }
+
+    @MainActor
+    func testFirstLetterSetupAttemptAndResult() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["new-note"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let field = app.webViews.textViews["Note body"]
+        field.typeText("Letter practice\n")
+        field.typeText("Blue birds")
+        app.buttons["finish-editing"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["note-actions"].tap()
+        app.buttons["First Letter"].tap()
+        let start = app.buttons["first-letter-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["first-letter-easy"].isSelected)
+        let explanation = app.descendants(matching: .any)["first-letter-explanation"]
+        XCTAssertTrue(explanation.label.contains("full hints"))
+        XCTAssertEqual(app.descendants(matching: .any)["first-letter-best"].label, "No completed score")
+        app.buttons["first-letter-hard"].tap()
+        XCTAssertTrue(explanation.label.contains("All unanswered words"))
+        app.buttons["first-letter-easy"].tap()
+        start.tap()
+        let attempt = app.descendants(matching: .any)["first-letter-attempt"]
+        let visible = app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).joined(separator: " | ")
+        XCTAssertTrue(attempt.waitForExistence(timeout: 5), "Practice did not open. Visible text: \(visible)")
+        let input = app.textFields["first-letter-input"]
+        if input.waitForExistence(timeout: 2) {
+            input.tap()
+            input.typeText("bb")
+        } else {
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5),
+                          "Practice keyboard did not open")
+            app.keys["b"].tap()
+            app.keys["b"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["first-letter-recall"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["first-letter-recall"].label, "Perfect recall")
+        let playAgain = app.buttons["first-letter-play-again"]
+        XCTAssertTrue(playAgain.waitForExistence(timeout: 5))
+        let enabled = NSPredicate(format: "isEnabled == true")
+        expectation(for: enabled, evaluatedWith: playAgain)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.buttons["first-letter-harder"].isEnabled)
+        XCTAssertFalse(app.buttons["Retry Save"].exists)
+        XCTAssertFalse(app.buttons["Exit"].exists)
+        XCTAssertFalse(app.buttons["first-letter-actions"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["note-actions"].waitForExistence(timeout: 5))
+        app.buttons["note-actions"].tap()
+        app.buttons["Delete"].tap()
+        app.terminate()
     }
 
     @MainActor

@@ -173,6 +173,12 @@
 		LD000000000000000000001F /* power.f32 in Resources */ = {isa = PBXBuildFile; fileRef = LD000000000000000000000B /* power.f32 */; };
 		LD0000000000000000000020 /* lowpass.json in Resources */ = {isa = PBXBuildFile; fileRef = LD000000000000000000000C /* lowpass.json */; };
 		FB0000000000000000000001 /* FirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001 /* FirstLetter.swift */; };
+		FL2000000000000000000001 /* FirstLetterModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FL1000000000000000000001 /* FirstLetterModel.swift */; };
+		FL2000000000000000000002 /* FirstLetterModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FL1000000000000000000001 /* FirstLetterModel.swift */; };
+		FL2000000000000000000003 /* FirstLetterModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FL1000000000000000000001 /* FirstLetterModel.swift */; };
+		FL2000000000000000000004 /* FirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000001 /* FirstLetter.swift */; };
+		FL2000000000000000000005 /* FirstLetterResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002 /* FirstLetterResults.swift */; };
+		FL2000000000000000000006 /* PhoneFirstLetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = FL1000000000000000000002 /* PhoneFirstLetter.swift */; };
 		FB0000000000000000000002 /* FirstLetterResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000002 /* FirstLetterResults.swift */; };
 		FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000003 /* FirstLetterPractice.swift */; };
 		FB0000000000000000000004 /* FirstLetterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000004 /* FirstLetterView.swift */; };
@@ -311,6 +317,8 @@
 		LD0000000000000000000037 /* cr32.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cr32.c; sourceTree = "<group>"; };
 		LD0000000000000000000038 /* fft4g32.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = fft4g32.c; sourceTree = "<group>"; };
 		FA0000000000000000000001 /* FirstLetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetter.swift; sourceTree = "<group>"; };
+		FL1000000000000000000001 /* FirstLetterModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterModel.swift; sourceTree = "<group>"; };
+		FL1000000000000000000002 /* PhoneFirstLetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFirstLetter.swift; sourceTree = "<group>"; };
 		FA0000000000000000000002 /* FirstLetterResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterResults.swift; sourceTree = "<group>"; };
 		FA0000000000000000000003 /* FirstLetterPractice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterPractice.swift; sourceTree = "<group>"; };
 		FA0000000000000000000004 /* FirstLetterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLetterView.swift; sourceTree = "<group>"; };
@@ -323,6 +331,7 @@
 			children = (
 				18000000000000000000003D /* NotesPhoneApp.swift */,
 				18000000000000000000003E /* PhoneNoteScreen.swift */,
+				FL1000000000000000000002 /* PhoneFirstLetter.swift */,
 				18000000000000000000003F /* PhoneEditorWebView.swift */,
 				180000000000000000000040 /* PhonePalette.swift */,
 				180000000000000000000041 /* PhoneLibrary.swift */,
@@ -420,6 +429,7 @@
 			children = (
 				FA0000000000000000000002 /* FirstLetterResults.swift */,
 				FA0000000000000000000001 /* FirstLetter.swift */,
+				FL1000000000000000000001 /* FirstLetterModel.swift */,
 				A10000000000000000000011 /* LibraryModels.swift */,
 				A10000000000000000000012 /* LibraryDatabase.swift */,
 				A10000000000000000000017 /* LibraryDatabaseStorage.swift */,
@@ -720,6 +730,10 @@
 				PR0000000000000000000001 /* PhoneAudioRecorder.swift in Sources */,
 				PR0000000000000000000003 /* VoiceRecording.swift in Sources */,
 				PR0000000000000000000004 /* AudioRecordingService.swift in Sources */,
+				FL2000000000000000000006 /* PhoneFirstLetter.swift in Sources */,
+				FL2000000000000000000003 /* FirstLetterModel.swift in Sources */,
+				FL2000000000000000000004 /* FirstLetter.swift in Sources */,
+				FL2000000000000000000005 /* FirstLetterResults.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -739,6 +753,7 @@
 				FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */,
 				FB0000000000000000000002 /* FirstLetterResults.swift in Sources */,
 				FB0000000000000000000001 /* FirstLetter.swift in Sources */,
+				FL2000000000000000000001 /* FirstLetterModel.swift in Sources */,
 				B10000000000000000000001 /* NotesApp.swift in Sources */,
 				B10000000000000000000002 /* ContentView.swift in Sources */,
 				B10000000000000000000003 /* FolderSidebar.swift in Sources */,
@@ -815,6 +830,7 @@
 				FC0000000000000000000003 /* FirstLetterPractice.swift in Sources */,
 				FC0000000000000000000002 /* FirstLetterResults.swift in Sources */,
 				FC0000000000000000000001 /* FirstLetter.swift in Sources */,
+				FL2000000000000000000002 /* FirstLetterModel.swift in Sources */,
 				B200000000000000000000B1 /* LibraryStorage.swift in Sources */,
 				B200000000000000000000B2 /* LibraryFixtureSchema.swift in Sources */,
 				B200000000000000000000B3 /* SyntheticLibrary.swift in Sources */,

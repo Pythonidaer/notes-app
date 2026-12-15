@@ -195,3 +195,9 @@ struct PracticeEditorCapture: Decodable {
     let title: String?
     let html: String?
 }
+
+/// The title and HTML captured for one practice attempt.
+struct FirstLetterDocument: Equatable {
+    let title: String
+    let html: String
+}

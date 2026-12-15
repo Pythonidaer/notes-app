@@ -22,6 +22,13 @@ final class PhoneLibrary {
 
     var isReady: Bool { database != nil }
 
+    /// Practice scores beside the sample database, outside note HTML and the SQLite file.
+    /// Keeps the container URL the database already uses. Resolving it exposes linked ancestors.
+    nonisolated static var practiceResultsDirectory: URL {
+        URL.applicationSupportDirectory
+            .appending(path: "practice", directoryHint: .isDirectory)
+    }
+
     func open() {
         guard database == nil else { return }
         do {

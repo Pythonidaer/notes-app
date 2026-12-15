@@ -98,10 +98,10 @@ final class FirstLetterTests: XCTestCase {
     func testDifficultyReplayAndProgressionKeepSnapshotAndSingleBest() async throws {
         let storage = try makeStorage()
         defer { try? FileManager.default.removeItem(at: storage.database.deletingLastPathComponent()) }
-        let results = FirstLetterResults(storage: { storage })
+        let results = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory })
         let note = try LibraryDatabase.open(file: storage.database).createNote(folderID: nil)
         var body = "<p>Blue birds fly home.</p>"
-        let model = FirstLetterModel(note: note, results: results) { AudioMoveContent(title: "", html: body) }
+        let model = FirstLetterModel(note: note, results: results) { FirstLetterDocument(title: "", html: body) }
 
         @MainActor func finish(_ answers: [String]) async throws {
             answers.forEach { model.submit($0) }
@@ -134,7 +134,7 @@ final class FirstLetterTests: XCTestCase {
         model.playAgain()
         XCTAssertEqual(model.attempt?.difficulty, .hard)
 
-        let reopened = FirstLetterModel(note: note, results: results) { AudioMoveContent(title: "", html: body) }
+        let reopened = FirstLetterModel(note: note, results: results) { FirstLetterDocument(title: "", html: body) }
         await reopened.loadSetup()
         XCTAssertEqual(reopened.best, easyBest)
         await reopened.start(difficulty: .hard)
@@ -159,12 +159,12 @@ final class FirstLetterTests: XCTestCase {
     func testReplayFreezesSnapshotAndNewSetupReadsLatestBody() async throws {
         let storage = try makeStorage()
         defer { try? FileManager.default.removeItem(at: storage.database.deletingLastPathComponent()) }
-        let results = FirstLetterResults(storage: { storage })
+        let results = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory })
         let note = try LibraryDatabase.open(file: storage.database).createNote(folderID: nil)
-        var current = AudioMoveContent(title: "Original", html: "<p>One two</p>")
+        var current = FirstLetterDocument(title: "Original", html: "<p>One two</p>")
         let model = FirstLetterModel(note: note, results: results) { current }
         await model.start()
-        current = AudioMoveContent(title: "Changed", html: "<p>New body</p>")
+        current = FirstLetterDocument(title: "Changed", html: "<p>New body</p>")
         model.submit("o")
         model.submit("t")
         for _ in 0..<100 where model.saveState != .idle { try await Task.sleep(for: .milliseconds(10)) }
@@ -183,13 +183,13 @@ final class FirstLetterTests: XCTestCase {
     func testConcurrentCompletionsAndReopeningPreserveExactHighestRatio() async throws {
         let storage = try makeStorage()
         defer { try? FileManager.default.removeItem(at: storage.database.deletingLastPathComponent()) }
-        let results = FirstLetterResults(storage: { storage })
+        let results = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory })
         let best = result(100, 100, body: "first version")
         let lower = result(199, 200)
         async let first = results.save(best, forNoteID: "note")
         async let second = results.save(lower, forNoteID: "note")
         _ = try await (first, second)
-        let reopened = FirstLetterResults(storage: { storage })
+        let reopened = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory })
         let saved = try await reopened.best(forNoteID: "note")
         XCTAssertEqual(saved, best)
         let retained = try await reopened.save(lower, forNoteID: "note") { XCTFail("Unexpected write") }
@@ -204,11 +204,11 @@ final class FirstLetterTests: XCTestCase {
         let storage = try makeStorage()
         let root = storage.database.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: root) }
-        let normal = FirstLetterResults(storage: { storage })
+        let normal = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory })
         let prior = result(1, 2)
         let best = result(2, 2)
         _ = try await normal.save(prior, forNoteID: "note")
-        let failing = FirstLetterResults(storage: { storage }, write: { _, _ in
+        let failing = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory }, write: { _, _ in
             throw CocoaError(.fileWriteNoPermission)
         })
         do {
@@ -228,7 +228,7 @@ final class FirstLetterTests: XCTestCase {
         let root = storage.database.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: root) }
         let permit = root.appendingPathComponent("permit-write")
-        let results = FirstLetterResults(storage: { storage }, write: { data, file in
+        let results = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory }, write: { data, file in
             guard FileManager.default.fileExists(atPath: permit.path) else {
                 throw CocoaError(.fileWriteNoPermission)
             }
@@ -236,7 +236,7 @@ final class FirstLetterTests: XCTestCase {
         })
         let note = try LibraryDatabase.open(file: storage.database).createNote(folderID: nil)
         var model: FirstLetterModel? = FirstLetterModel(note: note, results: results) {
-            AudioMoveContent(title: "Sample", html: "<p>One</p>")
+            FirstLetterDocument(title: "Sample", html: "<p>One</p>")
         }
         await model?.start()
         model?.submit("o")
@@ -264,7 +264,7 @@ final class FirstLetterTests: XCTestCase {
         let storage = try makeStorage()
         let root = storage.database.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: root) }
-        let results = FirstLetterResults(storage: { storage })
+        let results = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory })
         let noteID = "note"
         let file = root.appendingPathComponent("practice")
             .appendingPathComponent(FirstLetterRevision.digest(noteID) + ".json")
@@ -299,7 +299,7 @@ final class FirstLetterTests: XCTestCase {
         }
         let directory = root.appendingPathComponent("practice")
         try FileManager.default.createSymbolicLink(at: directory, withDestinationURL: outside)
-        let results = FirstLetterResults(storage: { storage })
+        let results = FirstLetterResults(practiceDirectory: { storage.practiceResultsDirectory })
         do {
             _ = try await results.save(result(1, 1), forNoteID: "note")
             XCTFail("Expected linked directory to be rejected")
@@ -310,6 +310,67 @@ final class FirstLetterTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         XCTAssertEqual(files.count, 1)
         XCTAssertEqual(files.first?.pathExtension, "json")
+    }
+
+    func testPhoneContainerAllowsLinkedAncestorAndRejectsLinkedResult() async throws {
+        let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+            .appendingPathComponent("notes-phone-practice-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let real = root.appendingPathComponent("real", isDirectory: true)
+        let support = real.appendingPathComponent("Application Support", isDirectory: true)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let linked = root.appendingPathComponent("linked")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: real)
+        let practice = linked
+            .appendingPathComponent("Application Support", isDirectory: true)
+            .appendingPathComponent("practice", isDirectory: true)
+
+        let library = FirstLetterResults(practiceDirectory: { practice })
+        do {
+            _ = try await library.save(result(1, 1), forNoteID: "note")
+            XCTFail("Expected a linked ancestor to be rejected")
+        } catch let error as LibraryError {
+            XCTAssertEqual(error, .message("The practice library path is missing or linked."))
+        }
+
+        let outside = root.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let practiceLink = support.appendingPathComponent("practice")
+        try FileManager.default.createSymbolicLink(at: practiceLink, withDestinationURL: outside)
+        let linkedDirectory = FirstLetterResults(practiceDirectory: { practiceLink }, root: .phoneContainer)
+        do {
+            _ = try await linkedDirectory.save(result(1, 1), forNoteID: "note")
+            XCTFail("Expected a linked practice directory to be rejected")
+        } catch let error as LibraryError {
+            XCTAssertEqual(error, .message("The practice results directory is linked or invalid."))
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), [])
+        try FileManager.default.removeItem(at: practiceLink)
+
+        let results = FirstLetterResults(practiceDirectory: { practice }, root: .phoneContainer)
+        let absent = try await results.best(forNoteID: "note")
+        XCTAssertNil(absent)
+        let best = result(1, 1)
+        _ = try await results.save(best, forNoteID: "note")
+        let file = support.appendingPathComponent("practice")
+            .appendingPathComponent(FirstLetterRevision.digest("note") + ".json")
+        let saved = try await results.best(forNoteID: "note")
+        XCTAssertEqual(saved, best)
+        XCTAssertEqual(try Data(contentsOf: file), try JSONEncoder().encode(best))
+
+        let sibling = support.appendingPathComponent("sibling.txt")
+        let payload = Data("keep".utf8)
+        try payload.write(to: sibling)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.linkItem(at: sibling, to: file)
+        do {
+            _ = try await results.save(result(2, 2), forNoteID: "note")
+            XCTFail("A linked result must be rejected")
+        } catch let error as LibraryError {
+            XCTAssertEqual(error, .message("The practice result is not a regular library file."))
+        }
+        XCTAssertEqual(try Data(contentsOf: sibling), payload)
+        XCTAssertEqual(try Data(contentsOf: file), payload)
     }
 
     func testPracticeStoragePolicyUsesInjectedLibraryRootsOnly() async throws {
@@ -326,8 +387,8 @@ final class FirstLetterTests: XCTestCase {
         let originalAudio = Data("Disposable sibling file".utf8)
         try originalAudio.write(to: audio)
         let originalDatabase = try Data(contentsOf: production.database)
-        let results = FirstLetterResults(storage: { production })
-        let developmentResults = FirstLetterResults(storage: { development })
+        let results = FirstLetterResults(practiceDirectory: { production.practiceResultsDirectory })
+        let developmentResults = FirstLetterResults(practiceDirectory: { development.practiceResultsDirectory })
         let noteID = "the same note ID"
         let absentResult = try await results.best(forNoteID: noteID)
         XCTAssertNil(absentResult)

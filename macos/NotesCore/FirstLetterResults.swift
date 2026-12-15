@@ -39,12 +39,22 @@ actor FirstLetterResults {
         }
     }
 
-    private let storage: @Sendable () throws -> LibraryStorage
+    /// The Mac library root must be a real directory all the way from `/`.
+    /// The phone container may hide or link an ancestor, so it checks Application Support directly.
+    enum Root: Sendable {
+        case library
+        case phoneContainer
+    }
+
+    private let practiceDirectory: @Sendable () throws -> URL
+    private let root: Root
     private let write: @Sendable (Data, URL) throws -> Void
 
-    init(storage: @escaping @Sendable () throws -> LibraryStorage,
+    init(practiceDirectory: @escaping @Sendable () throws -> URL,
+         root: Root = .library,
          write: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) {
-        self.storage = storage
+        self.practiceDirectory = practiceDirectory
+        self.root = root
         self.write = write
     }
 
@@ -71,11 +81,31 @@ actor FirstLetterResults {
     }
 
     private func location(forNoteID noteID: String) throws -> Location {
-        let directory = try storage().practiceResultsDirectory
-        try Self.checkLibraryRoot(directory.deletingLastPathComponent())
+        let directory = try practiceDirectory()
+        switch root {
+        case .library:
+            try Self.checkLibraryRoot(directory.deletingLastPathComponent())
+        case .phoneContainer:
+            try Self.checkPhoneContainer(directory)
+        }
         if try Self.entry(at: directory) != nil { try Self.checkResultsDirectory(directory) }
         let file = directory.appendingPathComponent(FirstLetterRevision.digest(noteID) + ".json")
         return Location(directory: directory, file: file)
+    }
+
+    /// Accepts Application Support/practice in the app container.
+    /// A linked ancestor is allowed. A linked results file is still rejected.
+    private static func checkPhoneContainer(_ directory: URL) throws {
+        let support = directory.deletingLastPathComponent()
+        guard directory.isFileURL, directory.path.hasPrefix("/"),
+              !directory.pathComponents.contains("."), !directory.pathComponents.contains(".."),
+              directory.lastPathComponent == "practice",
+              support.lastPathComponent == "Application Support" else {
+            throw LibraryError.message("The practice library path is invalid.")
+        }
+        guard let info = try entry(at: support), info.st_mode & S_IFMT == S_IFDIR else {
+            throw LibraryError.message("The practice library path is missing or linked.")
+        }
     }
 
     /// Checks ancestors without following links. Only the results directory may be created.

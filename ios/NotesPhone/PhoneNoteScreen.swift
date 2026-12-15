@@ -11,6 +11,9 @@ struct PhoneNoteScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var preferredHighlight = PhoneHighlightColor.pink
     @State private var highlightPaletteAnchor: CGRect?
+    @State private var showsFirstLetter = false
+    @State private var practiceDocument: FirstLetterDocument?
+    @State private var practiceError: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var highlightColor: PhoneHighlightColor {
@@ -74,6 +77,21 @@ struct PhoneNoteScreen: View {
             }
             .onChange(of: editor.showsFormatPanel) { _, shown in
                 if !shown { highlightPaletteAnchor = nil }
+            }
+            .navigationDestination(isPresented: $showsFirstLetter) {
+                if let practiceDocument {
+                    PhoneFirstLetterScreen(
+                        note: library.note(id: noteID),
+                        noteID: noteID,
+                        document: practiceDocument)
+                }
+            }
+            .alert("First Letter", isPresented: Binding(
+                get: { practiceError != nil }, set: { if !$0 { practiceError = nil } }
+            )) {
+                Button("OK", role: .cancel) { practiceError = nil }
+            } message: {
+                Text(practiceError ?? "")
             }
             .alert("Couldn’t Delete Note", isPresented: Binding(
                 get: { deletionError != nil }, set: { if !$0 { deletionError = nil } }
@@ -216,9 +234,14 @@ struct PhoneNoteScreen: View {
                     .disabled(true)
                 Button {} label: { Label("Use Light Background", systemImage: "sun.max") }
                     .disabled(true)
+                Button(action: openFirstLetter) {
+                    Label("First Letter", systemImage: "textformat.abc")
+                }
+                Divider()
                 Button(role: .destructive, action: deleteNote) {
                     Label("Delete", systemImage: "trash")
                 }
+                .tint(.red)
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 21, weight: .semibold))
@@ -229,6 +252,7 @@ struct PhoneNoteScreen: View {
             .buttonStyle(.plain)
             .frame(width: 44, height: 44)
             .menuOrder(.fixed)
+            .tint(.white)
             .accessibilityLabel("Note Actions")
             .accessibilityIdentifier("note-actions")
             .offset(x: showsDone ? -56 : 0)
@@ -243,6 +267,24 @@ struct PhoneNoteScreen: View {
         .frame(width: 100, height: 44, alignment: .trailing)
         .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: showsDone)
         .disabled(editor.loadState != .ready)
+    }
+
+    private func openFirstLetter() {
+        editor.finishEditing()
+        Task {
+            var lastError = "The editor is loading. Try Start again."
+            for _ in 0..<8 {
+                do {
+                    practiceDocument = try await editor.practiceDocument()
+                    showsFirstLetter = true
+                    return
+                } catch {
+                    lastError = error.localizedDescription
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            practiceError = lastError
+        }
     }
 
     private func deleteNote() {
