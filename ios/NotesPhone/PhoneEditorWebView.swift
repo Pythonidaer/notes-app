@@ -2,6 +2,15 @@ import AVFoundation
 import SwiftUI
 import WebKit
 
+/// The note card's player, moved to or from the recording sheet without restarting.
+struct NotePlaybackHandoff {
+    let player: AVPlayer
+    let storagePath: String
+    let elapsed: TimeInterval
+    let isPlaying: Bool
+    let duration: TimeInterval
+}
+
 @MainActor
 final class PhoneEditor: ObservableObject {
     @Published var isEditing = false
@@ -200,7 +209,45 @@ final class PhoneEditor: ObservableObject {
         publishNotePlayback(elapsed: next, isPlaying: noteIsPlaying, isComplete: false)
     }
 
-    /// Pauses the card without hiding its skip controls. Opening the recording view uses this.
+    /// Moves the card's player to the recording sheet when this file is the one already open.
+    /// The player keeps its place and keeps playing.
+    func takeNotePlayback(for storagePath: String) -> NotePlaybackHandoff? {
+        guard notePlayerKey == storagePath, let player = notePlayer else { return nil }
+        detachNotePlayerObservers()
+        let seconds = player.currentTime().seconds
+        let elapsed = seconds.isFinite ? max(0, seconds) : 0
+        let duration = notePlayerDuration > 0 ? notePlayerDuration : (knownDurations[storagePath] ?? 0)
+        let handoff = NotePlaybackHandoff(
+            player: player,
+            storagePath: storagePath,
+            elapsed: elapsed,
+            isPlaying: noteIsPlaying,
+            duration: duration
+        )
+        notePlayer = nil
+        notePlayerKey = nil
+        noteIsPlaying = false
+        return handoff
+    }
+
+    /// Continues the sheet's playback on the note card.
+    func adoptNotePlayback(_ handoff: NotePlaybackHandoff) {
+        if notePlayer !== handoff.player {
+            notePlayer?.pause()
+        }
+        detachNotePlayerObservers()
+        notePlayer = handoff.player
+        notePlayerKey = handoff.storagePath
+        let known = knownDurations[handoff.storagePath] ?? 0
+        notePlayerDuration = max(handoff.duration, known)
+        if notePlayerDuration > 0 { knownDurations[handoff.storagePath] = notePlayerDuration }
+        noteIsPlaying = handoff.isPlaying
+        noteShowsTransport = true
+        observeNotePlayer(handoff.player, key: handoff.storagePath)
+        publishNotePlayback(elapsed: handoff.elapsed, isPlaying: handoff.isPlaying, isComplete: false)
+    }
+
+    /// Pauses the card without hiding its skip controls.
     func pauseNotePlayback() {
         noteIsPlaying = false
         notePlayer?.pause()
@@ -243,12 +290,22 @@ final class PhoneEditor: ObservableObject {
     }
 
     private func replaceNotePlayer(url: URL, key: String) {
-        if let notePlayer, let notePlayerTick { notePlayer.removeTimeObserver(notePlayerTick) }
-        if let notePlayerEnd { NotificationCenter.default.removeObserver(notePlayerEnd) }
+        detachNotePlayerObservers()
         let player = AVPlayer(url: url)
         notePlayer = player
         notePlayerKey = key
         notePlayerDuration = 0
+        observeNotePlayer(player, key: key)
+    }
+
+    private func detachNotePlayerObservers() {
+        if let notePlayer, let notePlayerTick { notePlayer.removeTimeObserver(notePlayerTick) }
+        notePlayerTick = nil
+        if let notePlayerEnd { NotificationCenter.default.removeObserver(notePlayerEnd) }
+        notePlayerEnd = nil
+    }
+
+    private func observeNotePlayer(_ player: AVPlayer, key: String) {
         // timeControlStatus stays .waitingToPlayAtSpecifiedRate until the file starts.
         // The clock uses noteIsPlaying so that wait does not draw the play icon.
         notePlayerTick = player.addPeriodicTimeObserver(
@@ -256,7 +313,7 @@ final class PhoneEditor: ObservableObject {
             queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, self.notePlayerKey == key else { return }
+                guard let self, self.notePlayerKey == key, self.notePlayer === player else { return }
                 self.publishNotePlayback(elapsed: time.seconds, isPlaying: self.noteIsPlaying, isComplete: false)
             }
         }
@@ -266,7 +323,7 @@ final class PhoneEditor: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.notePlayerKey == key else { return }
+                guard let self, self.notePlayerKey == key, self.notePlayer === player else { return }
                 self.noteIsPlaying = false
                 self.notePlayer?.pause()
                 self.notePlayer?.seek(to: .zero)

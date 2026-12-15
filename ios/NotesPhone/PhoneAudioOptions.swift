@@ -223,6 +223,7 @@ struct PhoneAudioOptions: View {
     private var parentPanel: some View {
         panel {
             menuButton("New Recording", symbol: "mic", action: newRecording)
+                .accessibilityIdentifier("audio-new-recording")
             menuDivider
             menuButton("Select Files", symbol: "checkmark.circle", action: selectFiles)
             menuButton("Sort By", symbol: "arrow.up.arrow.down", detail: arrangement.field.title,

@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UIKit
 
 /// Clock text for the Apple Notes recorder: `00:05.09` and the `00:05` ruler.
 enum PhoneRecordingTime {
@@ -45,14 +46,18 @@ enum PhoneRecordingPhase: Equatable {
     case saving
 }
 
-/// One note recording. The sheet can close while capture continues; the note keeps the audio card.
+/// One recording. A note sheet can close while capture continues; the note keeps the audio card.
+/// A library take is not inserted into a note. Leaving the app saves that take.
 @MainActor
-final class PhoneNoteRecording: ObservableObject {
+final class PhoneNoteRecording: ObservableObject, Identifiable {
+    nonisolated var id: String { storagePath }
     let noteID: String
     let storagePath: String
     let startedAt: Date
     /// True when this sheet is reviewing a file that is already in the note.
     let reviewsSavedFile: Bool
+    /// True when the file belongs to the development audio library and is not part of a note.
+    let savesOnlyToLibrary: Bool
 
     @Published private(set) var title = RecordedAudio.defaultName
     @Published private(set) var phase = PhoneRecordingPhase.idle
@@ -66,7 +71,7 @@ final class PhoneNoteRecording: ObservableObject {
 
     var onFinished: (() -> Void)?
     private let library: PhoneLibrary
-    private let editor: PhoneEditor
+    private let editor: PhoneEditor?
     private let capture = AudioRecordingService()
     private let directory: URL
     private let savedFileURL: URL?
@@ -92,6 +97,7 @@ final class PhoneNoteRecording: ObservableObject {
         directory = PhoneAudioSamples.managedRoot
         startedAt = .now
         reviewsSavedFile = false
+        savesOnlyToLibrary = false
         savedFileURL = nil
         capture.onInputLost = { [weak self] in
             self?.pauseCapture(reason: VoiceRecorderFailure.interrupted.message)
@@ -102,9 +108,27 @@ final class PhoneNoteRecording: ObservableObject {
         }
     }
 
+    /// Records into the development audio library. The file is not inserted into a note.
+    init(library: PhoneLibrary) {
+        noteID = ""
+        self.library = library
+        editor = nil
+        storagePath = "\(UUID().uuidString.lowercased()).\(RecordingStorage.fileExtension)"
+        directory = PhoneAudioSamples.managedRoot
+        startedAt = .now
+        reviewsSavedFile = false
+        savesOnlyToLibrary = true
+        savedFileURL = nil
+        capture.onInputLost = { [weak self] in
+            self?.pauseCapture(reason: VoiceRecorderFailure.interrupted.message)
+        }
+    }
+
     /// Opens a recording that is already saved in the note. The check dismisses the sheet. Delete removes it.
+    /// `continuing` is the card's player, so a take that is already playing keeps its place.
     init(savedFileAt url: URL, storagePath: String, fileName: String, recordedAt: Date,
-         noteID: String, library: PhoneLibrary, editor: PhoneEditor) {
+         noteID: String, library: PhoneLibrary, editor: PhoneEditor,
+         continuing playback: NotePlaybackHandoff? = nil) {
         self.noteID = noteID
         self.library = library
         self.editor = editor
@@ -112,13 +136,57 @@ final class PhoneNoteRecording: ObservableObject {
         self.startedAt = recordedAt
         self.directory = url.deletingLastPathComponent()
         self.reviewsSavedFile = true
+        self.savesOnlyToLibrary = false
         self.savedFileURL = url
         let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         title = trimmed.isEmpty ? RecordedAudio.defaultName : trimmed
         didInsert = true
-        phase = .paused
-        player = AVPlayer(url: url)
+        if let playback, playback.storagePath == storagePath {
+            player = playback.player
+            playbackTime = playback.elapsed
+            recordedTime = playback.duration
+            phase = playback.isPlaying ? .playing : .paused
+        } else {
+            phase = .paused
+            player = AVPlayer(url: url)
+        }
         loadSavedPlayback()
+    }
+
+    /// Attaches the card's player again after the sheet was closed and reopened.
+    func adoptReviewPlayback(_ playback: NotePlaybackHandoff?) {
+        guard reviewsSavedFile, !isFinished, let playback, playback.storagePath == storagePath else { return }
+        if player !== playback.player {
+            if let playbackEnd { NotificationCenter.default.removeObserver(playbackEnd) }
+            playbackEnd = nil
+            player = playback.player
+        }
+        playbackTime = playback.elapsed
+        if playback.duration > 0 { recordedTime = max(recordedTime, playback.duration) }
+        phase = playback.isPlaying ? .playing : .paused
+        if let item = player?.currentItem { observePlaybackEnd(of: item) }
+        startClock()
+    }
+
+    /// Returns the sheet's player to the note card. The player is not paused.
+    func relinquishReviewPlayback() -> NotePlaybackHandoff? {
+        guard reviewsSavedFile, let player else { return nil }
+        clock?.invalidate()
+        clock = nil
+        if let playbackEnd { NotificationCenter.default.removeObserver(playbackEnd) }
+        playbackEnd = nil
+        let seconds = player.currentTime().seconds
+        let elapsed = seconds.isFinite ? max(0, seconds) : playbackTime
+        playbackTime = recordedTime > 0 ? min(elapsed, recordedTime) : elapsed
+        let handoff = NotePlaybackHandoff(
+            player: player,
+            storagePath: storagePath,
+            elapsed: playbackTime,
+            isPlaying: phase == .playing,
+            duration: recordedTime
+        )
+        self.player = nil
+        return handoff
     }
 
     static func recordedDate(from timestamp: String) -> Date {
@@ -213,7 +281,7 @@ final class PhoneNoteRecording: ObservableObject {
         guard !trimmed.isEmpty else { return }
         title = trimmed
         if didInsert {
-            editor.renameAudio(storagePath: storagePath, to: trimmed)
+            editor?.renameAudio(storagePath: storagePath, to: trimmed)
         }
     }
 
@@ -223,9 +291,13 @@ final class PhoneNoteRecording: ObservableObject {
             let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = trimmed.isEmpty ? RecordedAudio.defaultName : trimmed
             title = name
-            editor.renameAudio(storagePath: storagePath, to: name)
+            editor?.renameAudio(storagePath: storagePath, to: name)
             try? library.rememberRecording(named: name, storagePath: storagePath)
             player?.pause()
+            phase = .paused
+            if let playback = relinquishReviewPlayback() {
+                editor?.adoptNotePlayback(playback)
+            }
             didSave = true
             onFinished?()
             return
@@ -253,7 +325,7 @@ final class PhoneNoteRecording: ObservableObject {
             clock?.invalidate()
             clock = nil
             player?.pause()
-            editor.removeAudio(storagePath: storagePath)
+            editor?.removeAudio(storagePath: storagePath)
             library.deleteRecording(storagePath: storagePath, removedFrom: noteID)
             didSave = true
             onFinished?()
@@ -266,11 +338,34 @@ final class PhoneNoteRecording: ObservableObject {
         releaseMicrophone()
         removeInterruptionObserver()
         if didInsert {
-            editor.removeAudio(storagePath: storagePath)
+            editor?.removeAudio(storagePath: storagePath)
         }
         releaseLiveCard()
         didSave = true
         onFinished?()
+    }
+
+    /// Saves a library take when Swift Notes leaves the foreground. An unused sheet releases the microphone.
+    func completeBecauseAppLeft() async {
+        guard savesOnlyToLibrary else { return }
+        guard !didSave, phase != .saving else { return }
+        let application = UIApplication.shared
+        let taskID = application.beginBackgroundTask(withName: "Save library recording")
+        defer {
+            if taskID != .invalid { application.endBackgroundTask(taskID) }
+        }
+        if canSave {
+            await finishAndKeep()
+        } else {
+            clock?.invalidate()
+            clock = nil
+            stopPreview()
+            capture.discard()
+            releaseMicrophone()
+            removeInterruptionObserver()
+            didSave = true
+            onFinished?()
+        }
     }
 
     /// Saves a take that already has audio when the note closes. An unused sheet releases the microphone.
@@ -320,16 +415,16 @@ final class PhoneNoteRecording: ObservableObject {
         }
         do {
             library.pauseAudio()
-            editor.stopNoteAudio()
+            editor?.stopNoteAudio()
             try capture.startSegment(in: directory)
             phase = .recording
             beginSegmentClock()
-            editor.recordingStoragePath = storagePath
-            editor.liveRecordingDuration = 0
-            editor.liveRecordingActivity = "recording"
+            editor?.recordingStoragePath = storagePath
+            editor?.liveRecordingDuration = 0
+            editor?.liveRecordingActivity = "recording"
             observeInterruptions()
             startClock()
-            if !didInsert {
+            if let editor, !didInsert {
                 didInsert = await editor.insertAudio(recordedAudio(sizeBytes: 0))
             }
             pushMetadata()
@@ -342,7 +437,7 @@ final class PhoneNoteRecording: ObservableObject {
     private func resumeCapture() {
         do {
             stopPreview()
-            editor.stopNoteAudio()
+            editor?.stopNoteAudio()
             try capture.startSegment(in: directory)
             phase = .recording
             beginSegmentClock()
@@ -467,14 +562,14 @@ final class PhoneNoteRecording: ObservableObject {
             try? FileManager.default.setAttributes([.creationDate: startedAt], ofItemAtPath: destination.path)
             let audio = recordedAudio(sizeBytes: size)
             if didInsert {
-                _ = await editor.describeAudio(storagePath: storagePath, sizeBytes: size)
-            } else {
+                _ = await editor?.describeAudio(storagePath: storagePath, sizeBytes: size)
+            } else if !savesOnlyToLibrary {
                 library.appendRecording(audio, toNote: noteID)
                 didInsert = true
             }
             try library.rememberRecording(named: title, storagePath: storagePath)
             releaseLiveCard()
-            editor.showAudioCard(path: storagePath, duration: recordedTime, missing: false, key: storagePath)
+            editor?.showAudioCard(path: storagePath, duration: recordedTime, missing: false, key: storagePath)
             capture.discard()
             releaseMicrophone()
             removeInterruptionObserver()
@@ -547,10 +642,10 @@ final class PhoneNoteRecording: ObservableObject {
 
     private func releaseLiveCard() {
         segmentAnchor = nil
-        editor.recordingStoragePath = nil
-        editor.liveRecordingDuration = nil
-        editor.liveRecordingActivity = nil
-        editor.onLiveRecording = nil
+        editor?.recordingStoragePath = nil
+        editor?.liveRecordingDuration = nil
+        editor?.liveRecordingActivity = nil
+        editor?.onLiveRecording = nil
     }
 
     /// Records the audio length at this instant. Later frames add wall-clock time since then.
@@ -595,6 +690,7 @@ final class PhoneNoteRecording: ObservableObject {
     }
 
     private func pushMetadata() {
+        guard !savesOnlyToLibrary, let editor else { return }
         let activity = phase == .recording ? "recording" : "paused"
         cardSecond = Int(max(0, recordedTime))
         editor.liveRecordingDuration = recordedTime
@@ -650,6 +746,7 @@ final class PhoneNoteRecording: ObservableObject {
 struct PhoneAudioRecorderScreen: View {
     @ObservedObject var recording: PhoneNoteRecording
     var onFinished: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 0) {
@@ -714,7 +811,8 @@ struct PhoneAudioRecorderScreen: View {
         .background(Color.black.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("audio-recorder")
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(recording.savesOnlyToLibrary ? .hidden : .visible)
+        .interactiveDismissDisabled(recording.savesOnlyToLibrary)
         .presentationBackground(Color.black)
         .sheet(isPresented: $recording.showsRename) {
             PhoneFolderNameEditor(
@@ -738,6 +836,10 @@ struct PhoneAudioRecorderScreen: View {
             Text(recording.errorMessage ?? "")
         }
         .onAppear { recording.onFinished = onFinished }
+        .onChange(of: scenePhase) { _, phase in
+            guard recording.savesOnlyToLibrary, phase == .background else { return }
+            Task { await recording.completeBecauseAppLeft() }
+        }
     }
 
     private var optionsMenu: some View {
@@ -775,9 +877,9 @@ struct PhoneAudioRecorderScreen: View {
         Button(action: recording.save) {
             Image(systemName: "checkmark")
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(recording.canSave ? Color.black : Color(white: 0.58))
+                .foregroundStyle(recording.canSave ? Color.white : Color(white: 0.58))
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(recording.canSave ? Self.checkYellow : Color(white: 0.28)))
+                .background(Circle().fill(recording.canSave ? PhonePalette.confirmation : Color(white: 0.28)))
         }
         .buttonStyle(.plain)
         .disabled(!recording.canSave || recording.phase == .saving)
@@ -855,7 +957,6 @@ struct PhoneAudioRecorderScreen: View {
 
     private static let recordRed = Color(red: 1, green: 0.23, blue: 0.19)
     private static let resumeRed = Color(red: 1, green: 0.38, blue: 0.38)
-    private static let checkYellow = Color(red: 1, green: 0.84, blue: 0.04)
 }
 
 private struct SharedAudioFile: Identifiable {
@@ -889,7 +990,7 @@ private struct RecordingPlayhead: View {
     }
 }
 
-/// Red bars scroll under a fixed yellow playhead. One second is 96 points, matching the Notes ruler.
+/// Red bars scroll under a fixed pink playhead. One second is 96 points, matching the Notes ruler.
 private struct RecordingWaveform: View {
     var levels: [LevelSample]
     var position: TimeInterval
@@ -959,7 +1060,7 @@ private struct RecordingWaveform: View {
     }
 
     private static let waveformRed = Color(red: 0.86, green: 0.28, blue: 0.32)
-    private static let playhead = Color(red: 1, green: 0.84, blue: 0.04)
+    private static let playhead = PhonePalette.confirmation
 }
 
 private struct AudioActivityView: UIViewControllerRepresentable {

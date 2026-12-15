@@ -89,19 +89,31 @@ struct PhoneNoteScreen: View {
                     }
                 }
             }
+            .onChange(of: recordingBox.showsSheet) { _, shown in
+                guard !shown, let session = recordingBox.session, session.reviewsSavedFile, !session.isFinished else { return }
+                if let playback = session.relinquishReviewPlayback() {
+                    editor.adoptNotePlayback(playback)
+                }
+            }
             .onAppear {
                 editor.onOpenRecording = { [recordingBox, library, editor, noteID] storagePath, fileName, uploadedAt in
                     editor.finishEditing()
-                    editor.pauseNotePlayback()
                     if let live = recordingBox.liveCapture, !live.isFinished, live.storagePath == storagePath {
+                        editor.pauseNotePlayback()
                         recordingBox.show(live)
                         return
                     }
                     if let session = recordingBox.session, !session.isFinished, session.storagePath == storagePath {
+                        session.adoptReviewPlayback(editor.takeNotePlayback(for: storagePath))
                         recordingBox.showsSheet = true
                         return
                     }
-                    guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else { return }
+                    let playback = editor.takeNotePlayback(for: storagePath)
+                    if playback == nil { editor.pauseNotePlayback() }
+                    guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else {
+                        if let playback { editor.adoptNotePlayback(playback) }
+                        return
+                    }
                     let review = PhoneNoteRecording(
                         savedFileAt: url,
                         storagePath: storagePath,
@@ -109,7 +121,8 @@ struct PhoneNoteScreen: View {
                         recordedAt: PhoneNoteRecording.recordedDate(from: uploadedAt),
                         noteID: noteID,
                         library: library,
-                        editor: editor
+                        editor: editor,
+                        continuing: playback
                     )
                     recordingBox.show(review)
                 }

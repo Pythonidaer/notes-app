@@ -9,7 +9,7 @@ struct PhoneAudioScreen: View {
     @State private var arrangement = PhoneAudioArrangement()
     @State private var optionsButtonFrame = CGRect.zero
     @State private var selectedFiles: Set<String>?
-    @State private var showsRecordingInfo = false
+    @State private var libraryRecording: PhoneNoteRecording?
     @State private var renameItem: AudioLibraryItem?
     @State private var deleteItem: AudioLibraryItem?
 
@@ -74,19 +74,23 @@ struct PhoneAudioScreen: View {
             if let selectedFiles {
                 selectionControls(selectedFiles)
             } else {
-                searchField
-                    .padding(.horizontal, PhoneBrowseLayout.inset)
-                    .padding(.vertical, 7)
+                HStack(spacing: 12) {
+                    searchField
+                    PhoneGlassButton(symbol: "waveform", title: "New Recording", size: 52, action: openLibraryRecorder)
+                        .accessibilityIdentifier("record-library-audio")
+                }
+                .padding(.horizontal, PhoneBrowseLayout.inset + 4)
+                .padding(.vertical, 7)
             }
         }
         .onDisappear {
             showOptions(nil)
             library.pauseAudio()
         }
-        .alert("Record Audio", isPresented: $showsRecordingInfo) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Audio recording will be available in the iPhone device trial.")
+        .sheet(item: $libraryRecording) { recording in
+            PhoneAudioRecorderScreen(recording: recording) {
+                libraryRecording = nil
+            }
         }
         .sheet(item: $renameItem) { item in
             PhoneFolderNameEditor(
@@ -182,11 +186,17 @@ struct PhoneAudioScreen: View {
         .padding(.vertical, 7)
     }
 
+    private func openLibraryRecorder() {
+        library.pauseAudio()
+        guard libraryRecording == nil || libraryRecording?.isFinished == true else { return }
+        libraryRecording = PhoneNoteRecording(library: library)
+    }
+
     private func presentOptions() {
         showOptions(PhoneAudioOptionsPresentation(
             anchor: optionsButtonFrame,
             arrangement: $arrangement,
-            newRecording: { showsRecordingInfo = true },
+            newRecording: openLibraryRecorder,
             selectFiles: { selectedFiles = [] }
         ))
     }
