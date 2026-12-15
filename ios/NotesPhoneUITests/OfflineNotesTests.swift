@@ -835,6 +835,126 @@ final class OfflineNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testMoveToPutsARecordingInAnotherNote() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["audio-library"].tap()
+
+        let record = app.buttons["record-library-audio"]
+        XCTAssertTrue(record.waitForExistence(timeout: 5))
+        record.tap()
+        app.buttons["Recording Options"].tap()
+        XCTAssertFalse(app.buttons["move-audio"].waitForExistence(timeout: 1))
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["audio-actions-Studio room"].waitForExistence(timeout: 5))
+
+        app.buttons["audio-actions-Studio room"].tap()
+        let rename = app.buttons["Rename"]
+        let moveTo = app.buttons["Move to"]
+        XCTAssertTrue(moveTo.waitForExistence(timeout: 3))
+        XCTAssertLessThan(rename.frame.minY, moveTo.frame.minY)
+        moveTo.tap()
+        tapMenu("Studio", in: app)
+        XCTAssertTrue(app.buttons["A different layout"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Before the next session"].exists)
+        app.staticTexts["Audio"].tap()
+
+        app.buttons["audio-actions-Unattached audio"].tap()
+        app.buttons["Move to"].tap()
+        tapMenu("Unfiled", in: app)
+        let empty = app.buttons["No other notes"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 3))
+        XCTAssertFalse(empty.isEnabled)
+        app.staticTexts["Audio"].tap()
+        goBack(in: app)
+
+        app.buttons["folder-studio"].tap()
+        app.buttons["note-studio-check"].tap()
+        let card = app.webViews.staticTexts["Studio room"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        let options = app.buttons["Recording Options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        let sheetRename = app.buttons["Rename"]
+        let sheetMove = app.buttons["Move to"]
+        XCTAssertTrue(sheetMove.waitForExistence(timeout: 3))
+        XCTAssertLessThan(sheetRename.frame.minY, sheetMove.frame.minY)
+        XCTAssertLessThan(sheetMove.frame.minY, app.buttons["Save Audio to Files"].frame.minY)
+        sheetMove.tap()
+        tapMenu("Notes", in: app)
+        tapMenu("For the weekend", in: app)
+        XCTAssertTrue(app.otherElements["audio-recorder"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.staticTexts["Studio room"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.staticTexts["Print the draft and leave space between paragraphs for pencil marks."].exists)
+        goBack(in: app)
+        goBack(in: app)
+
+        app.buttons["folder-inbox"].tap()
+        app.buttons["note-weekend"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Studio room"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.webViews.staticTexts["Borrow the field guide. Walk down to the river before lunch."].exists)
+        goBack(in: app)
+        goBack(in: app)
+
+        app.buttons["audio-library"].tap()
+        app.buttons["audio-actions-Unattached audio"].tap()
+        app.buttons["Move to"].tap()
+        tapMenu("Writing Ideas", in: app)
+        tapMenu("Opening lines", in: app)
+        XCTAssertEqual(app.images["audio-in-note-Unattached audio"].label, "In a note")
+        app.buttons["audio-actions-Unattached audio"].tap()
+        app.buttons["In Notes"].tap()
+        app.buttons["Opening lines"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Unattached audio"].waitForExistence(timeout: 10))
+        goBack(in: app)
+        goBack(in: app)
+        app.buttons["audio-library"].tap()
+
+        app.buttons["audio-actions-Shared callback"].tap()
+        app.buttons["Move to"].tap()
+        tapMenu("  Observations", in: app)
+        tapMenu("At the bus stop", in: app)
+        app.buttons["audio-actions-Shared callback"].tap()
+        app.buttons["In Notes"].tap()
+        XCTAssertTrue(app.buttons["At the bus stop"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Evening field notes"].exists)
+        XCTAssertFalse(app.buttons["Opening lines"].exists)
+        app.buttons["At the bus stop"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Shared callback"].waitForExistence(timeout: 10))
+        goBack(in: app)
+        goBack(in: app)
+        goBack(in: app)
+        app.buttons["audio-library"].tap()
+
+        app.buttons["audio-actions-Unused legacy"].tap()
+        app.buttons["Move to"].tap()
+        tapMenu("New Note", in: app)
+        tapMenu("Archive", in: app)
+        XCTAssertEqual(app.images["audio-in-note-Unused legacy"].label, "In a note")
+        goBack(in: app)
+        app.buttons["folder-archive"].tap()
+        let created = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'note-' AND identifier != 'note-old-outline'")).firstMatch
+        XCTAssertTrue(created.waitForExistence(timeout: 5))
+        created.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Unused legacy"].waitForExistence(timeout: 10))
+    }
+
+    /// Menu rows inside Move to expose their titles. A cascaded row is the rightmost match.
+    @MainActor
+    private func tapMenu(_ label: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 5), "Missing menu item \(label)", file: file, line: line)
+        let hittable = (0..<matches.count).map { matches.element(boundBy: $0) }.filter(\.isHittable)
+        let choice = hittable.max { lhs, rhs in
+            if lhs.frame.minX != rhs.frame.minX { return lhs.frame.minX < rhs.frame.minX }
+            return lhs.frame.minY < rhs.frame.minY
+        } ?? matches.firstMatch
+        choice.tap()
+    }
+
+    @MainActor
     private func waitForDetail(_ identifier: String, containing text: String, in app: XCUIApplication) {
         let detail = app.staticTexts[identifier]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))

@@ -353,6 +353,43 @@ final class AudioLocatorTests: XCTestCase {
     }
 
 
+    func testAudioMoveMenuListsOtherNotesAndFolderOrder() {
+        let folders = [
+            Folder(id: "ideas", name: "Ideas", parentID: nil, position: 1, createdAt: ""),
+            Folder(id: "bits", name: "Bits", parentID: "ideas", position: 0, createdAt: ""),
+            Folder(id: "comedy", name: "Comedy", parentID: nil, position: 0, createdAt: ""),
+        ]
+        let entries = audioMoveFolderEntries(folders)
+        XCTAssertEqual(entries.map(\.name), ["Unfiled", "Comedy", "Ideas", "Bits"])
+        XCTAssertEqual(entries.map(\.depth), [0, 0, 0, 1])
+        XCTAssertEqual(entries.map(\.id), [nil, "comedy", "ideas", "bits"])
+
+        let notes = [
+            NoteSummary(id: "source", title: "Source", createdAtSource: "2026-01-01T00:00:00Z",
+                        modifiedAtSource: "", folderID: "comedy"),
+            NoteSummary(id: "a", title: "Same", createdAtSource: "2026-01-02T00:00:00Z",
+                        modifiedAtSource: "", folderID: "comedy", opening: "First line"),
+            NoteSummary(id: "b", title: "Same", createdAtSource: "2026-01-03T00:00:00Z",
+                        modifiedAtSource: "", folderID: "comedy"),
+            NoteSummary(id: "kept", title: "Kept", createdAtSource: "2026-01-04T00:00:00Z",
+                        modifiedAtSource: "", folderID: "comedy"),
+            NoteSummary(id: "loose", title: "Loose", createdAtSource: "2026-01-05T00:00:00Z",
+                        modifiedAtSource: "", folderID: nil),
+        ]
+        let comedy = audioMoveNoteEntries(notes, folderID: "comedy", excluding: ["source", "kept"])
+        XCTAssertEqual(comedy.map(\.id), ["a", "b"])
+        XCTAssertEqual(comedy.map(\.label), [
+            "Same — First line (1)",
+            "Same — \(NoteCalendar.heading("2026-01-03T00:00:00Z")) (2)",
+        ])
+        XCTAssertEqual(audioMoveNoteEntries(notes, folderID: nil, excluding: []).map(\.label), ["Loose"])
+        XCTAssertTrue(audioMoveNoteEntries(notes, folderID: "bits", excluding: []).isEmpty)
+        XCTAssertEqual(
+            audioMoveNoteEntries(notes, folderID: "comedy", excluding: "source").map(\.id),
+            ["kept", "a", "b"]
+        )
+    }
+
     private func makeRoot() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("notes-audio-\(UUID().uuidString)", isDirectory: true)

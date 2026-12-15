@@ -71,7 +71,7 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
     @Published var exportURL: URL?
 
     var onFinished: (() -> Void)?
-    private let library: PhoneLibrary
+    fileprivate let library: PhoneLibrary
     private let editor: PhoneEditor?
     private let capture = AudioRecordingService()
     private let directory: URL
@@ -324,6 +324,45 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
     func scrub(to time: TimeInterval) {
         guard canReview else { return }
         movePlayhead(to: time)
+    }
+
+    var moveExclusions: Set<String> {
+        let folded = AudioLocator.foldedName(storagePath)
+        let hosts = library.audioItems.first {
+            AudioLocator.foldedName($0.storagePath) == folded
+        }?.referencedNotes.map(\.id) ?? []
+        var ids = Set(hosts)
+        if !noteID.isEmpty { ids.insert(noteID) }
+        return ids
+    }
+
+    /// Moves this saved recording out of its note. The file and transcript stay where they are.
+    func move(to destination: PhoneAudioMoveDestination) {
+        guard reviewsSavedFile, !isFinished, let fileURL = savedFileURL else { return }
+        let folded = AudioLocator.foldedName(storagePath)
+        let item = library.audioItems.first { AudioLocator.foldedName($0.storagePath) == folded }
+            ?? AudioLibraryItem(
+                id: fileURL.path,
+                storagePath: storagePath,
+                displayName: title,
+                fileURL: fileURL,
+                createdAt: startedAt,
+                referenceCount: noteID.isEmpty ? 0 : 1,
+                referencedNotes: [],
+                isManaged: true,
+                referenceStoragePaths: [storagePath],
+                duration: recordedTime > 0 ? recordedTime : nil
+            )
+        do {
+            try library.moveAudio(item, to: destination)
+            editor?.removeAudio(storagePath: storagePath)
+            player?.pause()
+            phase = .paused
+            didSave = true
+            onFinished?()
+        } catch {
+            errorMessage = message(for: error)
+        }
     }
 
     func rename(to name: String) {
@@ -1106,6 +1145,11 @@ struct PhoneAudioRecorderScreen: View {
         Menu {
             Button { recording.showsRename = true } label: {
                 Label("Rename", systemImage: "pencil")
+            }
+            if recording.reviewsSavedFile {
+                PhoneAudioMoveMenu(library: recording.library, excludingNoteIDs: recording.moveExclusions) { destination in
+                    recording.move(to: destination)
+                }
             }
             Button { recording.prepareExport(sharing: false) } label: {
                 Label("Save Audio to Files", systemImage: "folder")

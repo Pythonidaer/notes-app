@@ -2,6 +2,12 @@ import AVFoundation
 import Foundation
 import Observation
 
+/// Where Move to puts a recording. New Note chooses the folder, including Unfiled.
+enum PhoneAudioMoveDestination: Equatable {
+    case existing(String)
+    case newNote(folderID: String?)
+}
+
 @MainActor
 @Observable
 final class PhoneLibrary {
@@ -17,6 +23,8 @@ final class PhoneLibrary {
 
     private var details: [String: NoteDetail] = [:]
     private var pendingIDs: Set<String> = []
+    /// Storage paths that just left a note. An open editor can still send the old card; those saves drop it.
+    private var audioLeftNotes: [String: Set<String>] = [:]
     private var database: PhoneLibraryDatabase?
     private static let inboxID = "inbox"
 
@@ -225,6 +233,7 @@ final class PhoneLibrary {
 
     /// Records every editor change immediately. If a write fails, keeps the draft in memory for retry.
     func saveNote(id: String, title: String, html: String) {
+        let html = htmlKeepingAudioThatLeft(html, noteID: id)
         guard var note = details[id], title != note.title || html != note.bodyHTML else { return }
         note.title = title
         note.bodyHTML = html
@@ -446,6 +455,89 @@ final class PhoneLibrary {
         refreshAudio()
     }
 
+    /// Moves a recording into a note. The audio file and its transcript stay where they are.
+    ///
+    /// A recording already embedded leaves every note that has it. A recording that is not in a note
+    /// gains one card. An existing destination gets that card appended. New Note creates an untitled
+    /// note in the chosen folder, including Unfiled.
+    @discardableResult
+    func moveAudio(_ item: AudioLibraryItem, to destination: PhoneAudioMoveDestination) throws -> NoteDetail {
+        guard let database else { throw LibraryError.message("The sample library is unavailable.") }
+        let source = try AudioLocator.fileURL(storagePath: item.storagePath, roots: PhoneAudioSamples.roots)
+        guard source.standardizedFileURL.resolvingSymlinksInPath()
+                == item.fileURL.standardizedFileURL.resolvingSymlinksInPath()
+        else {
+            throw LibraryError.message("That recording changed. Refresh Audio and try again.")
+        }
+        let paths = audioReferencePaths(for: item)
+        let hosts = details.values.filter { note in
+            paths.contains { ReadingHTML.containsAudio(at: $0, in: note.bodyHTML) }
+        }.sorted { $0.id < $1.id }
+        let destinationID: String
+        let folderID: String?
+        switch destination {
+        case .existing(let id):
+            guard details[id] != nil else { throw LibraryError.message("That note is not in the library.") }
+            destinationID = id
+            folderID = nil
+        case .newNote(let chosenFolderID):
+            if let chosenFolderID, folder(id: chosenFolderID) == nil {
+                throw LibraryError.message("That folder is not in the library.")
+            }
+            destinationID = UUID().uuidString.lowercased()
+            folderID = chosenFolderID
+        }
+        if case .existing = destination, hosts.count == 1, hosts[0].id == destinationID {
+            return hosts[0]
+        }
+        let figure = try figureHTML(for: item, paths: paths, hosts: hosts)
+        let timestamp = PhoneLibraryDatabase.timestamp()
+        var edited: [NoteDetail] = []
+        for var note in hosts where note.id != destinationID {
+            let removed = try removingAudio(paths, from: note.bodyHTML)
+            guard removed != note.bodyHTML else { continue }
+            note.bodyHTML = removed
+            note.modifiedAtSource = timestamp
+            edited.append(note)
+        }
+        var created: NoteDetail?
+        if case .newNote = destination {
+            created = NoteDetail(
+                id: destinationID,
+                title: "",
+                bodyHTML: figure + "<p></p>",
+                createdAtSource: timestamp,
+                modifiedAtSource: timestamp,
+                folderID: folderID
+            )
+        } else if var note = details[destinationID],
+                  !paths.contains(where: { ReadingHTML.containsAudio(at: $0, in: note.bodyHTML) }) {
+            note.bodyHTML += figure
+            note.modifiedAtSource = timestamp
+            edited.append(note)
+        }
+        let savedDestination = created ?? edited.first { $0.id == destinationID } ?? details[destinationID]
+        guard let savedDestination else { throw LibraryError.message("That note is not in the library.") }
+        try database.transaction {
+            for note in edited { try database.save(note) }
+            if let created { try database.insert(created) }
+        }
+        edited.forEach(replace)
+        if let created { replace(created) }
+        let left = Set(paths)
+        for note in hosts where note.id != destinationID {
+            audioLeftNotes[note.id, default: []].formUnion(left)
+        }
+        audioLeftNotes[destinationID]?.subtract(left)
+        if audioLeftNotes[destinationID]?.isEmpty == true { audioLeftNotes[destinationID] = nil }
+        refreshAudio()
+        return details[destinationID] ?? savedDestination
+    }
+
+    func showAudioFailure(_ error: Error) {
+        audioAlert = error.localizedDescription
+    }
+
     /// Adds a recording figure when the open editor did not take the insert.
     func appendRecording(_ audio: RecordedAudio, toNote noteID: String) {
         guard let note = details[noteID],
@@ -604,6 +696,62 @@ final class PhoneLibrary {
             }
         }
         return changed.values.sorted { $0.id < $1.id }
+    }
+
+    /// Drops a card the editor still has after Move to, until the editor itself sends HTML without it.
+    private func htmlKeepingAudioThatLeft(_ html: String, noteID: String) -> String {
+        guard let paths = audioLeftNotes[noteID], !paths.isEmpty else { return html }
+        if !paths.contains(where: { ReadingHTML.containsAudio(at: $0, in: html) }) {
+            audioLeftNotes[noteID] = nil
+            return html
+        }
+        var result = html
+        for path in paths {
+            if let edited = ReadingHTML.editingAudio(.remove, at: path, in: result) {
+                result = edited
+            }
+        }
+        return result
+    }
+
+    /// The figure already saved in a note, or a new card for a file that is not in a note.
+    /// Reading the file size does not copy the recording or its transcript.
+    private func figureHTML(for item: AudioLibraryItem, paths: [String], hosts: [NoteDetail]) throws -> String {
+        let folded = Set(paths.map { AudioLocator.foldedName(AudioLocator.storageFileName(in: $0) ?? $0) })
+        for note in hosts {
+            guard let figures = ReadingHTML.audioFigures(in: note.bodyHTML) else { continue }
+            if let figure = figures.first(where: { figure in
+                let name = AudioLocator.storageFileName(in: figure.path) ?? figure.path
+                return folded.contains(AudioLocator.foldedName(name))
+            }) {
+                return figure.html
+            }
+        }
+        let values = try item.fileURL.resourceValues(forKeys: [.fileSizeKey])
+        let size = values.fileSize ?? 0
+        guard size > 0 else { throw LibraryError.message("That recording is empty.") }
+        guard let format = AudioLibraryFormat(rawValue: item.fileURL.pathExtension.lowercased()) else {
+            throw LibraryError.message("That recording can’t be moved.")
+        }
+        return PhoneAudioSamples.figureHTML(
+            storagePath: item.storagePath,
+            fileName: item.displayName,
+            mimeType: format.mimeType,
+            sizeBytes: size,
+            uploadedAt: item.createdAt ?? .now
+        )
+    }
+
+    private func removingAudio(_ paths: [String], from html: String) throws -> String {
+        var result = html
+        for path in paths {
+            guard ReadingHTML.containsAudio(at: path, in: result) else { continue }
+            guard let edited = ReadingHTML.editingAudio(.remove, at: path, in: result) else {
+                throw LibraryError.message("The selected audio card changed. Open Move to again.")
+            }
+            result = edited
+        }
+        return result
     }
 
     private func audioReferencePaths(for item: AudioLibraryItem) -> [String] {

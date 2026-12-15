@@ -413,3 +413,49 @@ struct EmbeddedAudio: Equatable, Identifiable {
 
     var id: String { storagePath }
 }
+
+/// Folder rows for Move to, in sibling order. Root folders are depth 0.
+func moveMenuFolderEntries(_ folders: [Folder]) -> [(folder: Folder, depth: Int)] {
+    let grouped = Dictionary(grouping: folders, by: { $0.parentID ?? "" })
+    func ordered(_ parent: String) -> [Folder] {
+        (grouped[parent] ?? []).sorted { left, right in
+            if left.position != right.position { return left.position < right.position }
+            return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
+        }
+    }
+    var entries: [(folder: Folder, depth: Int)] = []
+    func walk(_ parent: String, depth: Int) {
+        for folder in ordered(parent) {
+            entries.append((folder, depth))
+            walk(folder.id, depth: depth + 1)
+        }
+    }
+    walk("", depth: 0)
+    return entries
+}
+
+/// Unfiled, then each folder. A parent with subfolders is its own row.
+func audioMoveFolderEntries(_ folders: [Folder]) -> [(id: String?, name: String, depth: Int)] {
+    [(nil, "Unfiled", 0)] + moveMenuFolderEntries(folders).map { ($0.folder.id, $0.folder.name, $0.depth) }
+}
+
+/// Notes in one folder except the recording’s current notes. Duplicate titles add a preview and ordinal.
+func audioMoveNoteEntries(_ notes: [NoteSummary], folderID: String?, excluding sourceID: String)
+    -> [(id: String, label: String)] {
+    audioMoveNoteEntries(notes, folderID: folderID, excluding: [sourceID])
+}
+
+func audioMoveNoteEntries(_ notes: [NoteSummary], folderID: String?, excluding sourceIDs: Set<String>)
+    -> [(id: String, label: String)] {
+    let candidates = notes.filter { $0.folderID == folderID && !sourceIDs.contains($0.id) }.sorted {
+        let order = NoteCalendar.listTitle($0.title).localizedStandardCompare(NoteCalendar.listTitle($1.title))
+        return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+    }
+    let groups = Dictionary(grouping: candidates) { NoteCalendar.listTitle($0.title) }
+    return candidates.enumerated().map { index, note in
+        let title = NoteCalendar.listTitle(note.title)
+        guard (groups[title]?.count ?? 0) > 1 else { return (note.id, title) }
+        let preview = note.opening.isEmpty ? NoteCalendar.heading(note.createdAtSource) : note.opening
+        return (note.id, "\(title) — \(preview) (\(index + 1))")
+    }
+}

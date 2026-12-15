@@ -285,6 +285,9 @@ struct PhoneAudioScreen: View {
             } label: {
                 Label("Rename", systemImage: "pencil")
             }
+            PhoneAudioMoveMenu(library: library, excludingNoteIDs: Set(item.referencedNotes.map(\.id))) { destination in
+                move(item, to: destination)
+            }
             Button {
                 if transcription.hasTranscript(for: item.storagePath) {
                     transcription.transcribeAgain(storagePath: item.storagePath, url: item.fileURL)
@@ -327,9 +330,18 @@ struct PhoneAudioScreen: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .menuOrder(.fixed)
         .tint(PhonePalette.ink)
         .accessibilityLabel("Actions for \(item.displayName)")
         .accessibilityIdentifier("audio-actions-\(item.displayName)")
+    }
+
+    private func move(_ item: AudioLibraryItem, to destination: PhoneAudioMoveDestination) {
+        do {
+            try library.moveAudio(item, to: destination)
+        } catch {
+            library.showAudioFailure(error)
+        }
     }
 
     private var searchField: some View {
@@ -379,6 +391,68 @@ struct PhoneAudioScreen: View {
     private func chooseConversion(_ action: AudioLibraryMenuAction, for item: AudioLibraryItem) {
         guard let format = AudioLibraryFormat(menuAction: action), format != .mp3 else { return }
         library.convertAudio(item, to: format)
+    }
+}
+
+struct PhoneAudioMoveFolder: Identifiable {
+    var folderID: String?
+    var name: String
+    var depth: Int
+    var id: String { folderID ?? "unfiled" }
+}
+
+/// The desktop Move to menu: each folder lists the other notes, and New Note lists the folders.
+struct PhoneAudioMoveMenu: View {
+    let library: PhoneLibrary
+    var excludingNoteIDs: Set<String>
+    var move: (PhoneAudioMoveDestination) -> Void
+
+    var body: some View {
+        let folders = audioMoveFolderEntries(library.folders).map {
+            PhoneAudioMoveFolder(folderID: $0.id, name: $0.name, depth: $0.depth)
+        }
+        Menu {
+            ForEach(folders) { folder in
+                Menu {
+                    noteButtons(in: folder)
+                } label: {
+                    Text(indented(folder.name, depth: folder.depth))
+                }
+                .accessibilityIdentifier("move-folder-\(folder.id)")
+            }
+            Divider()
+            Menu("New Note") {
+                ForEach(folders) { folder in
+                    Button(indented(folder.name, depth: folder.depth)) {
+                        move(.newNote(folderID: folder.folderID))
+                    }
+                    .accessibilityIdentifier("move-new-folder-\(folder.id)")
+                }
+            }
+            .accessibilityIdentifier("move-new-note")
+        } label: {
+            Label("Move to", systemImage: "folder")
+        }
+        .menuOrder(.fixed)
+        .accessibilityIdentifier("move-audio")
+    }
+
+    @ViewBuilder
+    private func noteButtons(in folder: PhoneAudioMoveFolder) -> some View {
+        let notes = audioMoveNoteEntries(library.notes, folderID: folder.folderID, excluding: excludingNoteIDs)
+        if notes.isEmpty {
+            Button("No other notes") {}
+                .disabled(true)
+                .accessibilityIdentifier("move-empty")
+        }
+        ForEach(notes, id: \.id) { note in
+            Button(note.label) { move(.existing(note.id)) }
+                .accessibilityIdentifier("move-note-\(note.id)")
+        }
+    }
+
+    private func indented(_ name: String, depth: Int) -> String {
+        String(repeating: "  ", count: depth) + name
     }
 }
 
