@@ -16,6 +16,10 @@ final class PhoneEditor: ObservableObject {
     /// Set while a take is in this note, so the card can reopen the recorder instead of playing a half-written file.
     var recordingStoragePath: String?
     var liveRecordingDuration: TimeInterval?
+    /// `recording` while the microphone is open, `paused` after Pause and before the checkmark.
+    var liveRecordingActivity: String?
+    /// Pause, resume, or stop from the in-progress card. Arguments are the storage path and the command.
+    var onLiveRecording: ((String, String) -> Void)?
     /// Opens the recording view for the card that was tapped. Arguments are the storage path, display name, and timestamp.
     var onOpenRecording: ((String, String, String) -> Void)?
     private var notePlayer: AVPlayer?
@@ -98,10 +102,18 @@ final class PhoneEditor: ObservableObject {
     }
 
     /// Tells the open note's audio card its duration. `missing` disables play until the file is saved.
-    func showAudioCard(path: String, duration: TimeInterval?, missing: Bool, key: String?) {
+    /// `activity` is `recording` or `paused` for a take that is not checked off yet.
+    func showAudioCard(path: String, duration: TimeInterval?, missing: Bool, key: String?, activity: String? = nil) {
         guard let webView else { return }
-        let seconds = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-        let metadata = AudioCardMetadata(path: path, key: key, duration: seconds, missing: missing)
+        let seconds: Double?
+        if activity == nil {
+            seconds = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        } else if let duration, duration.isFinite, duration >= 0 {
+            seconds = duration
+        } else {
+            seconds = 0
+        }
+        let metadata = AudioCardMetadata(path: path, key: key, duration: seconds, missing: missing, activity: activity)
         guard let data = try? JSONEncoder().encode(metadata),
               let json = String(data: data, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.notesEditor?.setAudioMetadata(\(json), 1)")
@@ -111,7 +123,8 @@ final class PhoneEditor: ObservableObject {
     func publishDurations(in html: String) {
         for path in Self.storagePaths(in: html) {
             if path == recordingStoragePath {
-                showAudioCard(path: path, duration: liveRecordingDuration, missing: true, key: nil)
+                showAudioCard(path: path, duration: liveRecordingDuration, missing: true, key: nil,
+                              activity: liveRecordingActivity)
             } else {
                 publishFileMetadata(storagePath: path)
             }
@@ -267,6 +280,7 @@ final class PhoneEditor: ObservableObject {
         var key: String?
         var duration: Double?
         var missing: Bool
+        var activity: String?
     }
 
     private struct NotePlaybackState: Encodable {
@@ -360,6 +374,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
         content.add(context.coordinator, name: "audioToggle")
         content.add(context.coordinator, name: "audioSkip")
         content.add(context.coordinator, name: "audioMetadata")
+        content.add(context.coordinator, name: "audioLive")
         content.addUserScript(WKUserScript(source: Self.mobileEditorScript, injectionTime: .atDocumentEnd,
                                           forMainFrameOnly: true))
         content.addUserScript(WKUserScript(source: Self.phoneAudioSymbolScript, injectionTime: .atDocumentEnd,
@@ -387,7 +402,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.stopObservingPull()
-        for name in ["noteChanged", "noteEditing", "audioSelected", "audioToggle", "audioSkip", "audioMetadata"] {
+        for name in ["noteChanged", "noteEditing", "audioSelected", "audioToggle", "audioSkip", "audioMetadata", "audioLive"] {
             webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
         }
         webView.navigationDelegate = nil
@@ -493,7 +508,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.request.url == EditorFileServer.pageURL else { return }
             // Cards request their length inside setNote, before the page is marked ready.
-            let isAudioMessage = ["audioSelected", "audioToggle", "audioSkip", "audioMetadata"].contains(message.name)
+            let isAudioMessage = ["audioSelected", "audioToggle", "audioSkip", "audioMetadata", "audioLive"].contains(message.name)
             guard isAudioMessage || editor?.loadState == .ready else { return }
             if message.name == "noteEditing", let isEditing = message.body as? Bool {
                 editor?.isEditing = isEditing
@@ -507,10 +522,13 @@ struct PhoneEditorWebView: UIViewRepresentable {
                 if message.name == "audioMetadata" {
                     if editor?.recordingStoragePath == audio.storagePath {
                         editor?.showAudioCard(path: audio.storagePath, duration: editor?.liveRecordingDuration,
-                                              missing: true, key: nil)
+                                              missing: true, key: nil, activity: editor?.liveRecordingActivity)
                     } else {
                         editor?.publishFileMetadata(storagePath: audio.storagePath)
                     }
+                } else if message.name == "audioLive" {
+                    editor?.finishEditing()
+                    editor?.onLiveRecording?(audio.storagePath, audio.command ?? "")
                 } else if message.name == "audioSelected" {
                     editor?.finishEditing()
                     editor?.onOpenRecording?(audio.storagePath, audio.fileName, audio.uploadedAt)
@@ -545,6 +563,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
             var fileName: String
             var uploadedAt: String
             var delta: Double?
+            var command: String?
         }
     }
 
@@ -726,6 +745,53 @@ struct PhoneEditorWebView: UIViewRepresentable {
           }
           html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-play > span {
             display: none;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-recording .nn-audio-play,
+          html[data-phone-notes="1"] .noteText figure.nn-audio-paused .nn-audio-play {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: #ff3b30;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-recording .nn-audio-play > span,
+          html[data-phone-notes="1"] .noteText figure.nn-audio-paused .nn-audio-play > span {
+            display: none;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-recording .nn-audio-play > .nn-audio-live-pause-label,
+          html[data-phone-notes="1"] .noteText figure.nn-audio-paused .nn-audio-play > .nn-audio-live-resume-label {
+            display: inline;
+            position: static;
+            width: auto;
+            height: auto;
+            overflow: visible;
+            visibility: visible;
+            color: #ff3b30;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-paused .nn-audio-transport {
+            gap: 10px;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-paused .nn-audio-stop {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 32px;
+            padding: 0;
+            border: 0;
+            background: transparent;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-paused .nn-audio-stop > span {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            background: #ff3b30;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-recording .nn-audio-meta,
+          html[data-phone-notes="1"] .noteText figure.nn-audio-paused .nn-audio-meta {
+            font-variant-numeric: tabular-nums;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-recording .nn-audio-meta {
+            color: #ff3b30;
           }
         `;
         document.head.append(surface);

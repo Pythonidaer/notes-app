@@ -356,6 +356,19 @@ body {
   display: none;
 }
 
+/* Live Pause and Resume stay out of the Play pill's size until the phone shows that take. */
+.noteText .nn-audio-live-pause-label,
+.noteText .nn-audio-live-resume-label {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.noteText .nn-audio-stop {
+  display: none;
+}
+
 .noteText figure.nn-audio-embed audio {
   display: none;
 }

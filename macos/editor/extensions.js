@@ -381,6 +381,16 @@ const noteAudio = Node.create({
         text.textContent = label;
         play.append(text);
       }
+      for (const [className, label] of [
+        ["nn-audio-live-pause-label", "Pause"],
+        ["nn-audio-live-resume-label", "Resume"],
+      ]) {
+        const text = document.createElement("span");
+        text.className = className;
+        text.setAttribute("aria-hidden", "true");
+        text.textContent = label;
+        play.append(text);
+      }
 
       function skipButton(delta, label) {
         const button = document.createElement("button");
@@ -406,9 +416,22 @@ const noteAudio = Node.create({
         return button;
       }
 
+      const stop = document.createElement("button");
+      stop.type = "button";
+      stop.className = "nn-audio-stop";
+      stop.setAttribute("aria-label", "Stop");
+      const stopMark = document.createElement("span");
+      stopMark.setAttribute("aria-hidden", "true");
+      stop.append(stopMark);
+      stop.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        postLive("stop");
+      });
+
       const transport = document.createElement("div");
       transport.className = "nn-audio-transport";
-      transport.append(skipButton(-15, "Back 15 Seconds"), play, skipButton(15, "Forward 15 Seconds"));
+      transport.append(skipButton(-15, "Back 15 Seconds"), stop, play, skipButton(15, "Forward 15 Seconds"));
 
       let metadata;
       function audioClock(seconds) {
@@ -421,6 +444,12 @@ const noteAudio = Node.create({
         return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
       }
 
+      function liveActivity() {
+        if (document.documentElement.dataset.phoneNotes !== "1") return null;
+        const activity = metadata?.activity;
+        return activity === "recording" || activity === "paused" ? activity : null;
+      }
+
       function showPlayState() {
         const phone = document.documentElement.dataset.phoneNotes === "1";
         const active = Boolean(metadata && metadata.key === audioPlayback?.key);
@@ -429,18 +458,23 @@ const noteAudio = Node.create({
         const showsThisCard = phone ? phoneTransportKey === path : active;
         const playing = showsThisCard && Boolean(audioPlayback?.isPlaying);
         const duration = (showsThisCard && audioPlayback?.duration) || metadata?.duration;
-        const label = playing ? "Pause" : "Play";
+        const activity = liveActivity();
+        const label = activity === "recording" ? "Pause" : activity === "paused" ? "Resume" : (playing ? "Pause" : "Play");
         if (play.getAttribute("aria-label") !== label) play.setAttribute("aria-label", label);
-        const missing = Boolean(metadata?.missing);
+        const missing = Boolean(metadata?.missing) && !activity;
         if (play.disabled !== missing) play.disabled = missing;
-        const expanded = phone && showsThisCard;
+        const expanded = phone && showsThisCard && !activity;
+        figure.classList.toggle("nn-audio-recording", activity === "recording");
+        figure.classList.toggle("nn-audio-paused", activity === "paused");
         figure.classList.toggle("nn-audio-expanded", expanded);
         transport.classList.toggle("nn-audio-expanded", expanded);
-        const details = expanded
-          ? `${audioClock(audioPlayback.elapsed)} / ${audioClock(duration)}`
-          : (duration
-            ? `Audio · ${!phone && active ? `${audioDuration(audioPlayback.elapsed)} / ` : ""}${audioDuration(duration)}`
-            : "Audio");
+        const details = activity
+          ? audioClock(metadata?.duration)
+          : expanded
+            ? `${audioClock(audioPlayback.elapsed)} / ${audioClock(duration)}`
+            : (duration
+              ? `Audio · ${!phone && active ? `${audioDuration(audioPlayback.elapsed)} / ` : ""}${audioDuration(duration)}`
+              : "Audio");
         if (meta.textContent !== details) meta.textContent = details;
       }
 
@@ -458,6 +492,18 @@ const noteAudio = Node.create({
           storagePath: path,
           fileName: audioLabel(current.attrs),
           uploadedAt: current.attrs.uploadedAt || "",
+        }));
+      }
+
+      function postLive(command) {
+        const handler = window.webkit?.messageHandlers?.audioLive;
+        if (!handler || !path) return;
+        handler.postMessage(JSON.stringify({
+          generation: audioGeneration,
+          storagePath: path,
+          fileName: audioLabel(current.attrs),
+          uploadedAt: current.attrs.uploadedAt || "",
+          command,
         }));
       }
 
@@ -481,6 +527,15 @@ const noteAudio = Node.create({
       play.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
+        const activity = liveActivity();
+        if (activity === "recording") {
+          postLive("pause");
+          return;
+        }
+        if (activity === "paused") {
+          postLive("resume");
+          return;
+        }
         postAudioMessage("audioToggle");
       });
       figure.addEventListener("pointerdown", () => {
@@ -530,7 +585,7 @@ const noteAudio = Node.create({
         stopEvent(event) {
           if (document.documentElement.dataset.phoneNotes === "1") return true;
           const target = event.target;
-          return target instanceof Element && Boolean(target.closest(".nn-audio-play, .nn-audio-skip"));
+          return target instanceof Element && Boolean(target.closest(".nn-audio-play, .nn-audio-skip, .nn-audio-stop"));
         },
         destroy() {
           mounted = false;

@@ -1,6 +1,42 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md) and the [iPhone note recording checkpoint](#iphone-note-recording-checkpoint). The [iPhone Audio library checkpoint](#iphone-audio-library-checkpoint) is the committed library this recording work builds on. The [later Audio follow-ups](#later-audio-follow-ups) stay a backlog except for the note-recording bugs in the current checkpoint. The [iPhone Audio library plan](#iphone-audio-library-plan) is the spec that library checkpoint implements. The [iPhone note toolbar and transition checkpoint](#iphone-note-toolbar-and-transition-checkpoint) records the installed note UI. The [production laugh detection install](#production-install-of-laugh-detection), the [laugh detection review](#laugh-detection-review), the [laugh analysis plan](architecture/laugh-analysis.md), the [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md) and the [Audio library recorder](#next-session-audio-library-recorder). The [iPhone recording card checkpoint](#iphone-recording-card-checkpoint) is the confirmed note-card install that recorder builds on. The [iPhone note recording checkpoint](#iphone-note-recording-checkpoint) is the earlier note-recording install. The [iPhone Audio library checkpoint](#iphone-audio-library-checkpoint) is the committed library this recording work builds on. The [later Audio follow-ups](#later-audio-follow-ups) stay a backlog except for the Audio library recorder. The [iPhone Audio library plan](#iphone-audio-library-plan) is the spec that library checkpoint implements. The [iPhone note toolbar and transition checkpoint](#iphone-note-toolbar-and-transition-checkpoint) records the installed note UI. The [production laugh detection install](#production-install-of-laugh-detection), the [laugh detection review](#laugh-detection-review), the [laugh analysis plan](architecture/laugh-analysis.md), the [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+
+## iPhone recording card checkpoint
+
+On December 14, 2026, Johnny confirmed the in-progress note card and the recording-sheet motion on the physical Swift Notes test app. This commit records that confirmation. Leave the three `DEVELOPMENT_TEAM = GW487VFKLS` lines in `macos/Notes.xcodeproj/project.pbxproj` and untracked `xcuserdata` unstaged. Do not quit production Notes at `~/Applications/Notes.app` or open its database, recordings, or backups. Leave Notes Dev PID `15252` alone. Leave the three review NotesPhone processes alone: PID `41327` on Swift Notes Physical Refinement QA (`7296EC22-1B68-4474-9CE7-3BF134C1D052`), PID `95062` on iPhone 18 Pro `BEC89F44-ACD3-458F-A7A3-E6F8160963B8`, and PID `96835` on Swift Notes iPhone UI Review (`45BBE496-B506-415D-B9B5-875313B7FD7F`). Do not uninstall the Swift Notes test app. Transcription, trimming, LLM features, the First Letter mobile UI, and a way to add an existing library recording to a note stay out. Select Files row spacing and the Select Files trash button stay in the backlog.
+
+The next session is the [Audio library recorder](#next-session-audio-library-recorder).
+
+### Installed build
+
+Jonathan’s iPhone, iPhone 16 Pro, UDID `00008140-001C5D941444801C`. Bundle ID `com.pythonidaer.notes.swift.ios`. Signed app `/tmp/notes-phone-recorder/Build/Products/Debug-iphoneos/NotesPhone.app`. Team `GW487VFKLS`, Apple Development: Jonathan M Hammond (`7J88Z8TKWT`), CDHash `90c2f1ee0c2694bf18b24b0eec6981455dfb35ba`. Immediately before install, the test app was still PID `9310` in bundle directory `A5608C8A-AD70-4BA3-8274-567C72CA8ACB`. This build was installed over that app into `F16CEBF3-B7DE-40CE-A17A-640880699D4E` and launched as PID `9443`. The app was not deleted.
+
+The app contains editor assets `index-DPRdKNMH.js` and `index-BKhTj8PR.css`. `npm run test:editor` passed 13 tests. The device build succeeded and strict signature verification passed. The full serial `npm run test:dev` suite was not run. The NotesPhone UI test that opens New Recording and deletes it was not rerun.
+
+After launch, a copy of the sandbox database `Library/Application Support/Sample Notes.sqlite` was integrity ok, schema 2, 18 notes, and 5 folders. **Test** (`b33ae5c9-4ba8-4a6f-bfba-d1e5b1ab41f4`) still has body SHA-256 `f4a11a3c7af83399215d820488b541531c62aac1be102b7c46870002b776d20a`. The body is “This jd a test” and one New Recording figure, `d8f2c15a-ee46-4fe3-9daf-6ddaeb50781a.m4a` (261 KB, modified 8:46 PM). The same seven files were in `Library/Application Support/note-audio` before and after this install. This install did not write a recording or change that note. Production Notes was still PID `98708`, started at 5:03 PM, at `~/Applications/Notes.app`. Its database, recordings, and backups were not opened or written. Notes Dev PID `15252` and the three review NotesPhone processes were still running.
+
+### Confirmed on the phone
+
+Johnny retested **Test** and said everything looks good.
+
+1. **Recording card.** With the sheet pulled down, the card shows red **Pause** in the same black pill as Play. Under the creation time, the whole seconds stay red and advance, such as `00:13`.
+2. **Paused, unsaved card.** Pause without the checkmark shows a red rounded stop square and red **Resume** in that pill. The elapsed time under the creation time is the usual gray, such as `00:06`. Pause and Resume on the card control the take. The red square saves it, the same as the checkmark. Tapping the rest of the card opens the sheet.
+3. **Sheet motion.** The timer and the waveform had been stepping because `advanceClock` copied `capture.recordedTime`, which changes only when an audio buffer arrives, about every 40 milliseconds. The bar drawing was left as it was. While recording, the sheet clock and the bars follow the wall clock at the display refresh. While playing, they sample the player on that same refresh.
+
+## Next session: Audio library recorder
+
+Record a file from the Audio screen into the phone’s development audio library. It does not belong to a note. Do not add a way to attach an existing library file to a note. Do not start transcription, trimming, LLM features, or the First Letter mobile UI. Select Files row spacing and the Select Files trash button stay in the backlog.
+
+`PhoneAudioScreen` currently gives the search capsule the full bottom width. Note lists keep that capsule to the left of `PhoneComposeButton` (`PhoneGlassButton`, `square.and.pencil`, 52 points). Audio should use that same arrangement. The circle shows `waveform`, in the same liquid-glass style and ink color as New Note. The search field keeps the identifier `audio-search` and still filters the library. It does not open Folders search.
+
+**New Recording** in the top-right ellipsis (`PhoneAudioOptions`, currently `showsRecordingInfo`) opens that same recorder. Remove the “Audio recording will be available in the iPhone device trial.” alert.
+
+The sheet is the note recorder already on the phone: **New Recording**, the date and running time, the red waveform and yellow playhead, the large timer, 15-second back, play, and 15-second forward, the glass ellipsis, and the yellow check. Idle shows the red record button. A paused take shows **RESUME**. The speech bubble can remain, with no transcription behind it.
+
+This recorder has no note card. Do not add swipe-down, and do not invent a collapsed in-progress control on the Audio screen. Leaving the app saves the take and counts as completing it. The saved file is a normal library row in the sandbox `note-audio` directory, with a display name, and it is not inserted into a note. The checkmark remains the way to finish while the sheet is open. Confirm the file is in that sandbox, and that no note body changed, before saying a recording is ready. The production library stays closed.
+
+Confirm the live test-app process before replacing it. Install over the app. Never delete it. The last installed process was PID `9443` in bundle directory `F16CEBF3-B7DE-40CE-A17A-640880699D4E`.
 
 ## iPhone note recording checkpoint
 
@@ -95,7 +131,7 @@ The Audio screen then gained the same top-right glass ellipsis as a folder. The 
 
 ### Later Audio follow-ups
 
-Recorded on December 14, 2026, after the options menu was on the phone. The note recorder in the last bullet was started after this list was written. Its install and the remaining card bugs are the [iPhone note recording checkpoint](#iphone-note-recording-checkpoint). That is the next session. The rest of this list stays a backlog. Transcription, trimming, and LLM features wait until recording works and he has tried it on the physical test app.
+Recorded on December 14, 2026, after the options menu was on the phone. The note recorder was confirmed in the [iPhone recording card checkpoint](#iphone-recording-card-checkpoint). The first bullet below is the [next session](#next-session-audio-library-recorder). The rest of this list stays a backlog. Transcription, trimming, and LLM features stay out.
 
 - The Audio search capsule spans the bottom width. Note lists keep search to the left of the liquid-glass New Note circle (`PhoneComposeButton`, `square.and.pencil`, 52 points). Audio should use that arrangement with a `waveform` in a liquid-glass circle. That button and **New Recording** in the ellipsis open the same recorder.
 - **Select Files** pulls rows closer together because the selection circle is smaller than the play/pause control. Keep the circle at its current size and keep each row in the same place as in the playback list.

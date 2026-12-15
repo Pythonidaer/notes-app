@@ -73,11 +73,16 @@ final class PhoneNoteRecording: ObservableObject {
     private var didInsert = false
     private var didSave = false
     private var clock: Timer?
+    /// Wall-clock start of the segment being captured. Nil while the take is paused.
+    private var segmentAnchor: Date?
+    /// Audio already captured when `segmentAnchor` was set, including earlier segments.
+    private var timeAtSegmentStart: TimeInterval = 0
+    /// Whole second last written on the in-progress note card.
+    private var cardSecond = -1
     private var player: AVPlayer?
     private var playbackEnd: NSObjectProtocol?
     private var previewRequest = 0
     private var interruption: NSObjectProtocol?
-    private var metadataTick = 0
 
     init(noteID: String, library: PhoneLibrary, editor: PhoneEditor) {
         self.noteID = noteID
@@ -90,6 +95,10 @@ final class PhoneNoteRecording: ObservableObject {
         savedFileURL = nil
         capture.onInputLost = { [weak self] in
             self?.pauseCapture(reason: VoiceRecorderFailure.interrupted.message)
+        }
+        editor.onLiveRecording = { [weak self] path, command in
+            guard let self, path == self.storagePath else { return }
+            self.handleCardCommand(command)
         }
     }
 
@@ -124,6 +133,23 @@ final class PhoneNoteRecording: ObservableObject {
 
     var position: TimeInterval {
         phase == .paused || phase == .playing ? playbackTime : recordedTime
+    }
+
+    /// Time for the sheet clock and waveform.
+    ///
+    /// While recording, this follows the wall clock from the start of the current segment.
+    /// `capture.recordedTime` changes only when an audio buffer arrives, about every 40 milliseconds,
+    /// so copying it into the view steps the timer and the bars. The bar geometry is unchanged;
+    /// it already places each bar from this time.
+    func displayPosition(at date: Date) -> TimeInterval {
+        if phase == .recording, let segmentAnchor {
+            return max(0, timeAtSegmentStart + date.timeIntervalSince(segmentAnchor))
+        }
+        if phase == .playing, let seconds = player?.currentTime().seconds, seconds.isFinite {
+            let clamped = max(0, seconds)
+            return recordedTime > 0 ? min(clamped, recordedTime) : clamped
+        }
+        return position
     }
 
     var subtitle: String {
@@ -161,6 +187,10 @@ final class PhoneNoteRecording: ObservableObject {
     func togglePlayback() {
         guard canReview else { return }
         if phase == .playing {
+            if let seconds = player?.currentTime().seconds, seconds.isFinite {
+                let clamped = max(0, seconds)
+                playbackTime = recordedTime > 0 ? min(clamped, recordedTime) : clamped
+            }
             player?.pause()
             phase = .paused
             return
@@ -203,6 +233,21 @@ final class PhoneNoteRecording: ObservableObject {
         Task { await finishAndKeep() }
     }
 
+    /// Pause, resume, or stop pressed on the in-progress note card.
+    private func handleCardCommand(_ command: String) {
+        guard !reviewsSavedFile, !isFinished else { return }
+        switch command {
+        case "pause":
+            if phase == .recording { pauseCapture(reason: nil) }
+        case "resume":
+            if phase == .paused || phase == .playing { resumeCapture() }
+        case "stop":
+            save()
+        default:
+            break
+        }
+    }
+
     func discard() {
         if reviewsSavedFile {
             clock?.invalidate()
@@ -222,9 +267,8 @@ final class PhoneNoteRecording: ObservableObject {
         removeInterruptionObserver()
         if didInsert {
             editor.removeAudio(storagePath: storagePath)
-            editor.recordingStoragePath = nil
-            editor.liveRecordingDuration = nil
         }
+        releaseLiveCard()
         didSave = true
         onFinished?()
     }
@@ -243,7 +287,7 @@ final class PhoneNoteRecording: ObservableObject {
             capture.discard()
             releaseMicrophone()
             removeInterruptionObserver()
-            editor.recordingStoragePath = nil
+            releaseLiveCard()
             didSave = true
         }
     }
@@ -279,8 +323,10 @@ final class PhoneNoteRecording: ObservableObject {
             editor.stopNoteAudio()
             try capture.startSegment(in: directory)
             phase = .recording
+            beginSegmentClock()
             editor.recordingStoragePath = storagePath
             editor.liveRecordingDuration = 0
+            editor.liveRecordingActivity = "recording"
             observeInterruptions()
             startClock()
             if !didInsert {
@@ -299,7 +345,9 @@ final class PhoneNoteRecording: ObservableObject {
             editor.stopNoteAudio()
             try capture.startSegment(in: directory)
             phase = .recording
+            beginSegmentClock()
             startClock()
+            pushMetadata()
         } catch {
             errorMessage = message(for: error)
         }
@@ -315,6 +363,7 @@ final class PhoneNoteRecording: ObservableObject {
         recordedTime = capture.recordedTime
         levels.append(contentsOf: capture.takeLevels())
         playbackTime = recordedTime
+        segmentAnchor = nil
         phase = recordedTime > 0.05 ? .paused : .idle
         if phase == .paused { preparePreview() }
         pushMetadata()
@@ -424,8 +473,7 @@ final class PhoneNoteRecording: ObservableObject {
                 didInsert = true
             }
             try library.rememberRecording(named: title, storagePath: storagePath)
-            editor.recordingStoragePath = nil
-            editor.liveRecordingDuration = nil
+            releaseLiveCard()
             editor.showAudioCard(path: storagePath, duration: recordedTime, missing: false, key: storagePath)
             capture.discard()
             releaseMicrophone()
@@ -436,9 +484,11 @@ final class PhoneNoteRecording: ObservableObject {
             onFinished?()
         } catch {
             try? FileManager.default.removeItem(at: destination)
+            segmentAnchor = nil
             phase = recordedTime > 0.05 ? .paused : .idle
             errorMessage = message(for: error)
             if phase == .paused { preparePreview() }
+            pushMetadata()
         }
     }
 
@@ -495,6 +545,20 @@ final class PhoneNoteRecording: ObservableObject {
         }
     }
 
+    private func releaseLiveCard() {
+        segmentAnchor = nil
+        editor.recordingStoragePath = nil
+        editor.liveRecordingDuration = nil
+        editor.liveRecordingActivity = nil
+        editor.onLiveRecording = nil
+    }
+
+    /// Records the audio length at this instant. Later frames add wall-clock time since then.
+    private func beginSegmentClock() {
+        timeAtSegmentStart = capture.recordedTime
+        segmentAnchor = Date()
+    }
+
     private func startClock() {
         guard clock == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -509,22 +573,33 @@ final class PhoneNoteRecording: ObservableObject {
         if capture.isCapturing {
             let fresh = capture.takeLevels()
             if !fresh.isEmpty { levels.append(contentsOf: fresh) }
-            recordedTime = capture.recordedTime
-            editor.liveRecordingDuration = recordedTime
             if let failure = capture.takeWriteFailure() {
                 pauseCapture(reason: message(for: failure))
                 return
             }
-            metadataTick += 1
-            if metadataTick % 15 == 0 { pushMetadata() }
+            // The note card shows whole seconds, so it updates when that second changes.
+            // The sheet clock does not read this value while the take is rolling.
+            let audioTime = capture.recordedTime
+            let whole = Int(max(0, audioTime))
+            if whole != cardSecond {
+                cardSecond = whole
+                recordedTime = audioTime
+                pushMetadata()
+            }
         } else if phase == .playing, let seconds = player?.currentTime().seconds, seconds.isFinite {
-            playbackTime = min(max(0, seconds), recordedTime)
+            let next = min(max(0, seconds), recordedTime > 0 ? recordedTime : max(0, seconds))
+            if Int(next) != Int(playbackTime) {
+                playbackTime = next
+            }
         }
     }
 
     private func pushMetadata() {
+        let activity = phase == .recording ? "recording" : "paused"
+        cardSecond = Int(max(0, recordedTime))
         editor.liveRecordingDuration = recordedTime
-        editor.showAudioCard(path: storagePath, duration: recordedTime, missing: true, key: nil)
+        editor.liveRecordingActivity = activity
+        editor.showAudioCard(path: storagePath, duration: recordedTime, missing: true, key: nil, activity: activity)
     }
 
     private func observeInterruptions() {
@@ -600,19 +675,7 @@ struct PhoneAudioRecorderScreen: View {
             .padding(.top, 28)
             .padding(.horizontal, 24)
 
-            RecordingWaveform(levels: recording.levels, position: recording.position, canScrub: recording.canReview,
-                              scrub: recording.scrub(to:))
-                .padding(.top, 26)
-
-            Spacer(minLength: 20)
-
-            Text(PhoneRecordingTime.clock(recording.position))
-                .font(.system(size: 48, weight: .medium, design: .rounded))
-                .foregroundStyle(.white)
-                .monospacedDigit()
-                .accessibilityIdentifier("recording-clock")
-
-            Spacer(minLength: 16)
+            RecordingPlayhead(recording: recording)
 
             HStack {
                 transportButton("gobackward.15", label: "Back 15 Seconds") { recording.skip(by: -15) }
@@ -798,6 +861,32 @@ struct PhoneAudioRecorderScreen: View {
 private struct SharedAudioFile: Identifiable {
     let url: URL
     var id: String { url.path }
+}
+
+/// Sheet waveform and hundredths clock. The playhead time advances with the display refresh.
+private struct RecordingPlayhead: View {
+    @ObservedObject var recording: PhoneNoteRecording
+
+    var body: some View {
+        let moving = recording.phase == .recording || recording.phase == .playing
+        TimelineView(.animation(minimumInterval: 1.0 / 120.0, paused: !moving)) { context in
+            let playhead = recording.displayPosition(at: context.date)
+            VStack(spacing: 0) {
+                RecordingWaveform(levels: recording.levels, position: playhead, canScrub: recording.canReview,
+                                  scrub: recording.scrub(to:))
+                    .padding(.top, 26)
+                Spacer(minLength: 20)
+                Text(PhoneRecordingTime.clock(playhead))
+                    .font(.system(size: 48, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("recording-clock")
+                Spacer(minLength: 16)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transaction { $0.disablesAnimations = true }
+        }
+    }
 }
 
 /// Red bars scroll under a fixed yellow playhead. One second is 96 points, matching the Notes ruler.
