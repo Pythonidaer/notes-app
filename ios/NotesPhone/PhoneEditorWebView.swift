@@ -707,9 +707,22 @@ struct PhoneEditorWebView: UIViewRepresentable {
         let forward = PhoneSymbolImage.dataURL("goforward.15", pointSize: 28)
         let play = PhoneSymbolImage.dataURL("play.fill", pointSize: 22)
         let pause = PhoneSymbolImage.dataURL("pause.fill", pointSize: 20)
+        // Apple Notes draws this return arrow on the Preview line. A drawn substitute stays a plain left arrow.
+        let preview = PhoneSymbolImage.dataURL("arrow.uturn.backward", pointSize: 15)
         return """
         const symbols = document.createElement("style");
         symbols.textContent = `
+          html[data-phone-notes="1"] .noteText .nn-audio-preview-mark {
+            background-color: currentColor;
+            -webkit-mask-image: url("\(preview)");
+            mask-image: url("\(preview)");
+            -webkit-mask-repeat: no-repeat;
+            mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            mask-position: center;
+            -webkit-mask-size: contain;
+            mask-size: contain;
+          }
           html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-skip[aria-label="Back 15 Seconds"] {
             background-image: url(\(back));
           }

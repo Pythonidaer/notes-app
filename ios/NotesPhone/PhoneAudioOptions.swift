@@ -155,6 +155,7 @@ struct PhoneAudioOptionsPresentation {
     let arrangement: Binding<PhoneAudioArrangement>
     let newRecording: () -> Void
     let selectFiles: () -> Void
+    let transcribeMissing: () -> Void
 }
 
 struct PhoneAudioOptions: View {
@@ -163,6 +164,7 @@ struct PhoneAudioOptions: View {
     let trailingInset: CGFloat
     let newRecording: () -> Void
     let selectFiles: () -> Void
+    let transcribeMissing: () -> Void
     let dismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -224,6 +226,8 @@ struct PhoneAudioOptions: View {
         panel {
             menuButton("New Recording", symbol: "mic", action: newRecording)
                 .accessibilityIdentifier("audio-new-recording")
+            menuButton("Transcribe Missing Audio", symbol: "quote.bubble", action: transcribeMissing)
+                .accessibilityIdentifier("transcribe-missing-audio")
             menuDivider
             menuButton("Select Files", symbol: "checkmark.circle", action: selectFiles)
             menuButton("Sort By", symbol: "arrow.up.arrow.down", detail: arrangement.field.title,

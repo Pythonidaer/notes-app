@@ -11,7 +11,13 @@ import {
   removeAudioTransaction,
   renameAudioTransaction,
 } from "./audioCommands.js";
-import { audioDate, audioDuration, audioLabel, newAudioAttributes, phoneAudioPreviewText } from "./audioCard.js";
+import {
+  audioDate,
+  audioDuration,
+  audioLabel,
+  newAudioAttributes,
+  phoneAudioPreviewText,
+} from "./audioCard.js";
 import { extensions } from "./extensions.js";
 
 const schema = getSchema(extensions);

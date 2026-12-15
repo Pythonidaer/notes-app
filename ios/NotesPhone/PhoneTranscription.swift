@@ -16,11 +16,14 @@ final class PhoneTranscription: ObservableObject {
     private struct Job {
         var path: String
         var url: URL
+        var replacing: Bool
+        var generation: Int
     }
 
     private var queue: [Job] = []
     private var activePath: String?
     private var pumping = false
+    private var generation: [String: Int] = [:]
 
     private init() {}
 
@@ -44,19 +47,51 @@ final class PhoneTranscription: ObservableObject {
         messages[storagePath]
     }
 
+    func isWorking(on storagePath: String) -> Bool {
+        activePath == storagePath || queue.contains { $0.path == storagePath }
+    }
+
     /// Recognizes `url` unless this path already has a transcript or is already queued.
     /// A promoted file is recognized before files that are only waiting in the library.
     func prepare(storagePath: String, url: URL, promoted: Bool = false) {
         guard !storagePath.isEmpty else { return }
         if transcripts[storagePath] != nil || activePath == storagePath { return }
         if let index = queue.firstIndex(where: { $0.path == storagePath }) {
-            if promoted, index > 0 {
+            if promoted, index > 0, !queue[index].replacing {
                 let job = queue.remove(at: index)
                 queue.insert(job, at: 0)
             }
             return
         }
-        let job = Job(path: storagePath, url: url)
+        enqueue(storagePath: storagePath, url: url, replacing: false, promoted: promoted)
+    }
+
+    /// Recognizes `url` again and replaces the transcript saved for this file.
+    func transcribeAgain(storagePath: String, url: URL) {
+        guard !storagePath.isEmpty else { return }
+        let next = (generation[storagePath] ?? 0) + 1
+        generation[storagePath] = next
+        transcripts[storagePath] = nil
+        messages[storagePath] = "Transcribing"
+        queue.removeAll { $0.path == storagePath }
+        queue.insert(Job(path: storagePath, url: url, replacing: true, generation: next), at: 0)
+        if activePath != storagePath { pump() }
+    }
+
+    /// Queues each file that does not already have a transcript. A saved sidecar is reused.
+    func transcribeMissing(_ items: [AudioLibraryItem]) {
+        for item in items where !hasTranscript(for: item.storagePath) {
+            prepare(storagePath: item.storagePath, url: item.fileURL)
+        }
+    }
+
+    private func enqueue(storagePath: String, url: URL, replacing: Bool, promoted: Bool) {
+        let job = Job(
+            path: storagePath,
+            url: url,
+            replacing: replacing,
+            generation: generation[storagePath] ?? 0
+        )
         if promoted { queue.insert(job, at: 0) } else { queue.append(job) }
         pump()
     }
@@ -79,78 +114,80 @@ final class PhoneTranscription: ObservableObject {
         let root = PhoneAudioSamples.managedRoot
         do {
             let transcript = try await TranscriptionService.transcribe(
-                fileAt: job.url, storagePath: job.path, cacheRoot: root
+                fileAt: job.url, storagePath: job.path, cacheRoot: job.replacing ? nil : root
             )
-            let saved = try TranscriptStorage.saveIfNeeded(transcript, in: root)
+            guard job.generation == generation[job.path] ?? 0 else { return }
+            let saved: AudioTranscript
+            if job.replacing {
+                try TranscriptStorage.save(transcript, in: root)
+                saved = transcript
+            } else {
+                saved = try TranscriptStorage.saveIfNeeded(transcript, in: root)
+            }
             transcripts[job.path] = saved
             messages[job.path] = nil
             NotificationCenter.default.post(
                 name: .phoneTranscriptUpdated, object: nil, userInfo: ["path": job.path]
             )
         } catch is CancellationError {
+            guard job.generation == generation[job.path] ?? 0 else { return }
             messages[job.path] = nil
         } catch {
+            guard job.generation == generation[job.path] ?? 0 else { return }
             messages[job.path] = error.localizedDescription
         }
     }
 }
 
-/// Transcript for a saved recording. Scrolling it away hides the clock and transport.
+/// The saved recording's transcript. Scrolling down moves the clock and transport away.
 struct PhoneSavedTranscript: View {
     @ObservedObject var recording: PhoneNoteRecording
+    @Binding var controlsAway: Bool
+    @Binding var query: String
     @ObservedObject private var transcription = PhoneTranscription.shared
-    @State private var scrolled = false
-    @State private var showsSearch = false
-    @State private var query = ""
+    @State private var lastOffset: CGFloat = 0
+    @State private var travel: CGFloat = 0
+    @State private var acceptScroll = true
+    @State private var primedScroll = false
 
     var body: some View {
         let paragraphs = transcription.segments(for: recording.storagePath)
-        ZStack(alignment: .bottom) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if paragraphs.isEmpty {
-                        Text(transcription.message(for: recording.storagePath) ?? "Transcribing")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if paragraphs.isEmpty {
+                    Text(transcription.message(for: recording.storagePath) ?? "Transcribing")
+                        .font(.body)
+                        .foregroundStyle(Color(white: 0.62))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, segment in
+                        Text(segment.text)
                             .font(.body)
-                            .foregroundStyle(Color(white: 0.62))
+                            .foregroundStyle(matches(segment.text) ? Color.white : Color(white: 0.38))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, segment in
-                            Text(segment.text)
-                                .font(.body)
-                                .foregroundStyle(matches(segment.text) ? Color.white : Color(white: 0.38))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 22)
-                .padding(.bottom, scrolled ? 96 : 230)
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear.preference(
-                            key: TranscriptScrollOffset.self,
-                            value: geometry.frame(in: .named("savedTranscript")).minY
-                        )
                     }
                 }
             }
-            .coordinateSpace(name: "savedTranscript")
-            .onPreferenceChange(TranscriptScrollOffset.self) { offset in
-                let next = offset < -28
-                if next != scrolled {
-                    scrolled = next
-                    if !next { showsSearch = false }
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 8)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.preference(
+                        key: TranscriptScrollOffset.self,
+                        value: geometry.frame(in: .named("savedTranscript")).minY
+                    )
                 }
-            }
-            .accessibilityIdentifier("recording-transcript")
-
-            if scrolled {
-                searchControl
-                    .padding(.bottom, 18)
-            } else {
-                playbackControls
             }
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .coordinateSpace(name: "savedTranscript")
+        .onPreferenceChange(TranscriptScrollOffset.self) { minY in
+            if #available(iOS 18, *) { return }
+            followScroll(-minY)
+        }
+        .modifier(TranscriptOffsetTracker(follow: followScroll))
+        .accessibilityIdentifier("recording-transcript")
         .onAppear {
             if let url = recording.reviewFileURL {
                 transcription.prepare(storagePath: recording.storagePath, url: url, promoted: true)
@@ -158,71 +195,39 @@ struct PhoneSavedTranscript: View {
         }
     }
 
-    private var playbackControls: some View {
-        VStack(spacing: 18) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: recording.phase != .playing)) { context in
-                Text(PhoneRecordingTime.clock(recording.displayPosition(at: context.date)))
-                    .font(.system(size: 48, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("recording-clock")
-            }
-            HStack {
-                control("gobackward.15", label: "Back 15 Seconds") { recording.skip(by: -15) }
-                Spacer()
-                control(recording.phase == .playing ? "pause.fill" : "play.fill",
-                        label: recording.phase == .playing ? "Pause" : "Play", size: 30) {
-                    recording.togglePlayback()
-                }
-                Spacer()
-                control("goforward.15", label: "Forward 15 Seconds") { recording.skip(by: 15) }
-            }
-            .disabled(!recording.canReview)
-            .foregroundStyle(recording.canReview ? Color.white : Color(white: 0.38))
-            HStack {
-                Image(systemName: "text.bubble")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
-                    .phoneGlass(in: Circle(), interactive: true)
-                    .accessibilityLabel("Transcript")
-                Spacer()
-            }
+    /// `offset` grows as the transcript scrolls down. That translates the controls away.
+    /// Scrolling back up brings them back. The title stays outside this view.
+    private func followScroll(_ offset: CGFloat) {
+        let delta = offset - lastOffset
+        lastOffset = offset
+        guard primedScroll else {
+            primedScroll = true
+            return
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 8)
-        .background {
-            LinearGradient(colors: [.clear, .black, .black], startPoint: .top, endPoint: .bottom)
-                .frame(height: 250)
-                .allowsHitTesting(false)
+        guard acceptScroll else { return }
+        if offset < 8 {
+            travel = 0
+            setControlsAway(false)
+            return
+        }
+        travel += delta
+        if travel > 36 {
+            travel = 0
+            setControlsAway(true)
+        } else if travel < -36 {
+            travel = 0
+            setControlsAway(false)
         }
     }
 
-    private var searchControl: some View {
-        VStack(spacing: 10) {
-            if showsSearch {
-                TextField("Search transcript", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-                    .background(Color(white: 0.16), in: Capsule())
-                    .foregroundStyle(.white)
-                    .accessibilityLabel("Search transcript")
-            }
-            Button {
-                showsSearch.toggle()
-            } label: {
-                Label("Search", systemImage: "magnifyingglass")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(PhonePalette.confirmation, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("transcript-search")
+    private func setControlsAway(_ away: Bool) {
+        guard away != controlsAway else { return }
+        controlsAway = away
+        acceptScroll = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(420))
+            acceptScroll = true
         }
-        .padding(.horizontal, 24)
     }
 
     private func matches(_ text: String) -> Bool {
@@ -230,16 +235,21 @@ struct PhoneSavedTranscript: View {
         guard !term.isEmpty else { return true }
         return text.localizedStandardContains(term)
     }
+}
 
-    private func control(_ symbol: String, label: String, size: CGFloat = 26, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .regular))
-                .frame(width: 52, height: 44)
-                .contentShape(Rectangle())
+private struct TranscriptOffsetTracker: ViewModifier {
+    var follow: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y
+            } action: { _, offset in
+                follow(offset)
+            }
+        } else {
+            content
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }
 

@@ -496,9 +496,9 @@ const noteAudio = Node.create({
       previewLine.className = "nn-audio-preview-line";
       const previewMark = document.createElement("span");
       previewMark.className = "nn-audio-preview-mark";
-      previewMark.textContent = "“";
       previewMark.setAttribute("aria-hidden", "true");
       const previewText = document.createElement("span");
+      previewText.className = "nn-audio-preview-text";
       previewLine.append(previewMark, previewText);
       preview.append(previewLabel, previewLine);
 

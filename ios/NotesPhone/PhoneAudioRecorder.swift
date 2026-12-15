@@ -524,9 +524,18 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
             playbackTime = 0
             await player?.seek(to: .zero)
         }
+        // The card sets playback before Play. Opening this sheet and pressing Play skips that,
+        // so the clock runs while the ringer switch mutes the audio.
+        activatePlaybackSession()
         player?.play()
         phase = .playing
         startClock()
+    }
+
+    private func activatePlaybackSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
     }
 
     private func movePlayhead(to time: TimeInterval) {
@@ -793,13 +802,18 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
     }
 }
 
-/// The recorder sheet from Apple Notes. Transcription behind the speech bubble is later work.
+/// The recorder sheet from Apple Notes. A saved file opens on its transcript.
 struct PhoneAudioRecorderScreen: View {
     @ObservedObject var recording: PhoneNoteRecording
     var onCreatedNote: (String) -> Void = { _ in }
     var onFinished: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trim: PhoneTrimClip?
+    @State private var showsTranscript = true
+    @State private var controlsAway = false
+    @State private var transcriptQuery = ""
+    @State private var showsTranscriptSearch = false
     @ObservedObject private var transcription = PhoneTranscription.shared
 
     var body: some View {
@@ -874,7 +888,7 @@ struct PhoneAudioRecorderScreen: View {
             .padding(.horizontal, 24)
 
             if recording.reviewsSavedFile {
-                PhoneSavedTranscript(recording: recording)
+                savedReview
             } else {
                 RecordingPlayhead(recording: recording)
 
@@ -914,6 +928,176 @@ struct PhoneAudioRecorderScreen: View {
         }
     }
 
+    /// Transcript or waveform above one solid clock and transport. Scrolling the transcript
+    /// translates that bar down, and scrolling back translates it up. The title stays put.
+    /// The fades sit on this column, not on the scrolling text, so they stay glued to the bar.
+    private var savedReview: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                Group {
+                    if showsTranscript {
+                        PhoneSavedTranscript(
+                            recording: recording,
+                            controlsAway: $controlsAway,
+                            query: $transcriptQuery
+                        )
+                    } else {
+                        savedWaveform
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if showsTranscript && controlsAway {
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.transcriptTopFade)
+                        .frame(maxWidth: .infinity)
+                        .allowsHitTesting(false)
+                }
+            }
+            savedChrome
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.36), value: controlsAway)
+        .onChange(of: controlsAway) { _, away in
+            if !away { showsTranscriptSearch = false }
+        }
+    }
+
+    private var savedWaveform: some View {
+        let moving = recording.phase == .playing
+        return TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !moving)) { context in
+            RecordingWaveform(
+                levels: recording.levels,
+                position: recording.displayPosition(at: context.date),
+                canScrub: recording.canReview,
+                barColor: Color(white: 0.92),
+                scrub: recording.scrub(to:)
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("recording-waveform")
+        .accessibilityLabel("Waveform")
+    }
+
+    private static let transcriptTopFade: CGFloat = 52
+    private static let transcriptBottomFade: CGFloat = 40
+
+    /// The bottom fade is the top of this bar. It moves with the clock instead of scrolling away.
+    private var savedChrome: some View {
+        Group {
+            if showsTranscript && controlsAway {
+                transcriptSearch
+                    .frame(maxWidth: .infinity)
+                    .background(Color.black)
+                    .transition(.move(edge: .bottom))
+            } else {
+                savedTransport
+                    .background(Color.black)
+                    .background(alignment: .top) {
+                        if showsTranscript {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black.opacity(0.08), location: 0.42),
+                                    .init(color: .black, location: 1)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                                .frame(height: Self.transcriptBottomFade)
+                                .offset(y: -Self.transcriptBottomFade)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .transition(.move(edge: .bottom))
+            }
+        }
+    }
+
+    private var savedTransport: some View {
+        VStack(spacing: 28) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: recording.phase != .playing)) { context in
+                Text(PhoneRecordingTime.clock(recording.displayPosition(at: context.date)))
+                    .font(.system(size: 32, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("recording-clock")
+            }
+            HStack(spacing: 26) {
+                transportButton("gobackward.15", label: "Back 15 Seconds") { recording.skip(by: -15) }
+                transportButton(recording.phase == .playing ? "pause.fill" : "play.fill",
+                                label: recording.phase == .playing ? "Pause" : "Play",
+                                size: 30) { recording.togglePlayback() }
+                transportButton("goforward.15", label: "Forward 15 Seconds") { recording.skip(by: 15) }
+            }
+            .disabled(!recording.canReview)
+            .foregroundStyle(recording.canReview ? Color.white : Color(white: 0.38))
+            HStack {
+                transcriptButton
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+
+    private var transcriptButton: some View {
+        Button {
+            showsTranscript.toggle()
+            if !showsTranscript { controlsAway = false }
+        } label: {
+            Image(systemName: "text.bubble")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(showsTranscript ? PhonePalette.confirmation : Self.transcriptIdle))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Transcript")
+        .accessibilityValue(showsTranscript ? "Shown" : "Hidden")
+        .accessibilityIdentifier("transcript-toggle")
+    }
+
+    private var transcriptSearch: some View {
+        VStack(spacing: 10) {
+            if showsTranscriptSearch {
+                TextField("Search transcript", text: $transcriptQuery)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(Color(white: 0.16), in: Capsule())
+                    .foregroundStyle(.white)
+                    .accessibilityLabel("Search transcript")
+            }
+            Button {
+                showsTranscriptSearch.toggle()
+            } label: {
+                Label("Search", systemImage: "magnifyingglass")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(PhonePalette.confirmation, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("transcript-search")
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+    }
+
+    private func transcribeRecording() {
+        guard let url = recording.reviewFileURL else { return }
+        showsTranscript = true
+        if transcription.hasTranscript(for: recording.storagePath) {
+            transcription.transcribeAgain(storagePath: recording.storagePath, url: url)
+        } else {
+            transcription.prepare(storagePath: recording.storagePath, url: url, promoted: true)
+        }
+    }
+
     private func openTrim() {
         trim = recording.makeTrimClip()
     }
@@ -932,6 +1116,15 @@ struct PhoneAudioRecorderScreen: View {
             }
             .disabled(!recording.canExport)
             if recording.reviewsSavedFile {
+                Button(action: transcribeRecording) {
+                    Label(
+                        transcription.hasTranscript(for: recording.storagePath) ? "Transcribe Again…" : "Transcribe",
+                        systemImage: transcription.hasTranscript(for: recording.storagePath)
+                            ? "arrow.clockwise" : "quote.bubble"
+                    )
+                }
+                .disabled(transcription.isWorking(on: recording.storagePath))
+                .accessibilityIdentifier("transcribe-recording")
                 Button {
                     Task { await recording.addTranscriptToNote() }
                 } label: {
@@ -1047,6 +1240,7 @@ struct PhoneAudioRecorderScreen: View {
 
     private static let recordRed = Color(red: 1, green: 0.23, blue: 0.19)
     private static let resumeRed = Color(red: 1, green: 0.38, blue: 0.38)
+    private static let transcriptIdle = Color(red: 52 / 255, green: 52 / 255, blue: 54 / 255)
 }
 
 private struct SharedAudioFile: Identifiable {
@@ -1085,6 +1279,7 @@ private struct RecordingWaveform: View {
     var levels: [LevelSample]
     var position: TimeInterval
     var canScrub: Bool
+    var barColor: Color = waveformRed
     var scrub: (TimeInterval) -> Void
 
     @State private var scrubOrigin: TimeInterval?
@@ -1102,7 +1297,7 @@ private struct RecordingWaveform: View {
                         let x = center + CGFloat(sample.time - position) * pointsPerSecond
                         let height = max(2, CGFloat(sample.level) * size.height * 0.78)
                         let rect = CGRect(x: x - 1, y: midY - height / 2, width: 2, height: height)
-                        context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(Self.waveformRed))
+                        context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(barColor))
                     }
                     var line = Path()
                     line.move(to: CGPoint(x: center, y: 10))

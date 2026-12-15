@@ -12,6 +12,7 @@ struct PhoneAudioScreen: View {
     @State private var libraryRecording: PhoneNoteRecording?
     @State private var renameItem: AudioLibraryItem?
     @State private var deleteItem: AudioLibraryItem?
+    @ObservedObject private var transcription = PhoneTranscription.shared
 
     private var visibleItems: [AudioLibraryItem] {
         AudioLibraryInventory.matching(library.audioItems, query: query, sort: AudioLibrarySort())
@@ -205,7 +206,8 @@ struct PhoneAudioScreen: View {
             anchor: optionsButtonFrame,
             arrangement: $arrangement,
             newRecording: openLibraryRecorder,
-            selectFiles: { selectedFiles = [] }
+            selectFiles: { selectedFiles = [] },
+            transcribeMissing: { transcription.transcribeMissing(library.audioItems) }
         ))
     }
 
@@ -283,6 +285,19 @@ struct PhoneAudioScreen: View {
             } label: {
                 Label("Rename", systemImage: "pencil")
             }
+            Button {
+                if transcription.hasTranscript(for: item.storagePath) {
+                    transcription.transcribeAgain(storagePath: item.storagePath, url: item.fileURL)
+                } else {
+                    transcription.prepare(storagePath: item.storagePath, url: item.fileURL, promoted: true)
+                }
+            } label: {
+                Label(
+                    transcription.hasTranscript(for: item.storagePath) ? "Transcribe Again…" : "Transcribe",
+                    systemImage: transcription.hasTranscript(for: item.storagePath) ? "arrow.clockwise" : "quote.bubble"
+                )
+            }
+            .disabled(transcription.isWorking(on: item.storagePath))
             Menu {
                 if item.referencedNotes.isEmpty {
                     Button("Not in any note") {}

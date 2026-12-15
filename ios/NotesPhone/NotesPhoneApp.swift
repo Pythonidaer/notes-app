@@ -139,6 +139,10 @@ private struct PhoneLibraryView: View {
                                           showAudioOptions(nil)
                                           audioOptions.selectFiles()
                                       },
+                                      transcribeMissing: {
+                                          showAudioOptions(nil)
+                                          audioOptions.transcribeMissing()
+                                      },
                                       dismiss: { showAudioOptions(nil) })
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.22, anchor: center).combined(with: .opacity))
                 }

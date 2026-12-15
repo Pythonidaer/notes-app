@@ -633,6 +633,7 @@ final class OfflineNotesTests: XCTestCase {
 
         app.buttons["audio-options"].tap()
         XCTAssertTrue(app.buttons["audio-new-recording"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["transcribe-missing-audio"].exists)
         XCTAssertTrue(app.buttons["Select Files"].exists)
         app.buttons["audio-new-recording"].tap()
         XCTAssertTrue(app.staticTexts["New Recording"].waitForExistence(timeout: 5))
@@ -773,9 +774,12 @@ final class OfflineNotesTests: XCTestCase {
         options.tap()
         let trim = app.buttons["Trim"]
         XCTAssertTrue(trim.waitForExistence(timeout: 3))
-        let addTranscript = app.buttons["Add Transcript to Note"]
+        let transcribe = app.buttons["transcribe-recording"]
+        XCTAssertTrue(transcribe.waitForExistence(timeout: 3))
+        XCTAssertTrue(transcribe.label == "Transcribe" || transcribe.label == "Transcribe Again…")
+        let addTranscript = app.buttons["add-transcript"]
         XCTAssertTrue(addTranscript.exists)
-        XCTAssertFalse(addTranscript.isEnabled)
+        XCTAssertEqual(addTranscript.isEnabled, transcribe.label != "Transcribe")
         let enabled = NSPredicate(format: "isEnabled == true")
         expectation(for: enabled, evaluatedWith: trim)
         waitForExpectations(timeout: 10)
@@ -783,8 +787,51 @@ final class OfflineNotesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Trimming"].waitForExistence(timeout: 3))
         app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Trimming"].waitForNonExistence(timeout: 3))
+        let transcript = app.buttons["transcript-toggle"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 3))
+        XCTAssertEqual(transcript.value as? String, "Shown")
+        XCTAssertTrue(app.descendants(matching: .any)["recording-transcript"].exists)
+        transcript.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["recording-waveform"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["transcript-toggle"].value as? String, "Hidden")
+        app.buttons["transcript-toggle"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["recording-transcript"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["transcript-toggle"].value as? String, "Shown")
         app.buttons["save-recording"].tap()
         XCTAssertTrue(app.webViews.staticTexts["Before the next session"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSavedTranscriptScrollsTheSolidControls() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PhoneScrollTranscriptFixture"]
+        app.launch()
+        app.buttons["folder-studio"].tap()
+        app.buttons["note-studio-check"].tap()
+        let card = app.webViews.staticTexts["Studio room"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        let preview = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Ninety nine bottles")).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        card.tap()
+        let transcript = app.descendants(matching: .any)["recording-transcript"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["transcript-toggle"].value as? String, "Shown")
+        XCTAssertTrue(app.staticTexts["recording-clock"].waitForExistence(timeout: 3))
+        let downStart = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        let downEnd = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18))
+        downStart.press(forDuration: 0.05, thenDragTo: downEnd)
+        XCTAssertTrue(app.buttons["transcript-search"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["transcript-toggle"].exists)
+        let upStart = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        let upEnd = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+        upStart.press(forDuration: 0.05, thenDragTo: upEnd)
+        XCTAssertTrue(app.buttons["transcript-toggle"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["recording-clock"].exists)
+        app.buttons["transcript-toggle"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["recording-waveform"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["recording-clock"].exists)
+        XCTAssertEqual(app.buttons["transcript-toggle"].value as? String, "Hidden")
     }
 
     @MainActor

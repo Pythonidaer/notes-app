@@ -39,6 +39,7 @@ final class PhoneLibrary {
             details = Dictionary(uniqueKeysWithValues: loadedNotes.map { ($0.id, $0) })
             notes = loadedNotes.map(Self.makeSummary)
             database = openedDatabase
+            PhoneScrollTranscriptFixture.installIfRequested()
             refreshAudio()
             loadError = nil
         } catch {

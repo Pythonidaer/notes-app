@@ -226,6 +226,56 @@ enum PhoneAudioSamples {
     }
 }
 
+/// A long studio-room transcript for the scroll check. Normal launches leave the sample without one.
+enum PhoneScrollTranscriptFixture {
+    static let argument = "-PhoneScrollTranscriptFixture"
+
+    static func installIfRequested() {
+        let storagePath = "studio-room.m4a"
+        let root = PhoneAudioSamples.managedRoot
+        guard ProcessInfo.processInfo.arguments.contains(argument) else {
+            removeIfPresent(storagePath: storagePath, in: root)
+            return
+        }
+        let url = root.appendingPathComponent(storagePath)
+        guard let data = try? Data(contentsOf: url) else { return }
+        let lines = [
+            "Ninety nine bottles of beer on the wall, ninety nine bottles of beer.",
+            "Take one down, pass it around, ninety eight bottles of beer on the wall.",
+            "You take one down, pass it around, ninety seven bottles of beer in the world.",
+            "Ninety six bottles of beer on the wall, you take one down and pass it around.",
+            "Ninety five bottles of beer on the wall, ninety five bottles of beer.",
+            "You take one down, pass it around, ninety four bottles of beer on the wall.",
+            "Ninety three bottles of beer in the wall, ninety three bottles of beer.",
+            "You take one down, pass it around, ninety two bottles of beer on the wall.",
+            "Ninety bottles of beer in the wall, ninety bottles of beer.",
+            "You take one down, pass it around, eighty nine bottles of beer on the wall.",
+            "This line stays readable above the clock, with a fade only at the bottom of the text.",
+        ]
+        let transcript = AudioTranscript(
+            storagePath: storagePath,
+            sourceHash: AudioTranscript.sourceHash(of: data),
+            localeIdentifier: "en_US",
+            engine: "Scroll fixture",
+            createdAt: Date(timeIntervalSince1970: 1_765_836_000),
+            segments: lines.enumerated().map { index, text in
+                TranscriptSegment(start: Double(index), duration: 1, text: text)
+            }
+        )
+        try? TranscriptStorage.save(transcript, in: root)
+    }
+
+    /// Removes only the scroll-check sidecar, so a later launch without the argument has no transcript.
+    private static func removeIfPresent(storagePath: String, in root: URL) {
+        guard let url = TranscriptStorage.url(forStoragePath: storagePath, in: root),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8),
+              text.contains("Scroll fixture")
+        else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
 enum PhoneAudioCreatedDate {
     /// Today, the current year, or another year, matching the Audio list.
     static func text(for date: Date?, now: Date = .now, calendar: Calendar = .current) -> String {
