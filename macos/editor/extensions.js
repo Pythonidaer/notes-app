@@ -382,18 +382,65 @@ const noteAudio = Node.create({
         play.append(text);
       }
 
+      function skipButton(delta, label) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "nn-audio-skip";
+        button.setAttribute("aria-label", label);
+        const text = document.createElement("span");
+        text.textContent = "15";
+        button.append(text);
+        button.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const handler = window.webkit?.messageHandlers?.audioSkip;
+          if (!handler || !path) return;
+          handler.postMessage(JSON.stringify({
+            generation: audioGeneration,
+            storagePath: path,
+            fileName: audioLabel(current.attrs),
+            uploadedAt: current.attrs.uploadedAt || "",
+            delta,
+          }));
+        });
+        return button;
+      }
+
+      const transport = document.createElement("div");
+      transport.className = "nn-audio-transport";
+      transport.append(skipButton(-15, "Back 15 Seconds"), play, skipButton(15, "Forward 15 Seconds"));
+
       let metadata;
+      function audioClock(seconds) {
+        const whole = Math.max(0, Math.floor(Number(seconds) || 0));
+        const minutes = Math.floor(whole / 60);
+        const secs = whole % 60;
+        if (minutes >= 60) {
+          return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+        }
+        return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      }
+
       function showPlayState() {
-        const active = metadata && metadata.key === audioPlayback?.key;
-        const playing = active && audioPlayback.isPlaying;
-        const duration = (active && audioPlayback.duration) || metadata?.duration;
+        const phone = document.documentElement.dataset.phoneNotes === "1";
+        const active = Boolean(metadata && metadata.key === audioPlayback?.key);
+        // Phone transport follows the file Play opened. Metadata for a recording has no
+        // playback key, and requiring that key removed nn-audio-expanded after every Play.
+        const showsThisCard = phone ? phoneTransportKey === path : active;
+        const playing = showsThisCard && Boolean(audioPlayback?.isPlaying);
+        const duration = (showsThisCard && audioPlayback?.duration) || metadata?.duration;
         const label = playing ? "Pause" : "Play";
         if (play.getAttribute("aria-label") !== label) play.setAttribute("aria-label", label);
         const missing = Boolean(metadata?.missing);
         if (play.disabled !== missing) play.disabled = missing;
-        const details = duration
-          ? `Audio · ${active ? `${audioDuration(audioPlayback.elapsed)} / ` : ""}${audioDuration(duration)}`
-          : "Audio";
+        const expanded = phone && showsThisCard;
+        figure.classList.toggle("nn-audio-expanded", expanded);
+        transport.classList.toggle("nn-audio-expanded", expanded);
+        const details = expanded
+          ? `${audioClock(audioPlayback.elapsed)} / ${audioClock(duration)}`
+          : (duration
+            ? `Audio · ${!phone && active ? `${audioDuration(audioPlayback.elapsed)} / ` : ""}${audioDuration(duration)}`
+            : "Audio");
         if (meta.textContent !== details) meta.textContent = details;
       }
 
@@ -436,8 +483,21 @@ const noteAudio = Node.create({
         event.stopPropagation();
         postAudioMessage("audioToggle");
       });
+      figure.addEventListener("pointerdown", () => {
+        document.documentElement.dataset.audioCardTouch = "1";
+      });
+      figure.addEventListener("pointerup", () => {
+        window.setTimeout(() => {
+          delete document.documentElement.dataset.audioCardTouch;
+        }, 400);
+      });
+      figure.addEventListener("pointercancel", () => {
+        delete document.documentElement.dataset.audioCardTouch;
+      });
       figure.addEventListener("click", (event) => {
-        if (event.target instanceof Element && event.target.closest(".nn-audio-play")) return;
+        if (event.target instanceof Element && event.target.closest("button")) return;
+        event.preventDefault();
+        event.stopPropagation();
         postAudioMessage("audioSelected");
       });
 
@@ -453,7 +513,7 @@ const noteAudio = Node.create({
 
       showAttrs(node.attrs);
       showPlayState();
-      figure.append(info, play);
+      figure.append(info, transport);
       return {
         dom: figure,
         update(updated) {
@@ -461,14 +521,16 @@ const noteAudio = Node.create({
           if (updated.attrs.storagePath !== current.attrs.storagePath) return false;
           current = updated;
           showAttrs(updated.attrs);
+          showPlayState();
           return true;
         },
         ignoreMutation() {
           return true;
         },
         stopEvent(event) {
+          if (document.documentElement.dataset.phoneNotes === "1") return true;
           const target = event.target;
-          return target instanceof Element && Boolean(target.closest(".nn-audio-play"));
+          return target instanceof Element && Boolean(target.closest(".nn-audio-play, .nn-audio-skip"));
         },
         destroy() {
           mounted = false;
@@ -483,6 +545,8 @@ const noteAudio = Node.create({
 
 let audioGeneration = 0;
 let audioPlayback;
+// Storage path of the phone card whose skip controls stay visible. Cleared only by an explicit hide.
+let phoneTransportKey = null;
 
 export function setAudioGeneration(generation) {
   audioGeneration = generation;
@@ -491,6 +555,9 @@ export function setAudioGeneration(generation) {
 
 export function setAudioPlayback(state) {
   audioPlayback = state;
+  if (state && Object.prototype.hasOwnProperty.call(state, "showsTransport")) {
+    phoneTransportKey = state.showsTransport ? state.key || null : null;
+  }
   document.dispatchEvent(new Event("notes-audio-playback"));
 }
 

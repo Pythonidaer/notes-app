@@ -370,6 +370,51 @@ final class PhoneLibrary {
         playingAudioID = nil
     }
 
+    /// Deletes a recording after the open note has dropped it. A file still used by another note stays.
+    func deleteRecording(storagePath: String, removedFrom noteID: String) {
+        pauseAudio()
+        let folded = AudioLocator.foldedName(storagePath)
+        if let item = audioItems.first(where: { AudioLocator.foldedName($0.storagePath) == folded }) {
+            if item.referencedNotes.contains(where: { $0.id != noteID }) {
+                refreshAudio()
+                return
+            }
+            try? database?.removeAudioDisplayName(storagePath: item.storagePath)
+            if item.isManaged || item.referencedNotes.isEmpty {
+                try? FileManager.default.removeItem(at: item.fileURL)
+                if let sidecar = PhoneAudioSamples.transcriptSidecar(forStoragePath: item.storagePath) {
+                    try? FileManager.default.removeItem(at: sidecar)
+                }
+            }
+            refreshAudio()
+            return
+        }
+        guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else { return }
+        let managed = PhoneAudioSamples.managedRoot.standardizedFileURL.resolvingSymlinksInPath()
+        let file = url.standardizedFileURL.resolvingSymlinksInPath()
+        let prefix = managed.path.hasSuffix("/") ? managed.path : managed.path + "/"
+        if file.deletingLastPathComponent().path == managed.path || file.path.hasPrefix(prefix) {
+            try? FileManager.default.removeItem(at: file)
+        }
+        try? database?.removeAudioDisplayName(storagePath: storagePath)
+        refreshAudio()
+    }
+
+    /// Remembers the name of a recording that was just written into the sandbox audio folder.
+    func rememberRecording(named name: String, storagePath: String) throws {
+        guard let database else { throw LibraryError.message("The sample library is unavailable.") }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        try database.setAudioDisplayName(trimmed.isEmpty ? RecordedAudio.defaultName : trimmed, storagePath: storagePath)
+        refreshAudio()
+    }
+
+    /// Adds a recording figure when the open editor did not take the insert.
+    func appendRecording(_ audio: RecordedAudio, toNote noteID: String) {
+        guard let note = details[noteID],
+              !note.bodyHTML.contains("data-nn-storage-path=\"\(audio.storagePath)\"") else { return }
+        saveNote(id: noteID, title: note.title, html: note.bodyHTML + audio.figureHTML)
+    }
+
     func renameAudio(_ item: AudioLibraryItem, to name: String) throws {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let database else { return }

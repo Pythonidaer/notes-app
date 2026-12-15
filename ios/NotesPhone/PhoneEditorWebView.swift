@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import WebKit
 
@@ -12,6 +13,21 @@ final class PhoneEditor: ObservableObject {
     /// The note’s modified date, shown only while `pullDistance` is positive.
     @Published private(set) var dateHeading = ""
     weak var webView: WKWebView?
+    /// Set while a take is in this note, so the card can reopen the recorder instead of playing a half-written file.
+    var recordingStoragePath: String?
+    var liveRecordingDuration: TimeInterval?
+    /// Opens the recording view for the card that was tapped. Arguments are the storage path, display name, and timestamp.
+    var onOpenRecording: ((String, String, String) -> Void)?
+    private var notePlayer: AVPlayer?
+    private var notePlayerEnd: NSObjectProtocol?
+    private var notePlayerTick: Any?
+    private var notePlayerKey: String?
+    private var notePlayerDuration: TimeInterval = 0
+    /// True after Play until the user pauses, playback ends, or the card player stops.
+    private var noteIsPlaying = false
+    /// Skip controls stay visible after Play. Waiting to start does not clear this.
+    private var noteShowsTransport = false
+    private var knownDurations: [String: TimeInterval] = [:]
 
     enum LoadState {
         case loading, ready, failed
@@ -51,6 +67,242 @@ final class PhoneEditor: ObservableObject {
         guard showsFormatPanel, let json = value as? String,
               let state = try? JSONDecoder().decode(PhoneFormatState.self, from: Data(json.utf8)) else { return }
         formatState = state
+    }
+
+    func insertAudio(_ audio: RecordedAudio) async -> Bool {
+        guard loadState == .ready, let webView,
+              let data = try? JSONEncoder().encode(audio),
+              let payload = String(data: data, encoding: .utf8) else { return false }
+        return await boolResult("return window.notesEditor.insertAudio(payload, false)",
+                                arguments: ["payload": payload], in: webView)
+    }
+
+    func renameAudio(storagePath: String, to fileName: String) {
+        guard loadState == .ready, let webView else { return }
+        webView.callAsyncJavaScript("return window.notesEditor.renameAudio(storagePath, fileName)",
+                                    arguments: ["storagePath": storagePath, "fileName": fileName],
+                                    in: nil, in: .page, completionHandler: nil)
+    }
+
+    func removeAudio(storagePath: String) {
+        guard loadState == .ready, let webView else { return }
+        webView.callAsyncJavaScript("return window.notesEditor.removeAudio(storagePath)",
+                                    arguments: ["storagePath": storagePath],
+                                    in: nil, in: .page, completionHandler: nil)
+    }
+
+    func describeAudio(storagePath: String, sizeBytes: Int) async -> Bool {
+        guard loadState == .ready, let webView else { return false }
+        return await boolResult("return window.notesEditor.describeAudio(storagePath, sizeBytes)",
+                                arguments: ["storagePath": storagePath, "sizeBytes": sizeBytes], in: webView)
+    }
+
+    /// Tells the open note's audio card its duration. `missing` disables play until the file is saved.
+    func showAudioCard(path: String, duration: TimeInterval?, missing: Bool, key: String?) {
+        guard let webView else { return }
+        let seconds = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let metadata = AudioCardMetadata(path: path, key: key, duration: seconds, missing: missing)
+        guard let data = try? JSONEncoder().encode(metadata),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.notesEditor?.setAudioMetadata(\(json), 1)")
+    }
+
+    /// Answers every card in the note that was just opened. Each card asks during `setNote`, before the page is ready, and that request is not delivered.
+    func publishDurations(in html: String) {
+        for path in Self.storagePaths(in: html) {
+            if path == recordingStoragePath {
+                showAudioCard(path: path, duration: liveRecordingDuration, missing: true, key: nil)
+            } else {
+                publishFileMetadata(storagePath: path)
+            }
+        }
+    }
+
+    func publishFileMetadata(storagePath: String) {
+        guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else {
+            showAudioCard(path: storagePath, duration: nil, missing: true, key: nil)
+            return
+        }
+        if let known = knownDurations[storagePath], known > 0 {
+            showAudioCard(path: storagePath, duration: known, missing: false, key: storagePath)
+            if notePlayerKey == storagePath { notePlayerDuration = known }
+            return
+        }
+        Task { @MainActor [weak self] in
+            let duration = try? await AVURLAsset(url: url).load(.duration).seconds
+            guard let self, let duration, duration.isFinite, duration > 0 else { return }
+            self.rememberDuration(duration, for: storagePath)
+        }
+    }
+
+    private static func storagePaths(in html: String) -> [String] {
+        var paths: [String] = []
+        var rest = html[...]
+        let marker = "data-nn-storage-path=\""
+        while let range = rest.range(of: marker) {
+            rest = rest[range.upperBound...]
+            guard let end = rest.firstIndex(of: "\"") else { break }
+            let path = String(rest[..<end])
+            if !path.isEmpty, !paths.contains(path) { paths.append(path) }
+            rest = rest[rest.index(after: end)...]
+        }
+        return paths
+    }
+
+    func toggleNoteAudio(storagePath: String) {
+        guard recordingStoragePath == nil else { return }
+        guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else {
+            showAudioCard(path: storagePath, duration: nil, missing: true, key: nil)
+            return
+        }
+        noteShowsTransport = true
+        if notePlayerKey == storagePath, noteIsPlaying {
+            noteIsPlaying = false
+            notePlayer?.pause()
+            publishNotePlayback(isPlaying: false, isComplete: false)
+            return
+        }
+        if notePlayerKey != storagePath { replaceNotePlayer(url: url, key: storagePath) }
+        applyKnownDuration(for: storagePath)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
+        noteIsPlaying = true
+        notePlayer?.play()
+        publishNotePlayback(isPlaying: true, isComplete: false)
+    }
+
+    /// Moves the card's playhead by `delta` seconds and keeps the skip controls visible.
+    func skipNoteAudio(storagePath: String, by delta: TimeInterval) {
+        guard recordingStoragePath == nil else { return }
+        guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else { return }
+        noteShowsTransport = true
+        if notePlayerKey != storagePath { replaceNotePlayer(url: url, key: storagePath) }
+        applyKnownDuration(for: storagePath)
+        let current = notePlayer?.currentTime().seconds ?? 0
+        let start = current.isFinite ? current : 0
+        let limit = notePlayerDuration > 0 ? notePlayerDuration : max(start, start + delta)
+        let next = min(max(0, start + delta), limit)
+        notePlayer?.seek(to: CMTime(seconds: next, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        publishNotePlayback(elapsed: next, isPlaying: noteIsPlaying, isComplete: false)
+    }
+
+    /// Pauses the card without hiding its skip controls. Opening the recording view uses this.
+    func pauseNotePlayback() {
+        noteIsPlaying = false
+        notePlayer?.pause()
+        guard notePlayerKey != nil else { return }
+        publishNotePlayback(isPlaying: false, isComplete: false)
+    }
+
+    func stopNoteAudio() {
+        noteShowsTransport = false
+        noteIsPlaying = false
+        notePlayer?.pause()
+        publishNotePlayback(isPlaying: false, isComplete: false)
+    }
+
+    private func applyKnownDuration(for storagePath: String) {
+        guard notePlayerDuration <= 0, let known = knownDurations[storagePath] else { return }
+        notePlayerDuration = known
+    }
+
+    /// Keeps the card clock and the idle "Audio · 9s" label on the file's length.
+    private func rememberDuration(_ seconds: TimeInterval, for storagePath: String) {
+        guard seconds.isFinite, seconds > 0 else { return }
+        let isNew = knownDurations[storagePath] == nil
+        knownDurations[storagePath] = seconds
+        if notePlayerKey == storagePath { notePlayerDuration = max(notePlayerDuration, seconds) }
+        if isNew {
+            showAudioCard(path: storagePath, duration: seconds, missing: false, key: storagePath)
+        }
+    }
+
+    /// The player item learns its length after playback starts. Until then the published duration is zero.
+    private func refreshNoteDuration() {
+        guard notePlayerDuration <= 0, let key = notePlayerKey else { return }
+        if let known = knownDurations[key], known > 0 {
+            notePlayerDuration = known
+            return
+        }
+        let seconds = notePlayer?.currentItem?.duration.seconds ?? 0
+        rememberDuration(seconds, for: key)
+    }
+
+    private func replaceNotePlayer(url: URL, key: String) {
+        if let notePlayer, let notePlayerTick { notePlayer.removeTimeObserver(notePlayerTick) }
+        if let notePlayerEnd { NotificationCenter.default.removeObserver(notePlayerEnd) }
+        let player = AVPlayer(url: url)
+        notePlayer = player
+        notePlayerKey = key
+        notePlayerDuration = 0
+        // timeControlStatus stays .waitingToPlayAtSpecifiedRate until the file starts.
+        // The clock uses noteIsPlaying so that wait does not draw the play icon.
+        notePlayerTick = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, self.notePlayerKey == key else { return }
+                self.publishNotePlayback(elapsed: time.seconds, isPlaying: self.noteIsPlaying, isComplete: false)
+            }
+        }
+        notePlayerEnd = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: player.currentItem,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.notePlayerKey == key else { return }
+                self.noteIsPlaying = false
+                self.notePlayer?.pause()
+                self.notePlayer?.seek(to: .zero)
+                self.publishNotePlayback(elapsed: 0, isPlaying: false, isComplete: true)
+            }
+        }
+    }
+
+    private struct AudioCardMetadata: Encodable {
+        var path: String
+        var key: String?
+        var duration: Double?
+        var missing: Bool
+    }
+
+    private struct NotePlaybackState: Encodable {
+        var key: String
+        var elapsed: Double
+        var duration: Double
+        var isPlaying: Bool
+        var isComplete: Bool
+        var showsTransport: Bool
+    }
+
+    private func publishNotePlayback(elapsed: TimeInterval? = nil, isPlaying: Bool, isComplete: Bool) {
+        guard let webView, let key = notePlayerKey else { return }
+        refreshNoteDuration()
+        let seconds = elapsed ?? notePlayer?.currentTime().seconds ?? 0
+        let state = NotePlaybackState(
+            key: key,
+            elapsed: seconds.isFinite ? seconds : 0,
+            duration: notePlayerDuration.isFinite ? notePlayerDuration : 0,
+            isPlaying: isPlaying,
+            isComplete: isComplete,
+            showsTransport: noteShowsTransport
+        )
+        guard let data = try? JSONEncoder().encode(state),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.notesEditor?.setAudioPlayback(\(json))")
+    }
+
+    private func boolResult(_ body: String, arguments: [String: Any], in webView: WKWebView) async -> Bool {
+        await withCheckedContinuation { continuation in
+            webView.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) { result in
+                let value = try? result.get()
+                let applied = (value as? Bool) ?? (value as? NSNumber)?.boolValue ?? false
+                continuation.resume(returning: applied)
+            }
+        }
     }
 
     func insertChecklistAtEnd() {
@@ -104,7 +356,13 @@ struct PhoneEditorWebView: UIViewRepresentable {
         let content = config.userContentController
         content.add(context.coordinator, name: "noteChanged")
         content.add(context.coordinator, name: "noteEditing")
+        content.add(context.coordinator, name: "audioSelected")
+        content.add(context.coordinator, name: "audioToggle")
+        content.add(context.coordinator, name: "audioSkip")
+        content.add(context.coordinator, name: "audioMetadata")
         content.addUserScript(WKUserScript(source: Self.mobileEditorScript, injectionTime: .atDocumentEnd,
+                                          forMainFrameOnly: true))
+        content.addUserScript(WKUserScript(source: Self.phoneAudioSymbolScript, injectionTime: .atDocumentEnd,
                                           forMainFrameOnly: true))
 
         let resources = Bundle.main.bundleURL.appending(path: "Editor", directoryHint: .isDirectory)
@@ -129,8 +387,9 @@ struct PhoneEditorWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.stopObservingPull()
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "noteChanged")
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "noteEditing")
+        for name in ["noteChanged", "noteEditing", "audioSelected", "audioToggle", "audioSkip", "audioMetadata"] {
+            webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
+        }
         webView.navigationDelegate = nil
     }
 
@@ -161,9 +420,10 @@ struct PhoneEditorWebView: UIViewRepresentable {
             }
             lastRevision = -1
             let date = NoteCalendar.parse(note.modifiedAtSource)
+            let html = note.bodyHTML
             let arguments: [String: Any] = [
                 "title": note.title,
-                "html": note.bodyHTML,
+                "html": html,
                 "date": date?.formatted(date: .abbreviated, time: .shortened) ?? ""
             ]
             webView.callAsyncJavaScript(
@@ -187,6 +447,7 @@ struct PhoneEditorWebView: UIViewRepresentable {
                     return
                 }
                 editor?.loadState = .ready
+                editor?.publishDurations(in: html)
                 if shouldFocusOnLoad {
                     shouldFocusOnLoad = false
                     // WebKit opens the keyboard when a native evaluation focuses the element directly.
@@ -230,10 +491,38 @@ struct PhoneEditorWebView: UIViewRepresentable {
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame, message.frameInfo.request.url == EditorFileServer.pageURL,
-                  editor?.loadState == .ready else { return }
+            guard message.frameInfo.isMainFrame, message.frameInfo.request.url == EditorFileServer.pageURL else { return }
+            // Cards request their length inside setNote, before the page is marked ready.
+            let isAudioMessage = ["audioSelected", "audioToggle", "audioSkip", "audioMetadata"].contains(message.name)
+            guard isAudioMessage || editor?.loadState == .ready else { return }
             if message.name == "noteEditing", let isEditing = message.body as? Bool {
                 editor?.isEditing = isEditing
+                return
+            }
+            if isAudioMessage,
+               let json = message.body as? String,
+               let data = json.data(using: .utf8),
+               let audio = try? JSONDecoder().decode(AudioMessage.self, from: data),
+               audio.generation == 1, !audio.storagePath.isEmpty {
+                if message.name == "audioMetadata" {
+                    if editor?.recordingStoragePath == audio.storagePath {
+                        editor?.showAudioCard(path: audio.storagePath, duration: editor?.liveRecordingDuration,
+                                              missing: true, key: nil)
+                    } else {
+                        editor?.publishFileMetadata(storagePath: audio.storagePath)
+                    }
+                } else if message.name == "audioSelected" {
+                    editor?.finishEditing()
+                    editor?.onOpenRecording?(audio.storagePath, audio.fileName, audio.uploadedAt)
+                } else if message.name == "audioSkip" {
+                    editor?.finishEditing()
+                    library.pauseAudio()
+                    editor?.skipNoteAudio(storagePath: audio.storagePath, by: audio.delta ?? 0)
+                } else {
+                    editor?.finishEditing()
+                    library.pauseAudio()
+                    editor?.toggleNoteAudio(storagePath: audio.storagePath)
+                }
                 return
             }
             guard message.name == "noteChanged", let json = message.body as? String,
@@ -249,9 +538,44 @@ struct PhoneEditorWebView: UIViewRepresentable {
             let title: String
             let html: String
         }
+
+        private struct AudioMessage: Decodable {
+            var generation: Int
+            var storagePath: String
+            var fileName: String
+            var uploadedAt: String
+            var delta: Double?
+        }
+    }
+
+    /// White SF Symbols for the expanded card: gobackward.15, play.fill, pause.fill, goforward.15.
+    private static var phoneAudioSymbolScript: String {
+        let back = PhoneSymbolImage.dataURL("gobackward.15", pointSize: 28)
+        let forward = PhoneSymbolImage.dataURL("goforward.15", pointSize: 28)
+        let play = PhoneSymbolImage.dataURL("play.fill", pointSize: 22)
+        let pause = PhoneSymbolImage.dataURL("pause.fill", pointSize: 20)
+        return """
+        const symbols = document.createElement("style");
+        symbols.textContent = `
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-skip[aria-label="Back 15 Seconds"] {
+            background-image: url(\(back));
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-skip[aria-label="Forward 15 Seconds"] {
+            background-image: url(\(forward));
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-play[aria-label="Play"] {
+            background-image: url(\(play));
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-play[aria-label="Pause"] {
+            background-image: url(\(pause));
+          }
+        `;
+        document.head.append(symbols);
+        """
     }
 
     private static let mobileEditorScript = """
+        document.documentElement.dataset.phoneNotes = "1";
         const viewport = document.querySelector('meta[name="viewport"]');
         if (viewport) viewport.content += ", user-scalable=no";
         const surface = document.createElement("style");
@@ -328,6 +652,81 @@ struct PhoneEditorWebView: UIViewRepresentable {
           .noteText p.note-title::selection, .noteText *::selection {
             background: color-mix(in srgb, var(--editor-accent) 30%, transparent);
           }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            margin: 14px 0;
+            padding: 14px 16px;
+            border-radius: 18px;
+            background: #2c2c2e;
+          }
+          html[data-phone-notes="1"] .noteText figure.nn-audio-card.ProseMirror-selectednode {
+            outline: none;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-name {
+            font-size: 17px;
+            font-weight: 600;
+            color: #fff;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-date,
+          html[data-phone-notes="1"] .noteText .nn-audio-meta {
+            margin-top: 2px;
+            font-size: 13px;
+            color: rgba(235, 235, 245, 0.6);
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 0;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded {
+            gap: 14px;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-skip {
+            display: none;
+            -webkit-appearance: none;
+            appearance: none;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-skip {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            border: 0;
+            background: transparent center / 28px 28px no-repeat;
+            color: transparent;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-skip > span {
+            display: none;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-play {
+            -webkit-appearance: none;
+            appearance: none;
+            padding: 7px 14px;
+            border-radius: 999px;
+            font-size: 15px;
+            font-weight: 600;
+            color: #fff;
+            background: #000;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-play {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            border-radius: 0;
+            background: transparent center / 22px 22px no-repeat;
+          }
+          html[data-phone-notes="1"] .noteText .nn-audio-transport.nn-audio-expanded .nn-audio-play > span {
+            display: none;
+          }
         `;
         document.head.append(surface);
         const root = document.documentElement;
@@ -349,6 +748,10 @@ struct PhoneEditorWebView: UIViewRepresentable {
         }, { passive: true });
         const editable = document.querySelector("#editor");
         editable.addEventListener("focusin", () => {
+          if (document.documentElement.dataset.audioCardTouch === "1") {
+            editable.blur();
+            return;
+          }
           if (root.classList.contains("show-note-date")) {
             root.classList.remove("show-note-date");
           }
@@ -437,6 +840,20 @@ struct PhoneEditorWebView: UIViewRepresentable {
           return editor.commands.focus(start + 3);
         };
         """
+}
+
+/// A white bitmap of an SF Symbol, as a CSS data URL for the note card.
+private enum PhoneSymbolImage {
+    static func dataURL(_ systemName: String, pointSize: CGFloat) -> String {
+        let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+        guard let symbol = UIImage(systemName: systemName, withConfiguration: configuration)?
+            .withTintColor(.white, renderingMode: .alwaysOriginal) else { return "" }
+        let canvas = symbol.size == .zero ? CGSize(width: pointSize, height: pointSize) : symbol.size
+        let renderer = UIGraphicsImageRenderer(size: canvas)
+        let image = renderer.image { _ in symbol.draw(in: CGRect(origin: .zero, size: canvas)) }
+        guard let data = image.pngData() else { return "" }
+        return "data:image/png;base64,\(data.base64EncodedString())"
+    }
 }
 
 /// The note screen supplies the editing toolbar above the system keyboard.

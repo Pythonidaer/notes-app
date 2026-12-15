@@ -58,6 +58,12 @@ final class AudioRecordingService {
     /// Starts a new segment in `directory`. Recorded time continues from earlier segments.
     func startSegment(in directory: URL) throws {
         guard sink == nil else { return }
+        #if os(iOS)
+        // The input format stays at zero hertz until the phone session is active.
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+        try session.setActive(true)
+        #endif
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if let free = try? directory
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -316,6 +322,31 @@ enum AudioSegments {
         }
         guard cursor > .zero else { throw VoiceRecorderError.emptyRecording }
         return composition
+    }
+
+    /// Writes `urls` to `output` and leaves the sources in place.
+    static func export(_ urls: [URL], to output: URL) async throws {
+        guard !urls.isEmpty else { throw VoiceRecorderError.emptyRecording }
+        if FileManager.default.fileExists(atPath: output.path) {
+            try FileManager.default.removeItem(at: output)
+        }
+        if urls.count == 1, let only = urls.first {
+            try FileManager.default.copyItem(at: only, to: output)
+            return
+        }
+        let composition = try await composition(of: urls)
+        guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
+            throw VoiceRecorderError.emptyRecording
+        }
+        session.outputURL = output
+        session.outputFileType = .m4a
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            session.exportAsynchronously { continuation.resume() }
+        }
+        guard session.status == .completed else {
+            try? FileManager.default.removeItem(at: output)
+            throw session.error ?? VoiceRecorderError.emptyRecording
+        }
     }
 
     /// One M4A holding every segment in order. A single segment is returned as is; merged segments are deleted.

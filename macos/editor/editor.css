@@ -348,6 +348,14 @@ body {
   background: light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 60%));
 }
 
+.noteText .nn-audio-transport {
+  display: contents;
+}
+
+.noteText .nn-audio-skip {
+  display: none;
+}
+
 .noteText figure.nn-audio-embed audio {
   display: none;
 }

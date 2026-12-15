@@ -1,6 +1,56 @@
 # Notes Dev session handoff
 
-Start with the [session workflow](WORKFLOW.md) and the [iPhone Audio library checkpoint](#iphone-audio-library-checkpoint). The [later Audio follow-ups](#later-audio-follow-ups) are a backlog, not the default next task. The [iPhone Audio library plan](#iphone-audio-library-plan) is the spec that checkpoint implements. The [iPhone note toolbar and transition checkpoint](#iphone-note-toolbar-and-transition-checkpoint) records the installed note UI. The [production laugh detection install](#production-install-of-laugh-detection), the [laugh detection review](#laugh-detection-review), the [laugh analysis plan](architecture/laugh-analysis.md), the [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+Start with the [session workflow](WORKFLOW.md) and the [iPhone note recording checkpoint](#iphone-note-recording-checkpoint). The [iPhone Audio library checkpoint](#iphone-audio-library-checkpoint) is the committed library this recording work builds on. The [later Audio follow-ups](#later-audio-follow-ups) stay a backlog except for the note-recording bugs in the current checkpoint. The [iPhone Audio library plan](#iphone-audio-library-plan) is the spec that library checkpoint implements. The [iPhone note toolbar and transition checkpoint](#iphone-note-toolbar-and-transition-checkpoint) records the installed note UI. The [production laugh detection install](#production-install-of-laugh-detection), the [laugh detection review](#laugh-detection-review), the [laugh analysis plan](architecture/laugh-analysis.md), the [production Audio Library install](#production-audio-library-install), [next iPhone session](#next-iphone-session), [physical iPhone visual comparison](#physical-iphone-visual-comparison), [iPhone review checklist](NEXT_SESSION_IPHONE_UI.md), [iPhone highlight and Format review](#iphone-highlight-and-format-review), [prior iPhone visual follow-up](#iphone-visual-follow-up), [Stage 1 editor review](#iphone-editor-review), and [Aa formatting production release](#aa-formatting-production-release) are available for context.
+
+## iPhone note recording checkpoint
+
+On December 14, 2026, note recording was committed on `feature/voice-recorder` and installed on the physical Swift Notes test app. This checkpoint is that commit. Do not commit or push unless Johnny asks. Leave the three `DEVELOPMENT_TEAM = GW487VFKLS` lines in `macos/Notes.xcodeproj/project.pbxproj` and untracked `xcuserdata` unstaged. Do not quit production Notes at `~/Applications/Notes.app` or open its database, recordings, or backups. Leave Notes Dev PID `15252` alone. Leave the three review NotesPhone processes alone: PID `41327` on Swift Notes Physical Refinement QA (`7296EC22-1B68-4474-9CE7-3BF134C1D052`), PID `95062` on iPhone 18 Pro `BEC89F44-ACD3-458F-A7A3-E6F8160963B8`, and PID `96835` on Swift Notes iPhone UI Review (`45BBE496-B506-415D-B9B5-875313B7FD7F`). VoiceRecorder-Swift PID `7673` was already gone and was not restarted. Do not uninstall the Swift Notes test app.
+
+The next session is the in-progress card and the choppy recording sheet below. Johnny uses iPhone Mirroring and will paste screenshots of Apple Notes and Swift Notes. Compare those views. Do not invent the control shape before the screenshots arrive. Do not start the Audio screen recorder, transcription, trimming, LLM features, the First Letter mobile UI, or a way to add an existing library recording to a note. Select Files row spacing and the Select Files trash button stay in the backlog.
+
+### Installed build
+
+Jonathan’s iPhone, iPhone 16 Pro, UDID `00008140-001C5D941444801C`. Bundle ID `com.pythonidaer.notes.swift.ios`. Signed app `/tmp/notes-phone-recorder/Build/Products/Debug-iphoneos/NotesPhone.app`. Team `GW487VFKLS`, Apple Development: Jonathan M Hammond (`7J88Z8TKWT`), CDHash `6bf5a58baaaf5aea8a4a0bbae9dd63fe7c8b9881`. The previous test process PID `9301` in bundle directory `814C67AF-C291-4323-B427-1ED635C8BE2D` was still running and was replaced. This build was installed over the same app into `A5608C8A-AD70-4BA3-8274-567C72CA8ACB` and launched as PID `9310`. The app was not deleted. The recorder’s top-left menu tints Rename, Save Audio to Files, and Share Audio white, and Delete red.
+
+The app contains editor assets `index-DwSYXmKr.js` and `index-BHiQ5aVW.css`. `npm run test:editor` passed 13 tests. The device build succeeded and strict signature verification passed. The full serial `npm run test:dev` suite was not run after the card changes. The NotesPhone UI test that opens New Recording and deletes it was updated and not rerun.
+
+After this launch, a copy of the sandbox database `Library/Application Support/Sample Notes.sqlite` was integrity ok, schema 2, 18 notes, and 5 folders. Production Notes was still PID `98708`, started at 5:03 PM, at `~/Applications/Notes.app`. Its database, recordings, and backups were not opened or written. Notes Dev PID `15252` and the three review NotesPhone processes were still running.
+
+The note to retest is **Test** (`b33ae5c9-4ba8-4a6f-bfba-d1e5b1ab41f4`) in the inbox. This copy holds four saved New Recording cards, and each file is in `Library/Application Support/note-audio`: `459dc031-6bcc-4afb-98bd-6c750b299b8e.m4a` (42.1s), `320dda7b-65e4-46e9-971b-86942d51c2a4.m4a` (9.3s), `6ae1524a-25ab-409a-99f0-219b2d7c5158.m4a` (12.1s), and `e500ee22-8058-47f8-a33d-4d944a1869b2.m4a` (7.4s, saved at 8:31 PM during his retest). The first paragraph of the note body is “This jd a test.” This install did not write a recording or change that note.
+
+### What is on the phone
+
+Record Audio opens the New Recording sheet. Swiping the sheet down leaves the take running, and tapping that same card opens the sheet again. A saved recording stays in the note and in the phone’s development audio library. These card changes are installed and were not separately confirmed:
+
+### Installed card behavior
+
+1. **Play stays expanded.** `showPlayState` was dropping `nn-audio-expanded` because a recording’s metadata has no playback key, so the next comparison failed after Play. The phone card now stays expanded from `phoneTransportKey`, which is set only when playback includes `showsTransport`. Pause keeps the transport and shows elapsed time over duration. The black Play pill stays until Play is pressed.
+
+2. **The skip icons match the sheet.** The expanded card uses `gobackward.15` and `goforward.15`, with the white play or pause symbol between them. The collapsed card keeps the black Play pill.
+
+3. **Each card opens its own recording.** `onOpenRecording` no longer reuses an unfinished capture for a different storage path. Tapping the in-progress card opens that take. Tapping another card opens that file, and the in-progress capture keeps running.
+
+4. **The card shows the file length.** A saved card asked for its duration during `setNote`, before the page was marked ready, so that request was dropped and the line stayed “Audio.” Playback then published a duration of zero, which drew `00:08 / 00:00`. Opening the note now reads each file and sends the length. Idle shows `Audio · 9s`. Play and pause show elapsed time over the full length, such as `00:08 / 00:09` for the 9.3s clip.
+
+5. **Recorder menu icons.** The top-left ellipsis in the recording sheet tints Rename, Save Audio to Files, and Share Audio white. Delete is red. The same sheet is used for a new take and for a card that is already saved.
+
+The transcript, Summary, and “Was this transcription useful” lines stay out. The speech bubble can remain with an empty action.
+
+### Next session
+
+Johnny will paste screenshots. The phone is mirrored, so compare Swift Notes with Apple Notes on that screen. The note to use is **Test**.
+
+1. **Recording card.** Swipe the sheet down while a take is still recording. The in-progress card should show red Pause text in a black circle, similar to the Play icon, with Play text in the same black pill. The recording time keeps increasing in red under the creation time, for example `00:13`. The screenshots decide the exact shape.
+2. **Paused, unsaved card.** Pause the new recording without the checkmark. The card shows red Resume text in that same black pill, a red stop icon to its left, and the elapsed time in the usual gray under the creation time, for example `00:06`. A screenshot of this state is coming too.
+3. **Choppy recorder.** On the recording sheet, the timer and the waveform playhead step instead of moving continuously. Apple Notes moves smoothly. This is a major UI bug. The clock is `advanceClock` in `ios/NotesPhone/PhoneAudioRecorder.swift`, on a 30 Hz timer, and the bars are `RecordingWaveform`. Find what makes the motion step before changing the drawing.
+
+Confirm the live test-app process before replacing it. Install over the app. Never delete it. Before saying a recording is ready, confirm the file and any note change are in that app’s sandbox and that the production library was not opened or written.
+
+After these three match, the later step is still a liquid-glass waveform circle to the right of Audio search, in the New Note spot, and New Recording in the top-right ellipsis. A recording started there is saved only to the development audio library. It does not belong to a note. Do not add a way to attach an existing library file to a note. Later sessions cover transcription, LLM implementation, the memorization First Letter mobile UI, and a new way to add an audio file to a note from the library. He has not chosen which view would do that. Do not design it.
+
+### What this commit contains
+
+New: `ios/NotesPhone/PhoneAudioRecorder.swift`. Modified: `ios/NotesPhone/PhoneEditorWebView.swift`, `PhoneLibrary.swift`, `PhoneNoteScreen.swift`, `ios/NotesPhoneUITests/OfflineNotesTests.swift`, `macos/Notes.xcodeproj/project.pbxproj`, `macos/Notes/AudioRecordingService.swift`, `macos/Notes/Editor/index.html`, `macos/editor/audio.test.js`, `audioCommands.js`, `editor.css`, `extensions.js`, and `main.js`. The editor build replaced `index-BA8IQddK.css` and `index-BFuKMn03.js` with `index-BHiQ5aVW.css` and `index-DwSYXmKr.js`. The three `DEVELOPMENT_TEAM` lines and `xcuserdata` stay unstaged. `npm run test:editor` passed 13 tests before the duration fix. The full serial `npm run test:dev` suite was not run. The NotesPhone UI test that opens New Recording and deletes it was updated and not rerun.
 
 ## iPhone Audio library checkpoint
 
@@ -45,7 +95,7 @@ The Audio screen then gained the same top-right glass ellipsis as a folder. The 
 
 ### Later Audio follow-ups
 
-Recorded on December 14, 2026, after the options menu was on the phone. This is a backlog. It is not the next session’s task unless Johnny asks for one of these items. Transcription, trimming, and LLM features wait until recording works and he has tried it on the physical test app.
+Recorded on December 14, 2026, after the options menu was on the phone. The note recorder in the last bullet was started after this list was written. Its install and the remaining card bugs are the [iPhone note recording checkpoint](#iphone-note-recording-checkpoint). That is the next session. The rest of this list stays a backlog. Transcription, trimming, and LLM features wait until recording works and he has tried it on the physical test app.
 
 - The Audio search capsule spans the bottom width. Note lists keep search to the left of the liquid-glass New Note circle (`PhoneComposeButton`, `square.and.pencil`, 52 points). Audio should use that arrangement with a `waveform` in a liquid-glass circle. That button and **New Recording** in the ellipsis open the same recorder.
 - **Select Files** pulls rows closer together because the selection circle is smaller than the play/pause control. Keep the circle at its current size and keep each row in the same place as in the playback list.

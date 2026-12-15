@@ -6,6 +6,7 @@ import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { createTable } from "@tiptap/extension-table";
 
 import {
+  describeAudioTransaction,
   insertAudioTransaction,
   insertTranscriptTransaction,
   removeAudioTransaction,
@@ -763,11 +764,15 @@ window.notesEditor = {
   insertHTML(html) {
     editor.chain().focus().insertContent(String(html || "")).run();
   },
-  insertAudio(payload) {
+  insertAudio(payload, shouldFocus = true) {
     const attrs = newAudioAttributes(payload);
     if (!attrs) return false;
-    editor.commands.focus();
+    if (shouldFocus) editor.commands.focus();
     return dispatchIfAny(insertAudioTransaction(editor.state, attrs));
+  },
+  describeAudio(storagePath, sizeBytes) {
+    const size = typeof sizeBytes === "number" ? sizeBytes : Number.parseInt(sizeBytes, 10);
+    return dispatchIfAny(describeAudioTransaction(editor.state, String(storagePath ?? ""), size));
   },
   renameAudio(storagePath, fileName) {
     const name = String(fileName ?? "").trim();

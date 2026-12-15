@@ -6,7 +6,7 @@ struct PhoneNoteScreen: View {
     let startsEditing: Bool
     let createNote: () -> Void
     @StateObject private var editor = PhoneEditor()
-    @State private var showsRecordingInfo = false
+    @StateObject private var recordingBox = RecordingBox()
     @State private var deletionError: String?
     @Environment(\.dismiss) private var dismiss
     @State private var preferredHighlight = PhoneHighlightColor.pink
@@ -82,10 +82,48 @@ struct PhoneNoteScreen: View {
             } message: {
                 Text(deletionError ?? "")
             }
-            .alert("Record Audio", isPresented: $showsRecordingInfo) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("Audio recording will be available in the iPhone device trial.")
+            .sheet(isPresented: $recordingBox.showsSheet) {
+                if let session = recordingBox.session {
+                    PhoneAudioRecorderScreen(recording: session) {
+                        recordingBox.finished(session)
+                    }
+                }
+            }
+            .onAppear {
+                editor.onOpenRecording = { [recordingBox, library, editor, noteID] storagePath, fileName, uploadedAt in
+                    editor.finishEditing()
+                    editor.pauseNotePlayback()
+                    if let live = recordingBox.liveCapture, !live.isFinished, live.storagePath == storagePath {
+                        recordingBox.show(live)
+                        return
+                    }
+                    if let session = recordingBox.session, !session.isFinished, session.storagePath == storagePath {
+                        recordingBox.showsSheet = true
+                        return
+                    }
+                    guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else { return }
+                    let review = PhoneNoteRecording(
+                        savedFileAt: url,
+                        storagePath: storagePath,
+                        fileName: fileName,
+                        recordedAt: PhoneNoteRecording.recordedDate(from: uploadedAt),
+                        noteID: noteID,
+                        library: library,
+                        editor: editor
+                    )
+                    recordingBox.show(review)
+                }
+            }
+            .onDisappear {
+                // A sheet does not leave the note. Pulling the recorder down keeps the take running.
+                guard !recordingBox.showsSheet else { return }
+                editor.onOpenRecording = nil
+                let shown = recordingBox.session
+                let live = recordingBox.liveCapture
+                Task {
+                    await shown?.closeBecauseNoteClosed()
+                    if live !== shown { await live?.closeBecauseNoteClosed() }
+                }
             }
     }
 
@@ -222,9 +260,15 @@ struct PhoneNoteScreen: View {
                 .accessibilityLabel("Checklist")
 
                 Menu {
-                    Button { showsRecordingInfo = true } label: {
-                        Label("Record Audio", systemImage: "waveform")
+                    Button(action: openRecorder) {
+                        Label {
+                            Text("Record Audio")
+                        } icon: {
+                            Image(systemName: "waveform")
+                                .foregroundStyle(PhonePalette.ink)
+                        }
                     }
+                    .tint(PhonePalette.ink)
                 } label: {
                     readingSymbol("paperclip")
                 }
@@ -237,6 +281,17 @@ struct PhoneNoteScreen: View {
         }
         .padding(.horizontal, PhoneBrowseLayout.inset + 4)
         .padding(.vertical, 7)
+    }
+
+    private func openRecorder() {
+        editor.pauseNotePlayback()
+        if let live = recordingBox.liveCapture, !live.isFinished {
+            recordingBox.show(live)
+            return
+        }
+        let session = PhoneNoteRecording(noteID: noteID, library: library, editor: editor)
+        recordingBox.rememberCapture(session)
+        recordingBox.show(session)
     }
 
     private func readingSymbol(_ symbol: String) -> some View {
@@ -303,5 +358,31 @@ struct PhoneNoteScreen: View {
             .init(name: "Numbered List", symbol: "list.number", command: "ordered"),
             .init(name: "Quote", symbol: "text.quote", command: "quote")
         ]
+    }
+}
+
+/// Keeps a capture alive after the recorder sheet is pulled down, and while another card is open.
+@MainActor
+final class RecordingBox: ObservableObject {
+    /// The recording the sheet is showing.
+    @Published var session: PhoneNoteRecording?
+    @Published var showsSheet = false
+    /// The unfinished take. Opening a different card does not replace or stop it.
+    private(set) var liveCapture: PhoneNoteRecording?
+
+    func show(_ recording: PhoneNoteRecording) {
+        session = recording
+        showsSheet = true
+    }
+
+    func rememberCapture(_ recording: PhoneNoteRecording) {
+        liveCapture = recording
+    }
+
+    /// Dismisses the sheet and forgets a recording that was saved or deleted.
+    func finished(_ recording: PhoneNoteRecording) {
+        showsSheet = false
+        if session === recording { session = nil }
+        if liveCapture === recording { liveCapture = nil }
     }
 }

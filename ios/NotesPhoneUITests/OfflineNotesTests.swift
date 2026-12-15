@@ -435,7 +435,12 @@ final class OfflineNotesTests: XCTestCase {
         app.buttons["Attachment"].tap()
         XCTAssertTrue(app.buttons["Record Audio"].waitForExistence(timeout: 3))
         app.buttons["Record Audio"].tap()
-        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.staticTexts["New Recording"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["Record Audio"].exists)
+        app.buttons["Recording Options"].tap()
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 3))
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["New Recording"].waitForNonExistence(timeout: 5))
 
         let item = "Review checklist \(UUID().uuidString.prefix(5))"
         insertChecklistItem(item, in: app)

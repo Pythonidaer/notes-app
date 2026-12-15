@@ -5,6 +5,7 @@ import { getSchema } from "@tiptap/core";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 
 import {
+  describeAudioTransaction,
   insertAudioTransaction,
   insertTranscriptTransaction,
   removeAudioTransaction,
@@ -49,6 +50,15 @@ test("a recording replaces the empty line it was started on", () => {
   const state = stateWithCaret([line("noteTitle", "Set list"), line("paragraph", "")], 1);
   const next = state.apply(insertAudioTransaction(state, { storagePath: "a.m4a" }));
   assert.deepEqual(types(next.doc), ["noteTitle", "noteAudio", "paragraph"]);
+});
+
+test("describing a recording stores its size on that figure", () => {
+  const state = stateWithCaret([line("noteTitle", "Set list"), line("paragraph", "")], 1);
+  const inserted = state.apply(insertAudioTransaction(state, { storagePath: "a.m4a", fileName: "New Recording" }));
+  const described = inserted.apply(describeAudioTransaction(inserted, "a.m4a", 1280));
+  assert.equal(described.doc.child(1).attrs.sizeBytes, 1280);
+  assert.equal(described.doc.child(1).attrs.fileName, "New Recording");
+  assert.equal(describeAudioTransaction(inserted, "missing.m4a", 1280), null);
 });
 
 test("rename and remove touch only the matching clip", () => {

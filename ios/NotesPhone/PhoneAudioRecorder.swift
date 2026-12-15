@@ -1,0 +1,894 @@
+import AVFoundation
+import SwiftUI
+
+/// Clock text for the Apple Notes recorder: `00:05.09` and the `00:05` ruler.
+enum PhoneRecordingTime {
+    static func clock(_ time: TimeInterval) -> String {
+        let hundredths = Int((max(0, time) * 100).rounded(.towardZero))
+        let minutes = hundredths / 6000
+        let seconds = (hundredths / 100) % 60
+        let fraction = hundredths % 100
+        if minutes >= 60 {
+            return String(format: "%d:%02d:%02d.%02d", minutes / 60, minutes % 60, seconds, fraction)
+        }
+        return String(format: "%02d:%02d.%02d", minutes, seconds, fraction)
+    }
+
+    static func wholeSeconds(_ time: TimeInterval) -> String {
+        let seconds = Int(max(0, time).rounded(.towardZero))
+        if seconds >= 3600 {
+            return String(format: "%d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
+        }
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    static func subtitle(startedAt: Date, position: TimeInterval) -> String {
+        let time = startedAt.formatted(date: .omitted, time: .shortened)
+        let day: String
+        if Calendar.current.isDateInToday(startedAt) {
+            day = "Today, \(time)"
+        } else if Calendar.current.isDateInYesterday(startedAt) {
+            day = "Yesterday, \(time)"
+        } else {
+            day = startedAt.formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
+        }
+        return "\(day)  \(wholeSeconds(position))"
+    }
+}
+
+enum PhoneRecordingPhase: Equatable {
+    case idle
+    case requestingPermission
+    case recording
+    case paused
+    case playing
+    case saving
+}
+
+/// One note recording. The sheet can close while capture continues; the note keeps the audio card.
+@MainActor
+final class PhoneNoteRecording: ObservableObject {
+    let noteID: String
+    let storagePath: String
+    let startedAt: Date
+    /// True when this sheet is reviewing a file that is already in the note.
+    let reviewsSavedFile: Bool
+
+    @Published private(set) var title = RecordedAudio.defaultName
+    @Published private(set) var phase = PhoneRecordingPhase.idle
+    @Published private(set) var levels: [LevelSample] = []
+    @Published private(set) var recordedTime: TimeInterval = 0
+    @Published private(set) var playbackTime: TimeInterval = 0
+    @Published var showsRename = false
+    @Published var errorMessage: String?
+    @Published var shareURL: URL?
+    @Published var exportURL: URL?
+
+    var onFinished: (() -> Void)?
+    private let library: PhoneLibrary
+    private let editor: PhoneEditor
+    private let capture = AudioRecordingService()
+    private let directory: URL
+    private let savedFileURL: URL?
+    private var didInsert = false
+    private var didSave = false
+    private var clock: Timer?
+    private var player: AVPlayer?
+    private var playbackEnd: NSObjectProtocol?
+    private var previewRequest = 0
+    private var interruption: NSObjectProtocol?
+    private var metadataTick = 0
+
+    init(noteID: String, library: PhoneLibrary, editor: PhoneEditor) {
+        self.noteID = noteID
+        self.library = library
+        self.editor = editor
+        storagePath = "\(UUID().uuidString.lowercased()).\(RecordingStorage.fileExtension)"
+        directory = PhoneAudioSamples.managedRoot
+        startedAt = .now
+        reviewsSavedFile = false
+        savedFileURL = nil
+        capture.onInputLost = { [weak self] in
+            self?.pauseCapture(reason: VoiceRecorderFailure.interrupted.message)
+        }
+    }
+
+    /// Opens a recording that is already saved in the note. The check dismisses the sheet. Delete removes it.
+    init(savedFileAt url: URL, storagePath: String, fileName: String, recordedAt: Date,
+         noteID: String, library: PhoneLibrary, editor: PhoneEditor) {
+        self.noteID = noteID
+        self.library = library
+        self.editor = editor
+        self.storagePath = storagePath
+        self.startedAt = recordedAt
+        self.directory = url.deletingLastPathComponent()
+        self.reviewsSavedFile = true
+        self.savedFileURL = url
+        let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        title = trimmed.isEmpty ? RecordedAudio.defaultName : trimmed
+        didInsert = true
+        phase = .paused
+        player = AVPlayer(url: url)
+        loadSavedPlayback()
+    }
+
+    static func recordedDate(from timestamp: String) -> Date {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = parser.date(from: timestamp) { return date }
+        parser.formatOptions = [.withInternetDateTime]
+        return parser.date(from: timestamp) ?? .now
+    }
+
+    var isFinished: Bool { didSave || phase == .saving }
+
+    var position: TimeInterval {
+        phase == .paused || phase == .playing ? playbackTime : recordedTime
+    }
+
+    var subtitle: String {
+        PhoneRecordingTime.subtitle(startedAt: startedAt, position: position)
+    }
+
+    var canSave: Bool {
+        if reviewsSavedFile { return phase != .saving }
+        return phase == .recording || recordedTime > 0.05 || !capture.segments.isEmpty
+    }
+
+    var canReview: Bool {
+        (phase == .paused || phase == .playing) && recordedTime > 0.05
+    }
+
+    var canExport: Bool {
+        if reviewsSavedFile { return savedFileURL != nil && phase != .saving }
+        return recordedTime > 0.05 && phase != .saving && phase != .requestingPermission
+    }
+
+    func toggleCapture() {
+        if reviewsSavedFile { return }
+        switch phase {
+        case .idle:
+            Task { await startCapture() }
+        case .recording:
+            pauseCapture(reason: nil)
+        case .paused, .playing:
+            resumeCapture()
+        case .requestingPermission, .saving:
+            break
+        }
+    }
+
+    func togglePlayback() {
+        guard canReview else { return }
+        if phase == .playing {
+            player?.pause()
+            phase = .paused
+            return
+        }
+        Task { await playFromPlayhead() }
+    }
+
+    func skip(by delta: TimeInterval) {
+        guard canReview else { return }
+        movePlayhead(to: position + delta)
+    }
+
+    func scrub(to time: TimeInterval) {
+        guard canReview else { return }
+        movePlayhead(to: time)
+    }
+
+    func rename(to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        title = trimmed
+        if didInsert {
+            editor.renameAudio(storagePath: storagePath, to: trimmed)
+        }
+    }
+
+    func save() {
+        guard phase != .saving else { return }
+        if reviewsSavedFile {
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = trimmed.isEmpty ? RecordedAudio.defaultName : trimmed
+            title = name
+            editor.renameAudio(storagePath: storagePath, to: name)
+            try? library.rememberRecording(named: name, storagePath: storagePath)
+            player?.pause()
+            didSave = true
+            onFinished?()
+            return
+        }
+        Task { await finishAndKeep() }
+    }
+
+    func discard() {
+        if reviewsSavedFile {
+            clock?.invalidate()
+            clock = nil
+            player?.pause()
+            editor.removeAudio(storagePath: storagePath)
+            library.deleteRecording(storagePath: storagePath, removedFrom: noteID)
+            didSave = true
+            onFinished?()
+            return
+        }
+        clock?.invalidate()
+        clock = nil
+        stopPreview()
+        capture.discard()
+        releaseMicrophone()
+        removeInterruptionObserver()
+        if didInsert {
+            editor.removeAudio(storagePath: storagePath)
+            editor.recordingStoragePath = nil
+            editor.liveRecordingDuration = nil
+        }
+        didSave = true
+        onFinished?()
+    }
+
+    /// Saves a take that already has audio when the note closes. An unused sheet releases the microphone.
+    func closeBecauseNoteClosed() async {
+        if reviewsSavedFile {
+            player?.pause()
+            didSave = true
+            return
+        }
+        guard !didSave, phase != .saving else { return }
+        if canSave {
+            await finishAndKeep()
+        } else {
+            capture.discard()
+            releaseMicrophone()
+            removeInterruptionObserver()
+            editor.recordingStoragePath = nil
+            didSave = true
+        }
+    }
+
+    func prepareExport(sharing: Bool) {
+        guard canExport else { return }
+        if phase == .recording { pauseCapture(reason: nil) }
+        Task {
+            do {
+                let url = try await exportedCopy()
+                if sharing { shareURL = url } else { exportURL = url }
+            } catch {
+                errorMessage = message(for: error)
+            }
+        }
+    }
+
+    private func startCapture() async {
+        guard phase == .idle else { return }
+        phase = .requestingPermission
+        guard await AudioRecordingService.requestPermission() else {
+            phase = .idle
+            errorMessage = "Swift Notes can't use the microphone. Turn it on in Settings › Swift Notes › Microphone."
+            return
+        }
+        guard capture.hasInput else {
+            phase = .idle
+            errorMessage = VoiceRecorderFailure.inputUnavailable.message
+            return
+        }
+        do {
+            library.pauseAudio()
+            editor.stopNoteAudio()
+            try capture.startSegment(in: directory)
+            phase = .recording
+            editor.recordingStoragePath = storagePath
+            editor.liveRecordingDuration = 0
+            observeInterruptions()
+            startClock()
+            if !didInsert {
+                didInsert = await editor.insertAudio(recordedAudio(sizeBytes: 0))
+            }
+            pushMetadata()
+        } catch {
+            phase = .idle
+            errorMessage = message(for: error)
+        }
+    }
+
+    private func resumeCapture() {
+        do {
+            stopPreview()
+            editor.stopNoteAudio()
+            try capture.startSegment(in: directory)
+            phase = .recording
+            startClock()
+        } catch {
+            errorMessage = message(for: error)
+        }
+    }
+
+    private func pauseCapture(reason: String?) {
+        capture.stopSegment()
+        if let failure = capture.takeWriteFailure() {
+            errorMessage = message(for: failure)
+        } else if let reason {
+            errorMessage = reason
+        }
+        recordedTime = capture.recordedTime
+        levels.append(contentsOf: capture.takeLevels())
+        playbackTime = recordedTime
+        phase = recordedTime > 0.05 ? .paused : .idle
+        if phase == .paused { preparePreview() }
+        pushMetadata()
+    }
+
+    private func playFromPlayhead() async {
+        if player?.currentItem == nil { await preparePreviewNow() }
+        guard player?.currentItem != nil else {
+            errorMessage = "The recording can't be played yet."
+            return
+        }
+        if playbackTime >= max(0, recordedTime - 0.08) {
+            playbackTime = 0
+            await player?.seek(to: .zero)
+        }
+        player?.play()
+        phase = .playing
+        startClock()
+    }
+
+    private func movePlayhead(to time: TimeInterval) {
+        let next = min(max(0, time), recordedTime)
+        playbackTime = next
+        let target = CMTime(seconds: next, preferredTimescale: 600)
+        player?.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    private func preparePreview() {
+        previewRequest += 1
+        let request = previewRequest
+        let urls = capture.segments
+        Task {
+            await preparePreviewNow(request: request, urls: urls)
+        }
+    }
+
+    private func preparePreviewNow() async {
+        previewRequest += 1
+        await preparePreviewNow(request: previewRequest, urls: capture.segments)
+    }
+
+    private func preparePreviewNow(request: Int, urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        do {
+            let composition = try await AudioSegments.composition(of: urls)
+            guard request == previewRequest else { return }
+            let item = AVPlayerItem(asset: composition)
+            if player == nil {
+                player = AVPlayer(playerItem: item)
+            } else {
+                player?.replaceCurrentItem(with: item)
+            }
+            observePlaybackEnd(of: item)
+            let target = CMTime(seconds: min(playbackTime, recordedTime), preferredTimescale: 600)
+            await player?.seek(to: target)
+        } catch {
+            guard request == previewRequest else { return }
+            errorMessage = "The recording can't be played yet."
+        }
+    }
+
+    private func observePlaybackEnd(of item: AVPlayerItem) {
+        if let playbackEnd { NotificationCenter.default.removeObserver(playbackEnd) }
+        playbackEnd = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.phase == .playing else { return }
+                self.player?.pause()
+                self.playbackTime = self.recordedTime
+                self.phase = .paused
+            }
+        }
+    }
+
+    private func stopPreview() {
+        previewRequest += 1
+        player?.pause()
+        if let playbackEnd { NotificationCenter.default.removeObserver(playbackEnd) }
+        playbackEnd = nil
+        player?.replaceCurrentItem(with: nil)
+    }
+
+    private func finishAndKeep() async {
+        guard phase != .saving else { return }
+        phase = .saving
+        capture.stopSegment()
+        recordedTime = max(recordedTime, capture.recordedTime)
+        levels.append(contentsOf: capture.takeLevels())
+        stopPreview()
+        let destination = directory.appendingPathComponent(storagePath, isDirectory: false)
+        do {
+            guard capture.segments.isEmpty == false else { throw VoiceRecorderError.emptyRecording }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try await AudioSegments.export(capture.segments, to: destination)
+            let size = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size > 0 else { throw VoiceRecorderError.emptyRecording }
+            try sandboxFile(destination)
+            try? FileManager.default.setAttributes([.creationDate: startedAt], ofItemAtPath: destination.path)
+            let audio = recordedAudio(sizeBytes: size)
+            if didInsert {
+                _ = await editor.describeAudio(storagePath: storagePath, sizeBytes: size)
+            } else {
+                library.appendRecording(audio, toNote: noteID)
+                didInsert = true
+            }
+            try library.rememberRecording(named: title, storagePath: storagePath)
+            editor.recordingStoragePath = nil
+            editor.liveRecordingDuration = nil
+            editor.showAudioCard(path: storagePath, duration: recordedTime, missing: false, key: storagePath)
+            capture.discard()
+            releaseMicrophone()
+            removeInterruptionObserver()
+            clock?.invalidate()
+            clock = nil
+            didSave = true
+            onFinished?()
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            phase = recordedTime > 0.05 ? .paused : .idle
+            errorMessage = message(for: error)
+            if phase == .paused { preparePreview() }
+        }
+    }
+
+    private func exportedCopy() async throws -> URL {
+        let safeName = title
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        let base = safeName.isEmpty ? RecordedAudio.defaultName : safeName
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(base).m4a", isDirectory: false)
+        if let savedFileURL {
+            try await AudioSegments.export([savedFileURL], to: url)
+            return url
+        }
+        try await AudioSegments.export(capture.segments, to: url)
+        return url
+    }
+
+    private func loadSavedPlayback() {
+        guard let savedFileURL else { return }
+        if let item = player?.currentItem { observePlaybackEnd(of: item) }
+        startClock()
+        let url = savedFileURL
+        Task { @MainActor [weak self] in
+            let duration = try? await AVURLAsset(url: url).load(.duration).seconds
+            let samples = await Task.detached(priority: .userInitiated) {
+                (try? AudioSegments.levels(fileAt: url, samplesPerSecond: 30)) ?? []
+            }.value
+            guard let self else { return }
+            if let duration, duration.isFinite, duration > 0 {
+                self.recordedTime = duration
+            } else {
+                self.errorMessage = "The recording can't be played yet."
+            }
+            if !samples.isEmpty { self.levels = samples }
+        }
+    }
+
+    private func recordedAudio(sizeBytes: Int) -> RecordedAudio {
+        RecordedAudio(
+            storagePath: storagePath,
+            fileName: title,
+            mimeType: RecordingStorage.mimeType,
+            sizeBytes: sizeBytes,
+            uploadedAt: startedAt
+        )
+    }
+
+    private func sandboxFile(_ url: URL) throws {
+        let root = directory.standardizedFileURL.resolvingSymlinksInPath()
+        let file = url.standardizedFileURL.resolvingSymlinksInPath()
+        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        guard file.deletingLastPathComponent().path == root.path || file.path.hasPrefix(prefix) else {
+            throw LibraryError.message("The recording could not be saved in this app.")
+        }
+    }
+
+    private func startClock() {
+        guard clock == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.advanceClock() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        clock = timer
+    }
+
+    private func advanceClock() {
+        guard phase == .recording || phase == .playing else { return }
+        if capture.isCapturing {
+            let fresh = capture.takeLevels()
+            if !fresh.isEmpty { levels.append(contentsOf: fresh) }
+            recordedTime = capture.recordedTime
+            editor.liveRecordingDuration = recordedTime
+            if let failure = capture.takeWriteFailure() {
+                pauseCapture(reason: message(for: failure))
+                return
+            }
+            metadataTick += 1
+            if metadataTick % 15 == 0 { pushMetadata() }
+        } else if phase == .playing, let seconds = player?.currentTime().seconds, seconds.isFinite {
+            playbackTime = min(max(0, seconds), recordedTime)
+        }
+    }
+
+    private func pushMetadata() {
+        editor.liveRecordingDuration = recordedTime
+        editor.showAudioCard(path: storagePath, duration: recordedTime, missing: true, key: nil)
+    }
+
+    private func observeInterruptions() {
+        guard interruption == nil else { return }
+        interruption = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated { self?.handleInterruption(note) }
+        }
+    }
+
+    private func handleInterruption(_ note: Notification) {
+        let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        guard AVAudioSession.InterruptionType(rawValue: raw ?? 0) == .began, phase == .recording else { return }
+        pauseCapture(reason: nil)
+    }
+
+    private func removeInterruptionObserver() {
+        if let interruption { NotificationCenter.default.removeObserver(interruption) }
+        interruption = nil
+    }
+
+    private func releaseMicrophone() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+
+    private func message(for error: Error) -> String {
+        if let error = error as? AudioRecordingService.RecordingStartError {
+            return error.failure.message
+        }
+        if let error = error as? VoiceRecorderFailure {
+            return error.message
+        }
+        return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+
+    private func message(for failure: VoiceRecorderFailure) -> String {
+        if case .permissionDenied = failure {
+            return "Swift Notes can't use the microphone. Turn it on in Settings › Swift Notes › Microphone."
+        }
+        return failure.message
+    }
+}
+
+/// The recorder sheet from Apple Notes. Transcription behind the speech bubble is later work.
+struct PhoneAudioRecorderScreen: View {
+    @ObservedObject var recording: PhoneNoteRecording
+    var onFinished: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                optionsMenu
+                Spacer()
+                saveButton
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+
+            VStack(spacing: 5) {
+                Text(recording.title)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(recording.subtitle)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color(white: 0.62))
+                    .lineLimit(1)
+            }
+            .padding(.top, 28)
+            .padding(.horizontal, 24)
+
+            RecordingWaveform(levels: recording.levels, position: recording.position, canScrub: recording.canReview,
+                              scrub: recording.scrub(to:))
+                .padding(.top, 26)
+
+            Spacer(minLength: 20)
+
+            Text(PhoneRecordingTime.clock(recording.position))
+                .font(.system(size: 48, weight: .medium, design: .rounded))
+                .foregroundStyle(.white)
+                .monospacedDigit()
+                .accessibilityIdentifier("recording-clock")
+
+            Spacer(minLength: 16)
+
+            HStack {
+                transportButton("gobackward.15", label: "Back 15 Seconds") { recording.skip(by: -15) }
+                Spacer()
+                transportButton(recording.phase == .playing ? "pause.fill" : "play.fill",
+                                label: recording.phase == .playing ? "Pause" : "Play",
+                                size: 30) { recording.togglePlayback() }
+                Spacer()
+                transportButton("goforward.15", label: "Forward 15 Seconds") { recording.skip(by: 15) }
+            }
+            .padding(.horizontal, 52)
+            .disabled(!recording.canReview)
+            .foregroundStyle(recording.canReview ? Color.white : Color(white: 0.38))
+
+            Spacer(minLength: 24)
+
+            ZStack {
+                HStack {
+                    Button {} label: {
+                        Image(systemName: "text.bubble")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 46, height: 46)
+                            .phoneGlass(in: Circle(), interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Transcript")
+                    Spacer()
+                }
+                captureButton
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("audio-recorder")
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color.black)
+        .sheet(isPresented: $recording.showsRename) {
+            PhoneFolderNameEditor(
+                title: "Rename",
+                message: "Choose a name for this recording.",
+                saveLabel: "Save",
+                name: recording.title,
+                fieldLabel: "Recording name",
+                saveName: { recording.rename(to: $0) }
+            )
+        }
+        .sheet(item: shareItem) { item in
+            AudioActivityView(url: item.url)
+        }
+        .sheet(item: exportItem) { item in
+            AudioExportPicker(url: item.url)
+        }
+        .alert("Recording", isPresented: errorPresented) {
+            Button("OK", role: .cancel) { recording.errorMessage = nil }
+        } message: {
+            Text(recording.errorMessage ?? "")
+        }
+        .onAppear { recording.onFinished = onFinished }
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            Button { recording.showsRename = true } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            Button { recording.prepareExport(sharing: false) } label: {
+                Label("Save Audio to Files", systemImage: "folder")
+            }
+            .disabled(!recording.canExport)
+            Button { recording.prepareExport(sharing: true) } label: {
+                Label("Share Audio", systemImage: "square.and.arrow.up")
+            }
+            .disabled(!recording.canExport)
+            Divider()
+            Button(role: .destructive, action: recording.discard) {
+                Label("Delete", systemImage: "trash")
+            }
+            .tint(.red)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .phoneGlass(in: Circle(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .tint(.white)
+        .accessibilityLabel("Recording Options")
+    }
+
+    private var saveButton: some View {
+        Button(action: recording.save) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(recording.canSave ? Color.black : Color(white: 0.58))
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(recording.canSave ? Self.checkYellow : Color(white: 0.28)))
+        }
+        .buttonStyle(.plain)
+        .disabled(!recording.canSave || recording.phase == .saving)
+        .accessibilityLabel(recording.reviewsSavedFile ? "Done" : "Save Recording")
+        .accessibilityIdentifier("save-recording")
+    }
+
+    private var captureButton: some View {
+        Group {
+            if recording.reviewsSavedFile {
+                Color.clear
+                    .frame(width: 68, height: 68)
+                    .accessibilityHidden(true)
+            } else if recording.phase == .paused || recording.phase == .playing {
+                Button(action: recording.toggleCapture) {
+                    Text("RESUME")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Self.resumeRed)
+                        .frame(minWidth: 148, minHeight: 54)
+                        .padding(.horizontal, 18)
+                        .background(Capsule().fill(Color(white: 0.12)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Resume")
+            } else {
+                Button(action: recording.toggleCapture) {
+                    Circle()
+                        .fill(Self.recordRed)
+                        .frame(width: 68, height: 68)
+                        .overlay {
+                            if recording.phase == .recording {
+                                HStack(spacing: 5) {
+                                    Capsule().fill(.white).frame(width: 5, height: 18)
+                                    Capsule().fill(.white).frame(width: 5, height: 18)
+                                }
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .disabled(recording.phase == .requestingPermission || recording.phase == .saving)
+                .accessibilityLabel(recording.phase == .recording ? "Pause" : "Record")
+                .accessibilityIdentifier("recording-capture")
+            }
+        }
+    }
+
+    private func transportButton(_ symbol: String, label: String, size: CGFloat = 26, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .regular))
+                .frame(width: 52, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var errorPresented: Binding<Bool> {
+        Binding(get: { recording.errorMessage != nil }, set: { if !$0 { recording.errorMessage = nil } })
+    }
+
+    private var shareItem: Binding<SharedAudioFile?> {
+        Binding(
+            get: { recording.shareURL.map(SharedAudioFile.init) },
+            set: { recording.shareURL = $0?.url }
+        )
+    }
+
+    private var exportItem: Binding<SharedAudioFile?> {
+        Binding(
+            get: { recording.exportURL.map(SharedAudioFile.init) },
+            set: { recording.exportURL = $0?.url }
+        )
+    }
+
+    private static let recordRed = Color(red: 1, green: 0.23, blue: 0.19)
+    private static let resumeRed = Color(red: 1, green: 0.38, blue: 0.38)
+    private static let checkYellow = Color(red: 1, green: 0.84, blue: 0.04)
+}
+
+private struct SharedAudioFile: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+/// Red bars scroll under a fixed yellow playhead. One second is 96 points, matching the Notes ruler.
+private struct RecordingWaveform: View {
+    var levels: [LevelSample]
+    var position: TimeInterval
+    var canScrub: Bool
+    var scrub: (TimeInterval) -> Void
+
+    @State private var scrubOrigin: TimeInterval?
+    private let pointsPerSecond: CGFloat = 96
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geometry in
+                Canvas { context, size in
+                    let center = size.width / 2
+                    let midY = size.height / 2
+                    let half = Double(size.width / 2 / pointsPerSecond) + 0.05
+                    let range = AudioLevel.visibleRange(of: levels, from: position - half, to: position + half)
+                    for sample in levels[range] {
+                        let x = center + CGFloat(sample.time - position) * pointsPerSecond
+                        let height = max(2, CGFloat(sample.level) * size.height * 0.78)
+                        let rect = CGRect(x: x - 1, y: midY - height / 2, width: 2, height: height)
+                        context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(Self.waveformRed))
+                    }
+                    var line = Path()
+                    line.move(to: CGPoint(x: center, y: 10))
+                    line.addLine(to: CGPoint(x: center, y: size.height - 6))
+                    context.stroke(line, with: .color(Self.playhead), lineWidth: 1.5)
+                    context.fill(Path(ellipseIn: CGRect(x: center - 4, y: 3, width: 8, height: 8)), with: .color(Self.playhead))
+                    context.fill(Path(ellipseIn: CGRect(x: center - 4, y: size.height - 8, width: 8, height: 8)),
+                                 with: .color(Self.playhead))
+                }
+                .contentShape(Rectangle())
+                .gesture(scrubGesture(width: geometry.size.width))
+            }
+            .frame(height: 156)
+            .background(Color(white: 0.16))
+
+            GeometryReader { geometry in
+                let center = geometry.size.width / 2
+                let first = Int((position - Double(center / pointsPerSecond)).rounded(.down)) - 1
+                let last = Int((position + Double(center / pointsPerSecond)).rounded(.up)) + 1
+                ForEach(first...max(first, last), id: \.self) { second in
+                    if second >= 0 {
+                        Text(PhoneRecordingTime.wholeSeconds(TimeInterval(second)))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color(white: 0.48))
+                            .position(x: center + CGFloat(Double(second) - position) * pointsPerSecond, y: 12)
+                    }
+                }
+            }
+            .frame(height: 26)
+            .background(Color.black)
+        }
+    }
+
+    private func scrubGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                guard canScrub else { return }
+                if scrubOrigin == nil { scrubOrigin = position }
+                let next = (scrubOrigin ?? position) - TimeInterval(value.translation.width / pointsPerSecond)
+                scrub(next)
+            }
+            .onEnded { _ in
+                scrubOrigin = nil
+            }
+    }
+
+    private static let waveformRed = Color(red: 0.86, green: 0.28, blue: 0.32)
+    private static let playhead = Color(red: 1, green: 0.84, blue: 0.04)
+}
+
+private struct AudioActivityView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct AudioExportPicker: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+}

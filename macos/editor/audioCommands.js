@@ -43,6 +43,17 @@ export function insertAudioTransaction(state, attrs) {
   return tr.scrollIntoView();
 }
 
+/** Stores the finished file size on every figure for `storagePath`, or returns null when there is none. */
+export function describeAudioTransaction(state, storagePath, sizeBytes) {
+  const figures = audioFigures(state.doc, storagePath);
+  if (!figures.length || !Number.isInteger(sizeBytes) || sizeBytes < 0) return null;
+  const tr = state.tr;
+  for (const { node, pos } of figures) {
+    tr.setNodeMarkup(pos, null, { ...node.attrs, sizeBytes });
+  }
+  return tr;
+}
+
 /** Renames every figure for `storagePath`, or returns null when there is none. */
 export function renameAudioTransaction(state, storagePath, fileName) {
   const figures = audioFigures(state.doc, storagePath);

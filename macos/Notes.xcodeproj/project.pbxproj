@@ -30,6 +30,9 @@
 		18000000000000000000003B /* PhoneAudioScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000048 /* PhoneAudioScreen.swift */; };
 		18000000000000000000003C /* PhoneAudioSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180000000000000000000049 /* PhoneAudioSamples.swift */; };
 		18000000000000000000004C /* PhoneAudioOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000004D /* PhoneAudioOptions.swift */; };
+		PR0000000000000000000001 /* PhoneAudioRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = PR0000000000000000000002 /* PhoneAudioRecorder.swift */; };
+		PR0000000000000000000003 /* VoiceRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000059 /* VoiceRecording.swift */; };
+		PR0000000000000000000004 /* AudioRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000061 /* AudioRecordingService.swift */; };
 		18000000000000000000004A /* shared-callback.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000004B /* shared-callback.mp3 */; };
 		AT0000000000000000000001 /* AudioTimeFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000006A /* AudioTimeFormat.swift */; };
 		AT0000000000000000000002 /* AudioTimeFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000006A /* AudioTimeFormat.swift */; };
@@ -209,6 +212,7 @@
 		180000000000000000000049 /* PhoneAudioSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAudioSamples.swift; sourceTree = "<group>"; };
 		18000000000000000000004D /* PhoneAudioOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAudioOptions.swift; sourceTree = "<group>"; };
 		18000000000000000000004B /* shared-callback.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "shared-callback.mp3"; sourceTree = "<group>"; };
+		PR0000000000000000000002 /* PhoneAudioRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAudioRecorder.swift; sourceTree = "<group>"; };
 		A10000000000000000000001 /* NotesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* FolderSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebar.swift; sourceTree = "<group>"; };
@@ -331,6 +335,7 @@
 				180000000000000000000048 /* PhoneAudioScreen.swift */,
 				18000000000000000000004D /* PhoneAudioOptions.swift */,
 				180000000000000000000049 /* PhoneAudioSamples.swift */,
+				PR0000000000000000000002 /* PhoneAudioRecorder.swift */,
 				18000000000000000000004B /* shared-callback.mp3 */,
 			);
 			name = NotesPhone;
@@ -712,6 +717,9 @@
 				18000000000000000000003B /* PhoneAudioScreen.swift in Sources */,
 				18000000000000000000004C /* PhoneAudioOptions.swift in Sources */,
 				18000000000000000000003C /* PhoneAudioSamples.swift in Sources */,
+				PR0000000000000000000001 /* PhoneAudioRecorder.swift in Sources */,
+				PR0000000000000000000003 /* VoiceRecording.swift in Sources */,
+				PR0000000000000000000004 /* AudioRecordingService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -890,6 +898,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swift Notes";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Swift Notes uses the microphone to record audio into your notes.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -911,6 +920,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swift Notes";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Swift Notes uses the microphone to record audio into your notes.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -932,6 +942,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swift Notes";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Swift Notes uses the microphone to record audio into your notes.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
