@@ -849,6 +849,7 @@ struct PhoneAudioRecorderScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var trim: PhoneTrimClip?
+    @State private var laugh: PhoneLaughDetection?
     @State private var showsTranscript = true
     @State private var controlsAway = false
     @State private var transcriptQuery = ""
@@ -857,7 +858,9 @@ struct PhoneAudioRecorderScreen: View {
 
     var body: some View {
         Group {
-            if recording.showsTrim, let trim {
+            if let laugh {
+                PhoneLaughScreen(detection: laugh, onClose: closeLaughDetection)
+            } else if recording.showsTrim, let trim {
                 PhoneTrimScreen(trim: trim, onCancel: recording.endTrim) { id in
                     recording.endTrim()
                     onCreatedNote(id)
@@ -1141,6 +1144,17 @@ struct PhoneAudioRecorderScreen: View {
         trim = recording.makeTrimClip()
     }
 
+    private func openLaughDetection() {
+        guard let url = recording.reviewFileURL, recording.canTrim else { return }
+        if recording.phase == .playing { recording.togglePlayback() }
+        laugh = PhoneLaughDetection(sourceURL: url, sourceName: recording.title, levels: recording.levels)
+    }
+
+    private func closeLaughDetection() {
+        laugh?.cancel()
+        laugh = nil
+    }
+
     private var optionsMenu: some View {
         Menu {
             Button { recording.showsRename = true } label: {
@@ -1176,6 +1190,11 @@ struct PhoneAudioRecorderScreen: View {
                 }
                 .disabled(!transcription.hasTranscript(for: recording.storagePath))
                 .accessibilityIdentifier("add-transcript")
+                Button(action: openLaughDetection) {
+                    Label("Laugh Detection", systemImage: "face.smiling")
+                }
+                .disabled(!recording.canTrim)
+                .accessibilityIdentifier("laugh-detection")
                 Button(action: openTrim) {
                     Label("Trim", systemImage: "scissors")
                 }

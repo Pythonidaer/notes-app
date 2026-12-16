@@ -780,10 +780,43 @@ final class OfflineNotesTests: XCTestCase {
         let addTranscript = app.buttons["add-transcript"]
         XCTAssertTrue(addTranscript.exists)
         XCTAssertEqual(addTranscript.isEnabled, transcribe.label != "Transcribe")
+        let laugh = app.buttons["Laugh Detection"]
+        XCTAssertTrue(laugh.waitForExistence(timeout: 3))
+        let save = app.buttons["Save Audio to Files"]
+        XCTAssertLessThan(save.frame.minY, laugh.frame.minY)
+        XCTAssertLessThan(transcribe.frame.minY, laugh.frame.minY)
+        XCTAssertLessThan(laugh.frame.minY, trim.frame.minY)
         let enabled = NSPredicate(format: "isEnabled == true")
         expectation(for: enabled, evaluatedWith: trim)
         waitForExpectations(timeout: 10)
-        trim.tap()
+        laugh.tap()
+        let detecting = app.staticTexts["Detecting laughs…"]
+        let laughs = app.staticTexts["Laughs"]
+        XCTAssertTrue(detecting.waitForExistence(timeout: 2) || laughs.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["laugh-recording-name"].label.contains("Studio room"))
+        if !laughs.exists {
+            XCTAssertTrue(laughs.waitForExistence(timeout: 90))
+        }
+        XCTAssertTrue(app.staticTexts["Laughs per minute"].exists)
+        XCTAssertTrue(app.staticTexts["Laughter seconds"].exists)
+        XCTAssertTrue(app.staticTexts["Laughter seconds per minute"].exists)
+        XCTAssertTrue(app.staticTexts["Processing"].exists)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Duration")).count, 1)
+        if app.buttons["laugh-row-0"].exists {
+            app.buttons["laugh-row-0"].tap()
+            XCTAssertEqual(app.staticTexts["laugh-count"].label, "1")
+            XCTAssertTrue(app.otherElements["laugh-rates-span"].exists)
+            XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Duration")).count, 1)
+            app.buttons["laugh-play-0"].tap()
+            XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8))
+            app.buttons["Pause"].tap()
+        }
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.otherElements["laugh-screen"].waitForNonExistence(timeout: 3))
+        options.tap()
+        let trimAgain = app.buttons["Trim"]
+        XCTAssertTrue(trimAgain.waitForExistence(timeout: 3))
+        trimAgain.tap()
         XCTAssertTrue(app.staticTexts["Trimming"].waitForExistence(timeout: 3))
         app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Trimming"].waitForNonExistence(timeout: 3))
