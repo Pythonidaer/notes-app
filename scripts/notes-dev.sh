@@ -7,13 +7,17 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 command=${1:-}
 fixture=
 existing_bundle=
+review_only=no
 
 running_gui() {
     /bin/ps -axo pid=,comm= | /usr/bin/awk '/\.app\/Contents\/MacOS\/Notes Dev$/' |
         while IFS= read -r process; do
             pid=$(printf '%s\n' "$process" | /usr/bin/awk '{print $1}')
-            case "$(/bin/ps -p "$pid" -o args=)" in
+            args=$(/bin/ps -p "$pid" -o args=)
+            case "$args" in
                 ""|*"Notes Dev --check-dev-library"*|*"Notes Dev --seed-dev-library"*|*"Notes Dev --reset-dev-library"*|*"Notes Dev --update-dev-library"*|*"Notes Dev --prepare-dev-library"*) continue ;;
+                *" --review-changes "*) [ "$review_only" = yes ] || continue ;;
+                *) [ "$review_only" = no ] || continue ;;
             esac
             printf '%s\n' "$process"
         done
@@ -26,6 +30,7 @@ app|seed|prepare)
         case "$1" in
             --fixture) fixture=${2:?Specify a Notes Dev fixture directory name.}; shift ;;
             --bundle) existing_bundle=${2:?Specify a signed Notes Dev bundle.}; shift ;;
+            --review-changes) [ "$command" = app ] || exit 2; review_only=yes ;;
             --modern-file-transcription) [ "$command" = app ] || exit 2 ;;
             *) echo "Unknown Notes Dev option: $1" >&2; exit 2 ;;
         esac
@@ -33,6 +38,17 @@ app|seed|prepare)
     done
     ;;
 esac
+
+if [ "$review_only" = yes ]; then
+    if [ -z "$fixture" ] || [ -z "$existing_bundle" ]; then
+        echo "Review Changes requires an explicit signed bundle and disposable fixture." >&2
+        exit 2
+    fi
+fi
+
+open_database_for_pid() {
+    /usr/sbin/lsof -a -p "$1" -Fn 2>/dev/null | sed -n 's/^n\(.*\/notes\.sqlite\)$/\1/p' | sort -u
+}
 
 running=$(running_gui)
 if [ "$command" = app ] && [ -n "$running" ]; then
@@ -95,8 +111,14 @@ case "$command" in
     app)
         set --
         if [ -n "$fixture" ]; then set -- --dev-fixture "$fixture"; fi
-        checked=$("$binary" --check-dev-library "$@")
-        database=${checked#Notes Dev database: }
+        if [ "$review_only" = yes ] && [ -n "$running" ]; then
+            # The review window holds an exclusive lock on the already validated fixture.
+            pid=$(printf '%s\n' "$running" | awk '{print $1}')
+            database=$(open_database_for_pid "$pid")
+        else
+            checked=$("$binary" --check-dev-library "$@")
+            database=${checked#Notes Dev database: }
+        fi
         case "$database" in
             /*/Library/Containers/com.pythonidaer.notes.swift.dev/Data/Library/Application\ Support/*/fixture/notes.sqlite) ;;
             *) echo "Notes Dev did not report a validated sandbox database." >&2; exit 1 ;;
@@ -109,8 +131,21 @@ case "$command" in
         fi
 
         if [ -z "$running" ]; then
-            if [ "$#" -eq 0 ]; then /usr/bin/open -n -a "$app"
-            else /usr/bin/open -n -a "$app" --args "$@"; fi
+            if [ "$review_only" = yes ]; then
+                regular=$(review_only=no running_gui)
+                if [ -n "$regular" ]; then
+                    regular_pid=$(printf '%s\n' "$regular" | awk 'NR == 1 { print $1 }')
+                    if [ "$(open_database_for_pid "$regular_pid")" = "$database" ]; then
+                        echo "Choose a different fixture for the standalone review window." >&2
+                        exit 1
+                    fi
+                fi
+                /usr/bin/open -n -a "$app" --args --review-changes "$@"
+            elif [ "$#" -eq 0 ]; then
+                /usr/bin/open -n -a "$app"
+            else
+                /usr/bin/open -n -a "$app" --args "$@"
+            fi
         fi
         attempts=0
         while [ "$attempts" -lt 40 ]; do
@@ -132,13 +167,22 @@ case "$command" in
                     echo "Notes Dev mapped executable differs from the signed bundle on disk. Quit normally before relaunching." >&2
                     exit 1
                 fi
-                open_database=$(/usr/sbin/lsof -a -p "$pid" -Fn 2>/dev/null | sed -n 's/^n\(.*\/notes\.sqlite\)$/\1/p' | sort -u)
+                open_database=$(open_database_for_pid "$pid")
                 if [ -n "$open_database" ]; then
                     [ "$open_database" = "$database" ] || {
                         printf 'Notes Dev fixture mismatch. Open: %s\nRequested: %s\nQuit normally before switching.\n' "$open_database" "$database" >&2
                         exit 1
                     }
                     printf 'Verified Notes Dev PID %s\nExecutable: %s\nOpen database: %s\n' "$pid" "$binary" "$database"
+                    if [ "$review_only" = yes ]; then
+                        exec /usr/bin/osascript -l JavaScript - "$pid" <<'JXA'
+function run(argv) {
+    ObjC.import("AppKit");
+    const application = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]));
+    application.activateWithOptions(0);
+}
+JXA
+                    fi
                     exec /usr/bin/open -a "$app"
                 fi
             fi

@@ -20,6 +20,9 @@ final class PhoneLibrary {
     private(set) var audioEditedAt: [String: Date] = [:]
     private(set) var audioAlert: String?
     private(set) var playingAudioID: String?
+    private(set) var deletedNotes: [NoteDetail] = []
+    private(set) var deletedFolders: [Folder] = []
+    private(set) var deletedRecordings: [PhoneLibraryDatabase.RetiredRecording] = []
 
     private var details: [String: NoteDetail] = [:]
     private var pendingIDs: Set<String> = []
@@ -29,11 +32,15 @@ final class PhoneLibrary {
     private static let inboxID = "inbox"
 
     var isReady: Bool { database != nil }
+    var reviewRepository: PhoneReviewRepository {
+        PhoneReviewRepository(database: database) { [weak self] in self?.saveError != nil }
+    }
+    private(set) var reviewSetupError: String?
 
     /// Practice scores beside the sample database, outside note HTML and the SQLite file.
     /// Keeps the container URL the database already uses. Resolving it exposes linked ancestors.
     nonisolated static var practiceResultsDirectory: URL {
-        URL.applicationSupportDirectory
+        PhoneLibraryLocation.directory
             .appending(path: "practice", directoryHint: .isDirectory)
     }
 
@@ -49,8 +56,21 @@ final class PhoneLibrary {
             database = openedDatabase
             PhoneScrollTranscriptFixture.installIfRequested()
             refreshAudio()
+            try loadRecentlyDeleted()
             loadError = nil
+            do {
+                try reviewRepository.prepareOfflineBaseline()
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-PhoneExportReviewSnapshot") {
+                    try reviewRepository.exchange.export(reviewRepository.testLibrarySnapshot())
+                }
+                #endif
+                reviewSetupError = nil
+            } catch {
+                reviewSetupError = error.localizedDescription
+            }
         } catch {
+            database = nil
             loadError = error.localizedDescription
         }
     }
@@ -180,7 +200,15 @@ final class PhoneLibrary {
 
         var siblings = childFolders(in: parentID).filter { $0.id != id }
         movedFolder.parentID = parentID
-        let index = siblings.firstIndex { $0.id == siblingID } ?? siblings.endIndex
+        let index: Int
+        if let siblingID {
+            guard let siblingIndex = siblings.firstIndex(where: { $0.id == siblingID }) else {
+                throw LibraryError.message("The destination folder order changed.")
+            }
+            index = siblingIndex
+        } else {
+            index = siblings.endIndex
+        }
         siblings.insert(movedFolder, at: index)
         for index in siblings.indices { siblings[index].position = Int64(index) }
         try database.saveFolderOrder(siblings)
@@ -197,14 +225,33 @@ final class PhoneLibrary {
         }
         let ids = deletionOrder(in: id)
         let deleted = Set(ids)
-        let fallbackFolder = defaultFolder(excluding: deleted)
-        let destination = try fallbackFolder ?? makeFolder(named: "Notes", in: nil)
         let movedNotes = Set(notes.filter { $0.folderID.map(deleted.contains) == true }.map(\.id))
-        try database.deleteFolders(ids, keepingNotesIn: destination, createDestination: fallbackFolder == nil)
+        let fallbackFolder = defaultFolder(excluding: deleted)
+        let needsDestination = !movedNotes.isEmpty && fallbackFolder == nil
+        let destination = needsDestination ? try makeFolder(named: "Notes", in: nil) : fallbackFolder
+        try database.deleteFolders(ids, keepingNotesIn: destination, createDestination: needsDestination)
         folders.removeAll { deleted.contains($0.id) }
-        if fallbackFolder == nil { folders.append(destination) }
-        updateNoteLocations(movedNotes, to: destination.id)
+        if let destination {
+            if needsDestination { folders.append(destination) }
+            updateNoteLocations(movedNotes, to: destination.id)
+        }
         for id in ids { UserDefaults.standard.removeObject(forKey: arrangementKey(for: id)) }
+        try loadRecentlyDeleted()
+    }
+
+    func restoreFolder(id: String) throws {
+        guard let database, let root = deletedFolders.first(where: { $0.id == id }) else {
+            throw LibraryError.message("This folder is missing from Recently Deleted.")
+        }
+        let deleted = try database.folderRows().filter { $0.deletedAt != nil }
+        let batchDate = deleted.first { $0.folder.id == id }?.deletedAt
+        let children = Dictionary(grouping: deleted.filter { $0.deletedAt == batchDate }.map(\.folder), by: \.parentID)
+        func descendants(of folderID: String) -> [Folder] {
+            (children[folderID] ?? []).flatMap { [$0] + descendants(of: $0.id) }
+        }
+        try database.restoreFolder(root, into: folder(id: root.parentID)?.id, restoring: descendants(of: id))
+        folders = try database.folders()
+        try loadRecentlyDeleted()
     }
 
     func moveNotes(_ ids: Set<String>, to folderID: String) throws {
@@ -244,12 +291,47 @@ final class PhoneLibrary {
     }
 
     func deleteNote(id: String) throws {
-        guard let database else { throw LibraryError.message("The sample library is unavailable.") }
-        try database.deleteNote(id: id)
+        guard let database, let note = details[id] else {
+            throw LibraryError.message("This note is missing from the sample library.")
+        }
+        try database.transaction {
+            if pendingIDs.contains(id) { try database.save(note) }
+            try database.deleteNote(id: id)
+        }
         pendingIDs.remove(id)
         details.removeValue(forKey: id)
         notes.removeAll { $0.id == id }
+        deletedNotes.insert(note, at: 0)
+        refreshAudio()
         retrySaves()
+    }
+
+    func restoreNote(id: String) throws {
+        guard let database, let index = deletedNotes.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.message("This note is missing from Recently Deleted.")
+        }
+        var note = deletedNotes[index]
+        if let folderID = note.folderID, folder(id: folderID) == nil {
+            note.folderID = defaultFolder(excluding: [])?.id
+        }
+        try database.restoreNote(id: id, to: note.folderID)
+        deletedNotes.remove(at: index)
+        replace(note)
+        refreshAudio()
+    }
+
+    private func loadRecentlyDeleted() throws {
+        guard let database else { return }
+        deletedNotes = try database.noteRows().compactMap { row -> (NoteDetail, String)? in
+            row.deletedAt.map { (row.note, $0) }
+        }.sorted { $0.1 > $1.1 }.map(\.0)
+        let removed = try database.folderRows().filter { $0.deletedAt != nil }
+        let deletionDates = Dictionary(uniqueKeysWithValues: removed.compactMap { row in
+            row.deletedAt.map { (row.folder.id, $0) }
+        })
+        deletedFolders = removed.filter { row in
+            row.folder.parentID.flatMap { deletionDates[$0] } != row.deletedAt
+        }.map(\.folder)
     }
 
     func retrySaves() {
@@ -303,7 +385,8 @@ final class PhoneLibrary {
     }
 
     private func arrangementKey(for folderID: String?) -> String {
-        "phone.noteArrangement." + (folderID ?? "all")
+        let prefix = PhoneLibraryLocation.isReviewPractice ? "phone.reviewPractice.noteArrangement." : "phone.noteArrangement."
+        return prefix + (folderID ?? "all")
     }
 
     private static func makeSummary(_ note: NoteDetail) -> NoteSummary {
@@ -353,6 +436,10 @@ final class PhoneLibrary {
                 managedAudio: PhoneAudioSamples.managedRoot,
                 audioRoots: PhoneAudioSamples.roots
             )
+            let retired = try database.retiredRecordings()
+            let retiredPaths = Set(retired.map { AudioLocator.foldedName($0.id) })
+            items.removeAll { retiredPaths.contains(AudioLocator.foldedName($0.storagePath)) }
+            deletedRecordings = retired.filter(\.isDeleted)
             for index in items.indices {
                 items[index].duration = audioDurations[items[index].storagePath]
             }
@@ -387,33 +474,33 @@ final class PhoneLibrary {
         playingAudioID = nil
     }
 
-    /// Deletes a recording after the open note has dropped it. A file still used by another note stays.
-    func deleteRecording(storagePath: String, removedFrom noteID: String) {
-        pauseAudio()
-        let folded = AudioLocator.foldedName(storagePath)
-        if let item = audioItems.first(where: { AudioLocator.foldedName($0.storagePath) == folded }) {
-            if item.referencedNotes.contains(where: { $0.id != noteID }) {
-                refreshAudio()
-                return
-            }
-            try? database?.removeAudioDisplayName(storagePath: item.storagePath)
-            if item.isManaged || item.referencedNotes.isEmpty {
-                try? FileManager.default.removeItem(at: item.fileURL)
-                if let sidecar = PhoneAudioSamples.transcriptSidecar(forStoragePath: item.storagePath) {
-                    try? FileManager.default.removeItem(at: sidecar)
-                }
-            }
-            refreshAudio()
-            return
+    /// Removes only this note's link and retains the playable recording and transcript.
+    func removeRecording(at storagePath: String, from noteID: String) throws {
+        guard let database, var note = details[noteID] else {
+            throw LibraryError.message("This note is missing from the sample library.")
         }
-        guard let url = try? AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots) else { return }
-        let managed = PhoneAudioSamples.managedRoot.standardizedFileURL.resolvingSymlinksInPath()
-        let file = url.standardizedFileURL.resolvingSymlinksInPath()
-        let prefix = managed.path.hasSuffix("/") ? managed.path : managed.path + "/"
-        if file.deletingLastPathComponent().path == managed.path || file.path.hasPrefix(prefix) {
-            try? FileManager.default.removeItem(at: file)
+        let edited = try removingAudio([storagePath], from: note.bodyHTML)
+        guard edited != note.bodyHTML else { return }
+        let clip = ReadingHTML.audioLibraryClips(in: note.bodyHTML).first { $0.storagePath == storagePath }
+        note.bodyHTML = edited
+        note.modifiedAtSource = PhoneLibraryDatabase.timestamp()
+        try database.transaction {
+            if let clip, let fileName = AudioLocator.storageFileName(in: clip.storagePath) {
+                try database.preserveAudioDisplayName(clip.fileName, storagePath: fileName)
+            }
+            try database.save(note)
         }
-        try? database?.removeAudioDisplayName(storagePath: storagePath)
+        pendingIDs.remove(noteID)
+        audioLeftNotes[noteID, default: []].insert(storagePath)
+        replace(note)
+        retrySaves()
+        refreshAudio()
+    }
+
+    func restoreRecording(at storagePath: String) throws {
+        guard let database else { throw LibraryError.message("The sample library is unavailable.") }
+        _ = try AudioLocator.fileURL(storagePath: storagePath, roots: PhoneAudioSamples.roots)
+        try database.restoreRecording(at: storagePath)
         refreshAudio()
     }
 
@@ -592,20 +679,24 @@ final class PhoneLibrary {
                 throw LibraryError.message("That recording changed. Refresh Audio and try again.")
             }
             try database.transaction {
-                for path in paths {
-                    try database.removeAudioDisplayName(storagePath: path)
+                if item.isManaged || item.referencedNotes.isEmpty {
+                    try database.setAudioDisplayName(item.displayName, storagePath: item.storagePath)
+                    try database.retireRecording(at: item.storagePath, named: item.displayName, isDeleted: true)
+                } else {
+                    for path in paths {
+                        try database.removeAudioDisplayName(storagePath: path)
+                    }
                 }
                 for note in edited {
                     try database.save(note)
                 }
             }
-            edited.forEach(replace)
-            if item.isManaged || item.referencedNotes.isEmpty {
-                try? FileManager.default.removeItem(at: source)
-                if let sidecar = PhoneAudioSamples.transcriptSidecar(forStoragePath: item.storagePath) {
-                    try? FileManager.default.removeItem(at: sidecar)
-                }
+            for note in edited {
+                audioLeftNotes[note.id, default: []].formUnion(paths)
+                pendingIDs.remove(note.id)
+                replace(note)
             }
+            retrySaves()
             refreshAudio()
         } catch {
             audioAlert = error.localizedDescription
@@ -663,18 +754,15 @@ final class PhoneLibrary {
                 for note in edited {
                     try database.save(note)
                 }
+                if item.isManaged {
+                    try database.retireRecording(at: item.storagePath, named: item.displayName, isDeleted: false)
+                }
             }
         } catch {
             try? FileManager.default.removeItem(at: destination)
             throw error
         }
         edited.forEach(replace)
-        if item.isManaged {
-            try? FileManager.default.removeItem(at: item.fileURL)
-            if let sidecar = PhoneAudioSamples.transcriptSidecar(forStoragePath: item.storagePath) {
-                try? FileManager.default.removeItem(at: sidecar)
-            }
-        }
         if let duration = item.duration {
             audioDurations[nextPath] = duration
         }
@@ -747,7 +835,7 @@ final class PhoneLibrary {
         for path in paths {
             guard ReadingHTML.containsAudio(at: path, in: result) else { continue }
             guard let edited = ReadingHTML.editingAudio(.remove, at: path, in: result) else {
-                throw LibraryError.message("The selected audio card changed. Open Move to again.")
+                throw LibraryError.message("The selected audio card changed. Reopen its actions and try again.")
             }
             result = edited
         }

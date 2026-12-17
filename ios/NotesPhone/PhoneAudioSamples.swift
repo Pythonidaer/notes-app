@@ -34,11 +34,11 @@ struct PhoneAudioSample {
 
 enum PhoneAudioSamples {
     static var managedRoot: URL {
-        URL.applicationSupportDirectory.appending(path: "note-audio", directoryHint: .isDirectory)
+        PhoneLibraryLocation.directory.appending(path: "note-audio", directoryHint: .isDirectory)
     }
 
     static var legacyRoot: URL {
-        URL.applicationSupportDirectory.appending(path: "legacy-audio", directoryHint: .isDirectory)
+        PhoneLibraryLocation.directory.appending(path: "legacy-audio", directoryHint: .isDirectory)
     }
 
     /// Managed audio first, then the sandbox legacy directory.

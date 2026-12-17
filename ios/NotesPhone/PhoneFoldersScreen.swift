@@ -69,11 +69,43 @@ struct PhoneFoldersScreen: View {
                     VStack(alignment: .leading, spacing: 20) {
                         audioLibrary
                         folderGroup
+                        if !isEditing {
+                            PhoneGroup {
+                                libraryLink("Review Changes", symbol: "arrow.left.arrow.right", to: .reviewChanges,
+                                            id: "review-changes")
+                                folderDivider(depth: 0)
+                                libraryLink("Recently Deleted", symbol: "trash", to: .recentlyDeleted,
+                                            id: "recently-deleted")
+                            }
+                        }
                     }
                 }
             }
         }
         .background(PhonePalette.canvas.ignoresSafeArea())
+    }
+
+    private func libraryLink(_ title: String, symbol: String, to route: PhoneRoute, id: String) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .foregroundStyle(PhonePalette.accent)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+                Text(title)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PhonePalette.chevron)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(PhonePalette.ink)
+            .frame(minHeight: 48)
+            .padding(.horizontal, 20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private var folderGroup: some View {

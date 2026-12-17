@@ -3,6 +3,19 @@ import Darwin
 import SwiftUI
 
 @main
+enum NotesMain {
+    @MainActor
+    static func main() {
+        #if NOTES_DEV
+        if CommandLine.arguments.contains("--review-changes") {
+            NotesReviewApplicationDelegate.run()
+            return
+        }
+        #endif
+        NotesApp.main()
+    }
+}
+
 struct NotesApp: App {
     @NSApplicationDelegateAdaptor(NotesApplicationDelegate.self) private var applicationDelegate
     private var store: LibraryStore { applicationDelegate.store }
@@ -50,6 +63,9 @@ struct NotesApp: App {
         .defaultSize(width: 1180, height: 760)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            #if NOTES_DEV
+            SyncReviewCommands()
+            #endif
             FirstLetterCommands(presenter: .shared)
             CommandGroup(after: .pasteboard) {
                 Divider()
@@ -69,21 +85,35 @@ struct NotesApp: App {
                 .keyboardShortcut("f", modifiers: .command)
             }
         }
+        #if NOTES_DEV
+        Window("Review Changes", id: "sync-review") {
+            SyncReviewRoot(windowID: "sync-review", startupError: Self.developmentStartup.failure)
+        }
+        .defaultSize(width: 980, height: 810)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        #endif
     }
 
     #if NOTES_DEV
     private static func runDevelopmentCommand() {
         guard let command = CommandLine.arguments.dropFirst().first,
-              ["--seed-dev-library", "--reset-dev-library", "--check-dev-library", "--update-dev-library", "--prepare-dev-library"].contains(command)
+              ["--seed-dev-library", "--reset-dev-library", "--check-dev-library", "--update-dev-library",
+               "--prepare-dev-library", "--export-review-snapshot"].contains(command)
         else { return }
         do {
             let library = try DevelopmentLibrary.runtime()
-            let lock = try library.lock(exclusive: command != "--check-dev-library")
+            let lock = try library.lock(exclusive: command != "--check-dev-library" && command != "--export-review-snapshot")
             try withExtendedLifetime(lock) {
                 if command == "--check-dev-library" {
                     let storage = try library.validatedStorage()
                     _ = try LibraryDatabase.open(file: storage.database, readOnly: true).loadLibrarySnapshot()
                     print("Notes Dev database: \(storage.database.path)")
+                    return
+                }
+                if command == "--export-review-snapshot" {
+                    let review = MacReviewLibraries(storage: try library.validatedStorage())
+                    let file = try review.exchange.export(review.snapshot())
+                    print(file.path)
                     return
                 }
                 if command == "--prepare-dev-library" {
@@ -122,6 +152,110 @@ struct NotesApp: App {
 }
 
 #if NOTES_DEV
+/// Hosts only the review window, with an exclusive lock on its disposable fixture.
+@MainActor
+private final class NotesReviewApplicationDelegate: NSObject, NSApplicationDelegate {
+    private let fixture: SyncReviewFixture
+    private var window: NSWindow?
+
+    private init(fixture: SyncReviewFixture) {
+        self.fixture = fixture
+    }
+
+    static func run() {
+        do {
+            guard CommandLine.arguments.contains("--dev-fixture") else {
+                throw DevelopmentLibrary.error("Choose a disposable Notes Dev review fixture.")
+            }
+            let library = try DevelopmentLibrary.runtime()
+            let lock = try library.lock(exclusive: true)
+            let storage = try library.validatedStorage()
+            let database = try LibraryDatabase.open(file: storage.database, readOnly: true)
+            let fixture = SyncReviewFixture(directory: library.root.appendingPathComponent("sync-review", isDirectory: true))
+            let delegate = NotesReviewApplicationDelegate(fixture: fixture)
+            let app = NSApplication.shared
+            app.setActivationPolicy(.regular)
+            app.delegate = delegate
+            withExtendedLifetime((lock, database, delegate)) { app.run() }
+        } catch {
+            fputs("\(error.localizedDescription)\n", stderr)
+            exit(EXIT_FAILURE)
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let mainMenu = NSMenu()
+        let applicationItem = NSMenuItem()
+        let applicationMenu = NSMenu()
+        applicationMenu.addItem(withTitle: "Quit Notes Dev", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        applicationItem.submenu = applicationMenu
+        mainMenu.addItem(applicationItem)
+        NSApp.mainMenu = mainMenu
+
+        let reviewSize = NSSize(width: 980, height: 810)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: reviewSize),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.title = "Review Changes"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.isRestorable = false
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentMinSize = NSSize(width: 730, height: 540)
+        window.contentViewController = NSHostingController(rootView: SyncReviewView(
+            fixture: fixture, windowID: "sync-review-standalone",
+            closeWindow: { [weak window] in window?.performClose(nil) }
+        ))
+        self.window = window
+        window.setContentSize(reviewSize)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+private struct SyncReviewRoot: View {
+    let windowID: String
+    let startupError: Error?
+
+    var body: some View {
+        let library = Result {
+            if let startupError { throw startupError }
+            let library = try DevelopmentLibrary.runtime()
+            let storage = try library.validatedStorage()
+            return (SyncReviewFixture(directory: library.root.appendingPathComponent("sync-review", isDirectory: true)),
+                    MacReviewLibraries(storage: storage))
+        }
+        switch library {
+        case .success(let (fixture, libraries)):
+            SyncReviewView(fixture: fixture, windowID: windowID, testLibraries: libraries)
+        case .failure(let error):
+            ContentUnavailableView("Review Changes", systemImage: "lock.shield",
+                                   description: Text(error.localizedDescription))
+        }
+    }
+}
+
+private extension Result {
+    var failure: Failure? {
+        if case .failure(let error) = self { return error }
+        return nil
+    }
+}
+
+private struct SyncReviewCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Review Changes…") { openWindow(id: "sync-review") }
+        }
+    }
+}
+
 /// Serializes GUI startup across all builds and fixtures in the Notes Dev container.
 private final class NotesDevInstanceLock {
     private let descriptor: Int32

@@ -2,6 +2,249 @@ import XCTest
 
 final class OfflineNotesTests: XCTestCase {
     @MainActor
+    func testTestLibrariesShowsSavedLocalItemsByDefault() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let title = compose(app, prefix: "Saved for preview")
+        goBack(in: app)
+        goBack(in: app)
+        openReview(in: app)
+        XCTAssertEqual(app.buttons["review-scenario"].value as? String, "Test Libraries")
+        XCTAssertTrue(app.buttons["review-detail-iPhone/writing"].exists)
+        XCTAssertFalse(app.buttons["review-detail-talks"].exists)
+        XCTAssertFalse(app.buttons["Apply Selected"].exists)
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        reveal(saved, in: app)
+        XCTAssertTrue(saved.label.contains("On iPhone"))
+    }
+
+    @MainActor
+    func testReviewFirstCopyDefersAndConflictAppliesOnlyChosenRow() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PhoneReviewPractice"]
+        app.launch()
+        openReview(in: app)
+        selectReviewScenario("Empty iPhone", in: app)
+        let estimate = app.staticTexts["review-first-copy-estimate"]
+        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
+        XCTAssertTrue(estimate.label.contains("MB"))
+        XCTAssertTrue(estimate.label.contains("recordings"))
+        let apply = app.buttons["Apply Selected"]
+        XCTAssertFalse(apply.isEnabled)
+        let archive = app.buttons["review-select-archive"]
+        reveal(archive, in: app)
+        archive.tap()
+        XCTAssertTrue(apply.isEnabled)
+        app.buttons["Later"].tap()
+
+        openReview(in: app)
+        selectReviewScenario("Empty iPhone", in: app)
+        XCTAssertTrue(estimate.exists)
+        XCTAssertFalse(apply.isEnabled)
+        captureReview("First copy estimate")
+        selectReviewScenario("Changes on Both Devices", in: app)
+        let conflict = app.buttons["review-detail-set-list"]
+        reveal(conflict, in: app)
+        conflict.tap()
+        let lastShared = app.staticTexts["Last Shared Version"]
+        reveal(lastShared, in: app)
+        XCTAssertTrue(app.staticTexts["Mac Version"].exists)
+        reveal(app.staticTexts["iPhone Version"], in: app)
+        captureReview("Stacked note versions")
+        let keepBoth = app.buttons["Keep Both"]
+        reveal(keepBoth, in: app)
+        XCTAssertTrue(app.buttons["Keep Mac Version"].exists)
+        XCTAssertTrue(app.buttons["Keep iPhone Version"].exists)
+        XCTAssertFalse(apply.isEnabled)
+        keepBoth.tap()
+        XCTAssertTrue(app.staticTexts["review-selection-count"].label.hasPrefix("1 selected"))
+        apply.tap()
+        XCTAssertTrue(conflict.waitForNonExistence(timeout: 5))
+        let keepPending = app.buttons["review-detail-old-draft"]
+        XCTAssertTrue(keepPending.exists)
+        let completed = app.descendants(matching: .any)["review-completed"].firstMatch
+        reveal(completed, in: app)
+        XCTAssertTrue(completed.exists)
+
+        app.terminate()
+        app.launch()
+        openReview(in: app)
+        XCTAssertFalse(conflict.exists)
+        XCTAssertTrue(keepPending.exists)
+        XCTAssertFalse(apply.isEnabled)
+    }
+
+    @MainActor
+    func testReviewIncludesSavedOfflineNoteAndPersistsReceipt() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PhoneReviewPractice"]
+        app.launch()
+        let title = compose(app, prefix: "Review outgoing")
+        goBack(in: app)
+        goBack(in: app)
+        openReview(in: app)
+        selectReviewScenario("Offline iPhone Edits", in: app)
+        let selection = app.buttons["Select \(title)"]
+        reveal(selection, in: app)
+        selection.tap()
+        app.buttons["Apply Selected"].tap()
+        XCTAssertTrue(selection.waitForNonExistence(timeout: 5))
+        app.buttons["Later"].tap()
+
+        app.terminate()
+        app.launch()
+        openReview(in: app)
+        selectReviewScenario("Offline iPhone Edits", in: app)
+        XCTAssertFalse(selection.exists)
+        XCTAssertFalse(app.buttons["Apply Selected"].isEnabled)
+        app.buttons["Later"].tap()
+        app.buttons["folder-inbox"].tap()
+        XCTAssertTrue(app.staticTexts[title].exists)
+    }
+
+    @MainActor
+    private func openReview(in app: XCUIApplication) {
+        let entry = app.buttons["review-changes"]
+        if !entry.isHittable { app.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["Review Changes"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func selectReviewScenario(_ title: String, in app: XCUIApplication) {
+        let scroll = app.scrollViews.firstMatch
+        if !app.buttons["review-scenario"].isHittable { scroll.swipeDown(velocity: .fast) }
+        app.buttons["review-scenario"].tap()
+        app.buttons[title].tap()
+    }
+
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<9 where !element.isHittable {
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable)
+    }
+
+    @MainActor
+    private func captureReview(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    func testOfflineRecordingRemainsRecoverableAfterRemovingItsNoteLink() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PhoneReviewPractice"]
+        app.launch()
+        app.buttons["audio-library"].tap()
+        app.buttons["record-library-audio"].tap()
+        let capture = app.buttons["recording-capture"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 5))
+        capture.tap()
+        let pause = NSPredicate(format: "label == %@", "Pause")
+        expectation(for: pause, evaluatedWith: capture)
+        waitForExpectations(timeout: 10)
+        let clockIsRunning = NSPredicate(format: "label MATCHES %@", #"00:0[3-9]\.[0-9]{2}"#)
+        expectation(for: clockIsRunning, evaluatedWith: app.staticTexts["recording-clock"])
+        waitForExpectations(timeout: 10)
+        capture.tap()
+        let save = app.buttons["save-recording"]
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+
+        let original = app.buttons["audio-actions-New Recording"]
+        XCTAssertTrue(original.waitForExistence(timeout: 8))
+        original.tap()
+        app.buttons["Rename"].tap()
+        let name = "Recovery take \(UUID().uuidString.prefix(5))"
+        saveFolder(named: name, button: "Save", in: app)
+        let actions = app.buttons["audio-actions-\(name)"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        actions.tap()
+        app.buttons["Move to"].tap()
+        tapMenu("Notes", in: app)
+        tapMenu("For the weekend", in: app)
+        goBack(in: app)
+
+        app.buttons["folder-inbox"].tap()
+        app.buttons["note-weekend"].tap()
+        let card = app.webViews.staticTexts[name]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        app.buttons["Recording Options"].tap()
+        app.buttons["Remove from Note"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        app.buttons["audio-library"].tap()
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.images["audio-in-note-\(name)"].label, "Not in a note")
+        let playback = app.buttons["audio-play-\(name)"]
+        playback.tap()
+        XCTAssertEqual(playback.label, "Pause \(name)")
+        actions.tap()
+        app.buttons["Delete"].tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 5))
+        goBack(in: app)
+
+        let recentlyDeleted = app.buttons["recently-deleted"]
+        if !recentlyDeleted.isHittable { app.swipeUp() }
+        recentlyDeleted.tap()
+        let restore = app.buttons["Restore \(name)"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        goBack(in: app)
+        app.buttons["audio-library"].tap()
+        XCTAssertTrue(app.buttons["audio-play-\(name)"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMoveDeleteAndRestoreNoteAcrossRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-PhoneReviewPractice"]
+        app.launch()
+        let title = compose(app, prefix: "Offline recovery")
+        app.buttons["note-actions"].tap()
+        app.buttons["Move Note"].tap()
+        let archive = app.buttons["Archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        archive.tap()
+        goBack(in: app)
+        goBack(in: app)
+        app.buttons["folder-archive"].tap()
+        app.staticTexts[title].tap()
+        XCTAssertTrue(app.webViews.staticTexts[title].waitForExistence(timeout: 10))
+        app.buttons["note-actions"].tap()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.webViews.staticTexts[title].waitForNonExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        let recentlyDeleted = app.buttons["recently-deleted"]
+        XCTAssertTrue(recentlyDeleted.waitForExistence(timeout: 5))
+        if !recentlyDeleted.isHittable { app.swipeUp() }
+        recentlyDeleted.tap()
+        let restore = app.buttons["Restore \(title)"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+        goBack(in: app)
+        app.buttons["folder-archive"].tap()
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testNoteActionsAndEditingTransitions() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -43,7 +286,7 @@ final class OfflineNotesTests: XCTestCase {
         }
         actions.tap()
         XCTAssertTrue(app.buttons["Find in Note"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Move Note"].isEnabled)
+        XCTAssertTrue(app.buttons["Move Note"].isEnabled)
         XCTAssertFalse(app.buttons["Use Light Background"].isEnabled)
         XCTAssertLessThan(app.buttons["Find in Note"].frame.minY, app.buttons["Move Note"].frame.minY)
         XCTAssertLessThan(app.buttons["Move Note"].frame.minY, app.buttons["Use Light Background"].frame.minY)

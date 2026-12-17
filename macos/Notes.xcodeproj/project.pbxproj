@@ -7,6 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FC300000000000000000A407 /* PhoneReviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A407 /* PhoneReviewScreen.swift */; };
+		FC300000000000000000A406 /* PhoneReviewSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A406 /* PhoneReviewSession.swift */; };
+		FC300000000000000000A402 /* SyncReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A402 /* SyncReview.swift */; };
+		FC300000000000000000A403 /* SyncReviewFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A403 /* SyncReviewFixture.swift */; };
+		FC300000000000000000A405 /* PhoneReviewRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A405 /* PhoneReviewRepository.swift */; };
+		FC100000000000000000A404 /* SyncReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A404 /* SyncReviewTests.swift */; };
+		FC200000000000000000A403 /* SyncReviewFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A403 /* SyncReviewFixture.swift */; };
+		FC100000000000000000A403 /* SyncReviewFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A403 /* SyncReviewFixture.swift */; };
+		FC200000000000000000A402 /* SyncReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A402 /* SyncReview.swift */; };
+		FC100000000000000000A402 /* SyncReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A402 /* SyncReview.swift */; };
+		FC100000000000000000A401 /* SyncReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A401 /* SyncReviewView.swift */; };
 		18000000000000000000001D /* OfflineNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000001C /* OfflineNotesTests.swift */; };
 		18000000000000000000001E /* Editor in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* Editor */; };
 		180000000000000000000029 /* NotesPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18000000000000000000003D /* NotesPhoneApp.swift */; };
@@ -222,6 +233,13 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		FC000000000000000000A407 /* PhoneReviewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneReviewScreen.swift; sourceTree = "<group>"; };
+		FC000000000000000000A406 /* PhoneReviewSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneReviewSession.swift; sourceTree = "<group>"; };
+		FC000000000000000000A405 /* PhoneReviewRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneReviewRepository.swift; sourceTree = "<group>"; };
+		FC000000000000000000A404 /* SyncReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncReviewTests.swift; sourceTree = "<group>"; };
+		FC000000000000000000A403 /* SyncReviewFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncReviewFixture.swift; sourceTree = "<group>"; };
+		FC000000000000000000A402 /* SyncReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncReview.swift; sourceTree = "<group>"; };
+		FC000000000000000000A401 /* SyncReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncReviewView.swift; sourceTree = "<group>"; };
 		180000000000000000000003 /* NotesPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NotesPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		180000000000000000000004 /* NotesPhoneUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotesPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		18000000000000000000001C /* OfflineNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineNotesTests.swift; sourceTree = "<group>"; };
@@ -361,6 +379,9 @@
 				180000000000000000000040 /* PhonePalette.swift */,
 				180000000000000000000041 /* PhoneLibrary.swift */,
 				180000000000000000000042 /* PhoneLibraryDatabase.swift */,
+				FC000000000000000000A405 /* PhoneReviewRepository.swift */,
+				FC000000000000000000A406 /* PhoneReviewSession.swift */,
+				FC000000000000000000A407 /* PhoneReviewScreen.swift */,
 				180000000000000000000046 /* PhoneFolderOptions.swift */,
 				180000000000000000000047 /* PhoneFormatPanel.swift */,
 				180000000000000000000045 /* PhoneNoteList.swift */,
@@ -407,6 +428,7 @@
 		C10000000000000000000001 /* Notes */ = {
 			isa = PBXGroup;
 			children = (
+				FC000000000000000000A401 /* SyncReviewView.swift */,
 				FA0000000000000000000004 /* FirstLetterView.swift */,
 				FA0000000000000000000003 /* FirstLetterPractice.swift */,
 				A10000000000000000000001 /* NotesApp.swift */,
@@ -455,6 +477,8 @@
 		C10000000000000000000002 /* NotesCore */ = {
 			isa = PBXGroup;
 			children = (
+				FC000000000000000000A403 /* SyncReviewFixture.swift */,
+				FC000000000000000000A402 /* SyncReview.swift */,
 				FA0000000000000000000002 /* FirstLetterResults.swift */,
 				FA0000000000000000000001 /* FirstLetter.swift */,
 				FL1000000000000000000001 /* FirstLetterModel.swift */,
@@ -487,6 +511,7 @@
 		C10000000000000000000003 /* NotesTests */ = {
 			isa = PBXGroup;
 			children = (
+				FC000000000000000000A404 /* SyncReviewTests.swift */,
 				FA0000000000000000000005 /* FirstLetterTests.swift */,
 				A20000000000000000000004 /* DevelopmentLibraryTests.swift */,
 				A20000000000000000000014 /* SavedFileTranscriptionTests.swift */,
@@ -743,6 +768,11 @@
 				18000000000000000000002C /* PhonePalette.swift in Sources */,
 				18000000000000000000002D /* PhoneLibrary.swift in Sources */,
 				18000000000000000000002E /* PhoneLibraryDatabase.swift in Sources */,
+				FC300000000000000000A402 /* SyncReview.swift in Sources */,
+				FC300000000000000000A403 /* SyncReviewFixture.swift in Sources */,
+				FC300000000000000000A405 /* PhoneReviewRepository.swift in Sources */,
+				FC300000000000000000A406 /* PhoneReviewSession.swift in Sources */,
+				FC300000000000000000A407 /* PhoneReviewScreen.swift in Sources */,
 				18000000000000000000002F /* LibraryModels.swift in Sources */,
 				180000000000000000000030 /* NoteCalendar.swift in Sources */,
 				180000000000000000000031 /* ReadingHTML.swift in Sources */,
@@ -799,6 +829,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FC100000000000000000A403 /* SyncReviewFixture.swift in Sources */,
+				FC100000000000000000A402 /* SyncReview.swift in Sources */,
+				FC100000000000000000A401 /* SyncReviewView.swift in Sources */,
 				FB0000000000000000000004 /* FirstLetterView.swift in Sources */,
 				FB0000000000000000000003 /* FirstLetterPractice.swift in Sources */,
 				FB0000000000000000000002 /* FirstLetterResults.swift in Sources */,
@@ -875,6 +908,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FC100000000000000000A404 /* SyncReviewTests.swift in Sources */,
+				FC200000000000000000A403 /* SyncReviewFixture.swift in Sources */,
+				FC200000000000000000A402 /* SyncReview.swift in Sources */,
 				FC0000000000000000000005 /* FirstLetterTests.swift in Sources */,
 				FC0000000000000000000004 /* FirstLetterView.swift in Sources */,
 				FC0000000000000000000003 /* FirstLetterPractice.swift in Sources */,

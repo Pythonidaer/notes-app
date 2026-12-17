@@ -125,7 +125,7 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
         }
     }
 
-    /// Opens a recording that is already saved in the note. The check dismisses the sheet. Delete removes it.
+    /// Opens a saved recording. Removing it from this note keeps the recording in Audio.
     /// `continuing` is the card's player, so a take that is already playing keeps its place.
     init(savedFileAt url: URL, storagePath: String, fileName: String, recordedAt: Date,
          noteID: String, library: PhoneLibrary, editor: PhoneEditor,
@@ -379,9 +379,18 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
         if reviewsSavedFile {
             let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = trimmed.isEmpty ? RecordedAudio.defaultName : trimmed
+            do {
+                if let item = library.audioItems.first(where: { $0.fileURL == savedFileURL }) {
+                    if item.displayName != name { try library.renameAudio(item, to: name) }
+                } else {
+                    try library.rememberRecording(named: name, storagePath: storagePath)
+                }
+            } catch {
+                errorMessage = message(for: error)
+                return
+            }
             title = name
             editor?.renameAudio(storagePath: storagePath, to: name)
-            try? library.rememberRecording(named: name, storagePath: storagePath)
             player?.pause()
             phase = .paused
             if let playback = relinquishReviewPlayback() {
@@ -411,11 +420,16 @@ final class PhoneNoteRecording: ObservableObject, Identifiable {
 
     func discard() {
         if reviewsSavedFile {
+            do {
+                try library.removeRecording(at: storagePath, from: noteID)
+            } catch {
+                errorMessage = message(for: error)
+                return
+            }
             clock?.invalidate()
             clock = nil
             player?.pause()
             editor?.removeAudio(storagePath: storagePath)
-            library.deleteRecording(storagePath: storagePath, removedFrom: noteID)
             didSave = true
             onFinished?()
             return
@@ -1203,7 +1217,7 @@ struct PhoneAudioRecorderScreen: View {
             }
             Divider()
             Button(role: .destructive, action: recording.discard) {
-                Label("Delete", systemImage: "trash")
+                Label(recording.reviewsSavedFile ? "Remove from Note" : "Delete", systemImage: "trash")
             }
             .tint(.red)
         } label: {

@@ -23,6 +23,8 @@ enum PhoneRoute: Hashable {
     case folder(String?)
     case note(String, startsEditing: Bool = false)
     case audio
+    case reviewChanges
+    case recentlyDeleted
 }
 
 enum PhoneFolderCommand: Identifiable {
@@ -79,11 +81,15 @@ private struct PhoneLibraryView: View {
                     case .note(let noteID, let startsEditing):
                         PhoneNoteScreen(library: library, noteID: noteID, startsEditing: startsEditing, createNote: {
                             createNote(in: library.note(id: noteID)?.folderID)
-                        }, openCreatedNote: openAudioNote)
+                        }, openCreatedNote: openAudioNote, moveNote: { present(.moveNotes([noteID])) })
                         .id(noteID)
                     case .audio:
                         PhoneAudioScreen(library: library, openReferencedNote: openAudioNote,
                                          showOptions: showAudioOptions)
+                    case .reviewChanges:
+                        PhoneReviewScreen(repository: library.reviewRepository, setupError: library.reviewSetupError)
+                    case .recentlyDeleted:
+                        PhoneRecentlyDeletedScreen(library: library, reportError: report)
                     }
                 }
         }
@@ -254,6 +260,62 @@ private struct PhoneLibraryView: View {
 
     private func report(_ error: Error) {
         operationError = error.localizedDescription
+    }
+}
+
+private struct PhoneRecentlyDeletedScreen: View {
+    let library: PhoneLibrary
+    let reportError: (Error) -> Void
+
+    var body: some View {
+        List {
+            if library.deletedNotes.isEmpty && library.deletedRecordings.isEmpty && library.deletedFolders.isEmpty {
+                ContentUnavailableView("Recently Deleted Is Empty", systemImage: "trash")
+                    .listRowBackground(Color.clear)
+            }
+            if !library.deletedFolders.isEmpty {
+                Section("Folders") {
+                    ForEach(library.deletedFolders) { folder in
+                        restoreRow(folder.name, symbol: "folder") { try library.restoreFolder(id: folder.id) }
+                    }
+                }
+            }
+            if !library.deletedNotes.isEmpty {
+                Section("Notes") {
+                    ForEach(library.deletedNotes, id: \.id) { note in
+                        restoreRow(note.title.isEmpty ? "Untitled Note" : note.title, symbol: "note.text") {
+                            try library.restoreNote(id: note.id)
+                        }
+                    }
+                }
+            }
+            if !library.deletedRecordings.isEmpty {
+                Section("Audio") {
+                    ForEach(library.deletedRecordings) { recording in
+                        restoreRow(recording.name, symbol: "waveform") {
+                            try library.restoreRecording(at: recording.id)
+                        }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(PhonePalette.canvas.ignoresSafeArea())
+        .navigationTitle("Recently Deleted")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func restoreRow(_ title: String, symbol: String, restore: @escaping () throws -> Void) -> some View {
+        HStack {
+            Label(title, systemImage: symbol)
+            Spacer()
+            Button("Restore") {
+                do { try restore() } catch { reportError(error) }
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Restore \(title)")
+        }
+        .listRowBackground(PhonePalette.surface)
     }
 }
 

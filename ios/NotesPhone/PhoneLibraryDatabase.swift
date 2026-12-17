@@ -1,14 +1,23 @@
 import Foundation
 import SQLite3
 
+enum PhoneLibraryLocation {
+    static let isReviewPractice = ProcessInfo.processInfo.arguments.contains("-PhoneReviewPractice")
+
+    static var directory: URL {
+        let support = URL.applicationSupportDirectory
+        return isReviewPractice ? support.appending(path: "Review Practice", directoryHint: .isDirectory) : support
+    }
+}
+
 /// Owns the phone's Application Support database and creates the sample library on first open.
 final class PhoneLibraryDatabase {
     private let connection: OpaquePointer
-    private static let schemaVersion = 2
+    private static let schemaVersion = 3
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     static func openSampleLibrary() throws -> PhoneLibraryDatabase {
-        let directory = URL.applicationSupportDirectory
+        let directory = PhoneLibraryLocation.directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return try PhoneLibraryDatabase(url: directory.appending(path: "Sample Notes.sqlite"))
     }
@@ -30,16 +39,27 @@ final class PhoneLibraryDatabase {
     }
 
     func folders() throws -> [Folder] {
-        try rows("SELECT id, name, parent_id, position, created_at FROM folders ORDER BY position, id") { row in
-            Folder(id: text(row, 0), name: text(row, 1), parentID: optionalText(row, 2),
-                   position: sqlite3_column_int64(row, 3), createdAt: text(row, 4))
+        try folderRows(includingDeleted: false).map(\.folder)
+    }
+
+    func folderRows(includingDeleted: Bool = true) throws -> [(folder: Folder, deletedAt: String?)] {
+        let predicate = includingDeleted ? "1" : "deleted_at IS NULL"
+        return try rows("SELECT id, name, parent_id, position, created_at, deleted_at FROM folders WHERE \(predicate) ORDER BY position, id") { row in
+            (Folder(id: text(row, 0), name: text(row, 1), parentID: optionalText(row, 2),
+                    position: sqlite3_column_int64(row, 3), createdAt: text(row, 4)), optionalText(row, 5))
         }
     }
 
     func notes() throws -> [NoteDetail] {
-        try rows("SELECT id, title, body_html, created_at_source, modified_at_source, folder_id FROM notes") { row in
-            NoteDetail(id: text(row, 0), title: text(row, 1), bodyHTML: text(row, 2),
-                       createdAtSource: text(row, 3), modifiedAtSource: text(row, 4), folderID: optionalText(row, 5))
+        try noteRows(includingDeleted: false).map(\.note)
+    }
+
+    func noteRows(includingDeleted: Bool = true) throws -> [(note: NoteDetail, deletedAt: String?)] {
+        let predicate = includingDeleted ? "1" : "deleted_at IS NULL"
+        return try rows("SELECT id, title, body_html, created_at_source, modified_at_source, folder_id, deleted_at FROM notes WHERE \(predicate)") { row in
+            (NoteDetail(id: text(row, 0), title: text(row, 1), bodyHTML: text(row, 2),
+                        createdAtSource: text(row, 3), modifiedAtSource: text(row, 4), folderID: optionalText(row, 5)),
+             optionalText(row, 6))
         }
     }
 
@@ -52,7 +72,7 @@ final class PhoneLibraryDatabase {
 
     func save(_ note: NoteDetail) throws {
         try execute("""
-            UPDATE notes SET title = ?, body_html = ?, modified_at_source = ? WHERE id = ?
+            UPDATE notes SET title = ?, body_html = ?, modified_at_source = ? WHERE id = ? AND deleted_at IS NULL
             """, [note.title, note.bodyHTML, note.modifiedAtSource, note.id])
         guard sqlite3_changes(connection) == 1 else {
             throw LibraryError.message("This note is missing from the sample library.")
@@ -60,14 +80,23 @@ final class PhoneLibraryDatabase {
     }
 
     func deleteNote(id: String) throws {
-        try execute("DELETE FROM notes WHERE id = ?", [id])
+        try execute("UPDATE notes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", [Self.timestamp(), id])
         guard sqlite3_changes(connection) == 1 else {
             throw LibraryError.message("This note is missing from the sample library.")
         }
     }
 
+    func restoreNote(id: String, to folderID: String?) throws {
+        try execute("""
+            UPDATE notes SET deleted_at = NULL, folder_id = ? WHERE id = ? AND deleted_at IS NOT NULL
+            """, [folderID, id])
+        guard sqlite3_changes(connection) == 1 else {
+            throw LibraryError.message("This note is missing from Recently Deleted.")
+        }
+    }
+
     func insert(_ folder: Folder) throws {
-        try execute("INSERT INTO folders VALUES (?, ?, ?, ?, ?)",
+        try execute("INSERT INTO folders (id, name, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)",
                     [folder.id, folder.name, folder.parentID, String(folder.position), folder.createdAt])
     }
 
@@ -84,12 +113,25 @@ final class PhoneLibraryDatabase {
         }
     }
 
-    func deleteFolders(_ ids: [String], keepingNotesIn destination: Folder, createDestination: Bool) throws {
+    func deleteFolders(_ ids: [String], keepingNotesIn destination: Folder?, createDestination: Bool) throws {
         try transaction {
-            if createDestination { try insert(destination) }
+            if createDestination, let destination { try insert(destination) }
+            let deletedAt = Self.timestamp()
             for id in ids {
-                try execute("UPDATE notes SET folder_id = ? WHERE folder_id = ?", [destination.id, id])
-                try execute("DELETE FROM folders WHERE id = ?", [id])
+                try execute("UPDATE notes SET folder_id = ? WHERE folder_id = ? AND deleted_at IS NULL",
+                            [destination?.id, id])
+                try execute("UPDATE folders SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", [deletedAt, id])
+            }
+        }
+    }
+
+    func restoreFolder(_ folder: Folder, into parentID: String?, restoring descendants: [Folder]) throws {
+        try transaction {
+            try execute("UPDATE folders SET deleted_at = NULL, parent_id = ? WHERE id = ? AND deleted_at IS NOT NULL",
+                        [parentID, folder.id])
+            for descendant in descendants {
+                try execute("UPDATE folders SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL",
+                            [descendant.id])
             }
         }
     }
@@ -97,7 +139,7 @@ final class PhoneLibraryDatabase {
     func moveNotes(_ ids: Set<String>, to folderID: String) throws {
         try transaction {
             for id in ids {
-                try execute("UPDATE notes SET folder_id = ? WHERE id = ?", [folderID, id])
+                try execute("UPDATE notes SET folder_id = ? WHERE id = ? AND deleted_at IS NULL", [folderID, id])
             }
         }
     }
@@ -108,12 +150,17 @@ final class PhoneLibraryDatabase {
             switch version {
             case 0:
                 try createSchema()
+                try addRecoveryStorage()
                 try insertSamples()
                 try installAudioSamples()
                 try execute("PRAGMA user_version = \(Self.schemaVersion)")
             case 1:
                 try createAudioDisplayNames()
+                try addRecoveryStorage()
                 try installAudioSamples()
+                try execute("PRAGMA user_version = \(Self.schemaVersion)")
+            case 2:
+                try addRecoveryStorage()
                 try execute("PRAGMA user_version = \(Self.schemaVersion)")
             case Self.schemaVersion:
                 break
@@ -167,6 +214,95 @@ final class PhoneLibraryDatabase {
             """)
     }
 
+    /// Keeps prior snapshots and tombstones in the same transaction as the offline edit.
+    private func addRecoveryStorage() throws {
+        try execute("ALTER TABLE folders ADD COLUMN deleted_at TEXT")
+        try execute("ALTER TABLE notes ADD COLUMN deleted_at TEXT")
+        try execute("""
+            CREATE TABLE offline_revisions (
+                sequence INTEGER PRIMARY KEY,
+                entity TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                revision TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+                changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                previous TEXT
+            )
+            """)
+        try execute("CREATE INDEX offline_entity_revisions ON offline_revisions (entity, entity_id, sequence)")
+        try execute("""
+            CREATE TABLE retired_audio (
+                storage_path TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                retired_at TEXT NOT NULL,
+                is_deleted INTEGER NOT NULL
+            )
+            """)
+        try trackRevisions(in: "notes", id: "id", columns: [
+            "title", "body_html", "created_at_source", "modified_at_source", "folder_id", "deleted_at"
+        ])
+        try trackRevisions(in: "folders", id: "id", columns: [
+            "name", "parent_id", "position", "created_at", "deleted_at"
+        ])
+        try trackRevisions(in: "audio_display_names", id: "storage_path", columns: ["display_name", "updated_at"])
+        try trackRevisions(in: "retired_audio", id: "storage_path", columns: ["display_name", "retired_at", "is_deleted"])
+    }
+
+    private func trackRevisions(in table: String, id: String, columns: [String]) throws {
+        for change in ["INSERT", "UPDATE", "DELETE"] {
+            let row = change == "DELETE" ? "old" : "new"
+            let previous = columns.map { "'\($0)', old.\($0)" }.joined(separator: ", ")
+            let snapshot = change == "INSERT" ? "NULL" : "json_object(\(previous))"
+            let condition = change == "UPDATE"
+                ? "WHEN " + columns.map { "old.\($0) IS NOT new.\($0)" }.joined(separator: " OR ")
+                : ""
+            try execute("""
+                CREATE TRIGGER track_\(table)_\(change) AFTER \(change) ON \(table)
+                \(condition) BEGIN
+                    INSERT INTO offline_revisions (entity, entity_id, previous)
+                    VALUES ('\(table)', \(row).\(id), \(snapshot));
+                END
+                """)
+        }
+    }
+
+    func latestOfflineRevisions() throws -> [String: [String: (id: String, changedAt: String)]] {
+        try rows("""
+            SELECT entity, entity_id, revision, changed_at FROM offline_revisions
+            WHERE sequence IN (SELECT max(sequence) FROM offline_revisions GROUP BY entity, entity_id)
+            """) { row in
+                (text(row, 0), text(row, 1), text(row, 2), text(row, 3))
+            }.reduce(into: [:]) { revisions, row in
+                revisions[row.0, default: [:]][row.1] = (row.2, row.3)
+            }
+    }
+
+    struct RetiredRecording: Identifiable {
+        let id: String
+        let name: String
+        let date: String
+        let isDeleted: Bool
+    }
+
+    func retiredRecordings() throws -> [RetiredRecording] {
+        try rows("SELECT storage_path, display_name, retired_at, is_deleted FROM retired_audio ORDER BY retired_at DESC") {
+            RetiredRecording(id: text($0, 0), name: text($0, 1), date: text($0, 2),
+                             isDeleted: sqlite3_column_int($0, 3) == 1)
+        }
+    }
+
+    func retireRecording(at storagePath: String, named name: String, isDeleted: Bool) throws {
+        try execute("""
+            INSERT INTO retired_audio VALUES (?, ?, ?, ?)
+            ON CONFLICT(storage_path) DO UPDATE SET
+                display_name = excluded.display_name, retired_at = excluded.retired_at,
+                is_deleted = excluded.is_deleted
+            """, [storagePath, name, Self.timestamp(), isDeleted ? "1" : "0"])
+    }
+
+    func restoreRecording(at storagePath: String) throws {
+        try execute("DELETE FROM retired_audio WHERE storage_path = ? AND is_deleted = 1", [storagePath])
+    }
+
     /// Copies any missing sample recordings and attaches them to sample notes that do not already reference them.
     private func installAudioSamples() throws {
         let samples = try PhoneAudioSamples.installMissingFiles()
@@ -217,6 +353,15 @@ final class PhoneLibraryDatabase {
                 display_name = excluded.display_name,
                 updated_at = excluded.updated_at
             """, [storagePath, trimmed, Self.timestamp()])
+    }
+
+    /// Keeps the figure's name available after its last note link is removed.
+    func preserveAudioDisplayName(_ displayName: String, storagePath: String) throws {
+        guard !displayName.isEmpty else { return }
+        try execute("""
+            INSERT OR IGNORE INTO audio_display_names (storage_path, display_name, updated_at)
+            VALUES (?, ?, ?)
+            """, [storagePath, displayName, Self.timestamp()])
     }
 
     func removeAudioDisplayName(storagePath: String) throws {

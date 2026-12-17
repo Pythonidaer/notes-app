@@ -6,6 +6,7 @@ struct PhoneNoteScreen: View {
     let startsEditing: Bool
     let createNote: () -> Void
     var openCreatedNote: (String) -> Void = { _ in }
+    let moveNote: () -> Void
     @StateObject private var editor = PhoneEditor()
     @StateObject private var recordingBox = RecordingBox()
     @State private var deletionError: String?
@@ -231,8 +232,9 @@ struct PhoneNoteScreen: View {
                 Button(action: editor.findInNote) {
                     Label("Find in Note", systemImage: "magnifyingglass")
                 }
-                Button {} label: { Label("Move Note", systemImage: "folder") }
-                    .disabled(true)
+                Button(action: moveNote) {
+                    Label("Move Note", systemImage: "folder")
+                }
                 Button {} label: { Label("Use Light Background", systemImage: "sun.max") }
                     .disabled(true)
                 Button(action: openFirstLetter) {
