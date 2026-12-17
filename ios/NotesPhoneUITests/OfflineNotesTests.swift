@@ -2,107 +2,30 @@ import XCTest
 
 final class OfflineNotesTests: XCTestCase {
     @MainActor
-    func testTestLibrariesShowsSavedLocalItemsByDefault() {
+    func testRealReviewStartsEmptyAndHasNoScenariosAcrossRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments = ["-ResetNearbyTrialLibrary"]
         app.launch()
-        let title = compose(app, prefix: "Saved for preview")
-        goBack(in: app)
-        goBack(in: app)
+        XCTAssertTrue(app.buttons["review-changes"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'folder-' AND NOT identifier BEGINSWITH 'folder-all'")).count, 0)
         openReview(in: app)
-        XCTAssertEqual(app.buttons["review-scenario"].value as? String, "Test Libraries")
-        XCTAssertTrue(app.buttons["review-detail-iPhone/writing"].exists)
-        XCTAssertFalse(app.buttons["review-detail-talks"].exists)
+        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["review-scenario"].exists)
+        for scenario in ["Empty iPhone", "Changes on Both Devices", "Offline iPhone Edits"] {
+            XCTAssertFalse(app.staticTexts[scenario].exists)
+            XCTAssertFalse(app.buttons[scenario].exists)
+        }
         XCTAssertFalse(app.buttons["Apply Selected"].exists)
-        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-        reveal(saved, in: app)
-        XCTAssertTrue(saved.label.contains("On iPhone"))
-    }
-
-    @MainActor
-    func testReviewFirstCopyDefersAndConflictAppliesOnlyChosenRow() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-PhoneReviewPractice"]
-        app.launch()
-        openReview(in: app)
-        selectReviewScenario("Empty iPhone", in: app)
-        let estimate = app.staticTexts["review-first-copy-estimate"]
-        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
-        XCTAssertTrue(estimate.label.contains("MB"))
-        XCTAssertTrue(estimate.label.contains("recordings"))
-        let apply = app.buttons["Apply Selected"]
-        XCTAssertFalse(apply.isEnabled)
-        let archive = app.buttons["review-select-archive"]
-        reveal(archive, in: app)
-        archive.tap()
-        XCTAssertTrue(apply.isEnabled)
-        app.buttons["Later"].tap()
-
-        openReview(in: app)
-        selectReviewScenario("Empty iPhone", in: app)
-        XCTAssertTrue(estimate.exists)
-        XCTAssertFalse(apply.isEnabled)
-        captureReview("First copy estimate")
-        selectReviewScenario("Changes on Both Devices", in: app)
-        let conflict = app.buttons["review-detail-set-list"]
-        reveal(conflict, in: app)
-        conflict.tap()
-        let lastShared = app.staticTexts["Last Shared Version"]
-        reveal(lastShared, in: app)
-        XCTAssertTrue(app.staticTexts["Mac Version"].exists)
-        reveal(app.staticTexts["iPhone Version"], in: app)
-        captureReview("Stacked note versions")
-        let keepBoth = app.buttons["Keep Both"]
-        reveal(keepBoth, in: app)
-        XCTAssertTrue(app.buttons["Keep Mac Version"].exists)
-        XCTAssertTrue(app.buttons["Keep iPhone Version"].exists)
-        XCTAssertFalse(apply.isEnabled)
-        keepBoth.tap()
-        XCTAssertTrue(app.staticTexts["review-selection-count"].label.hasPrefix("1 selected"))
-        apply.tap()
-        XCTAssertTrue(conflict.waitForNonExistence(timeout: 5))
-        let keepPending = app.buttons["review-detail-old-draft"]
-        XCTAssertTrue(keepPending.exists)
-        let completed = app.descendants(matching: .any)["review-completed"].firstMatch
-        reveal(completed, in: app)
-        XCTAssertTrue(completed.exists)
-
+        captureReview("Real libraries connection")
         app.terminate()
+        app.launchArguments = []
         app.launch()
+        XCTAssertTrue(app.buttons["review-changes"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'folder-' AND NOT identifier BEGINSWITH 'folder-all'")).count, 0)
         openReview(in: app)
-        XCTAssertFalse(conflict.exists)
-        XCTAssertTrue(keepPending.exists)
-        XCTAssertFalse(apply.isEnabled)
-    }
-
-    @MainActor
-    func testReviewIncludesSavedOfflineNoteAndPersistsReceipt() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-PhoneReviewPractice"]
-        app.launch()
-        let title = compose(app, prefix: "Review outgoing")
-        goBack(in: app)
-        goBack(in: app)
-        openReview(in: app)
-        selectReviewScenario("Offline iPhone Edits", in: app)
-        let selection = app.buttons["Select \(title)"]
-        reveal(selection, in: app)
-        selection.tap()
-        app.buttons["Apply Selected"].tap()
-        XCTAssertTrue(selection.waitForNonExistence(timeout: 5))
-        app.buttons["Later"].tap()
-
-        app.terminate()
-        app.launch()
-        openReview(in: app)
-        selectReviewScenario("Offline iPhone Edits", in: app)
-        XCTAssertFalse(selection.exists)
-        XCTAssertFalse(app.buttons["Apply Selected"].isEnabled)
-        app.buttons["Later"].tap()
-        app.buttons["folder-inbox"].tap()
-        XCTAssertTrue(app.staticTexts[title].exists)
+        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["review-scenario"].exists)
     }
 
     @MainActor
@@ -112,14 +35,6 @@ final class OfflineNotesTests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.tap()
         XCTAssertTrue(app.navigationBars["Review Changes"].waitForExistence(timeout: 5))
-    }
-
-    @MainActor
-    private func selectReviewScenario(_ title: String, in app: XCUIApplication) {
-        let scroll = app.scrollViews.firstMatch
-        if !app.buttons["review-scenario"].isHittable { scroll.swipeDown(velocity: .fast) }
-        app.buttons["review-scenario"].tap()
-        app.buttons[title].tap()
     }
 
     @MainActor

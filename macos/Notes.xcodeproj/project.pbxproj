@@ -7,11 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FC430000000000000000A402 /* NearbyReviewSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC400000000000000000A402 /* NearbyReviewSession.swift */; };
+		FC420000000000000000A402 /* NearbyReviewSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC400000000000000000A402 /* NearbyReviewSession.swift */; };
+		FC410000000000000000A402 /* NearbyReviewSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC400000000000000000A402 /* NearbyReviewSession.swift */; };
+		FC430000000000000000A401 /* NearbyLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC400000000000000000A401 /* NearbyLibrary.swift */; };
+		FC420000000000000000A401 /* NearbyLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC400000000000000000A401 /* NearbyLibrary.swift */; };
+		FC410000000000000000A401 /* NearbyLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC400000000000000000A401 /* NearbyLibrary.swift */; };
 		FC300000000000000000A407 /* PhoneReviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A407 /* PhoneReviewScreen.swift */; };
-		FC300000000000000000A406 /* PhoneReviewSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A406 /* PhoneReviewSession.swift */; };
 		FC300000000000000000A402 /* SyncReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A402 /* SyncReview.swift */; };
 		FC300000000000000000A403 /* SyncReviewFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A403 /* SyncReviewFixture.swift */; };
-		FC300000000000000000A405 /* PhoneReviewRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A405 /* PhoneReviewRepository.swift */; };
 		FC100000000000000000A404 /* SyncReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A404 /* SyncReviewTests.swift */; };
 		FC200000000000000000A403 /* SyncReviewFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A403 /* SyncReviewFixture.swift */; };
 		FC100000000000000000A403 /* SyncReviewFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000A403 /* SyncReviewFixture.swift */; };
@@ -233,9 +237,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		FC400000000000000000A402 /* NearbyReviewSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyReviewSession.swift; sourceTree = "<group>"; };
+		FC400000000000000000A401 /* NearbyLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyLibrary.swift; sourceTree = "<group>"; };
 		FC000000000000000000A407 /* PhoneReviewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneReviewScreen.swift; sourceTree = "<group>"; };
-		FC000000000000000000A406 /* PhoneReviewSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneReviewSession.swift; sourceTree = "<group>"; };
-		FC000000000000000000A405 /* PhoneReviewRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneReviewRepository.swift; sourceTree = "<group>"; };
 		FC000000000000000000A404 /* SyncReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncReviewTests.swift; sourceTree = "<group>"; };
 		FC000000000000000000A403 /* SyncReviewFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncReviewFixture.swift; sourceTree = "<group>"; };
 		FC000000000000000000A402 /* SyncReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncReview.swift; sourceTree = "<group>"; };
@@ -379,8 +383,6 @@
 				180000000000000000000040 /* PhonePalette.swift */,
 				180000000000000000000041 /* PhoneLibrary.swift */,
 				180000000000000000000042 /* PhoneLibraryDatabase.swift */,
-				FC000000000000000000A405 /* PhoneReviewRepository.swift */,
-				FC000000000000000000A406 /* PhoneReviewSession.swift */,
 				FC000000000000000000A407 /* PhoneReviewScreen.swift */,
 				180000000000000000000046 /* PhoneFolderOptions.swift */,
 				180000000000000000000047 /* PhoneFormatPanel.swift */,
@@ -478,6 +480,8 @@
 			isa = PBXGroup;
 			children = (
 				FC000000000000000000A403 /* SyncReviewFixture.swift */,
+				FC400000000000000000A401 /* NearbyLibrary.swift */,
+				FC400000000000000000A402 /* NearbyReviewSession.swift */,
 				FC000000000000000000A402 /* SyncReview.swift */,
 				FA0000000000000000000002 /* FirstLetterResults.swift */,
 				FA0000000000000000000001 /* FirstLetter.swift */,
@@ -768,10 +772,10 @@
 				18000000000000000000002C /* PhonePalette.swift in Sources */,
 				18000000000000000000002D /* PhoneLibrary.swift in Sources */,
 				18000000000000000000002E /* PhoneLibraryDatabase.swift in Sources */,
+				FC430000000000000000A401 /* NearbyLibrary.swift in Sources */,
+				FC430000000000000000A402 /* NearbyReviewSession.swift in Sources */,
 				FC300000000000000000A402 /* SyncReview.swift in Sources */,
 				FC300000000000000000A403 /* SyncReviewFixture.swift in Sources */,
-				FC300000000000000000A405 /* PhoneReviewRepository.swift in Sources */,
-				FC300000000000000000A406 /* PhoneReviewSession.swift in Sources */,
 				FC300000000000000000A407 /* PhoneReviewScreen.swift in Sources */,
 				18000000000000000000002F /* LibraryModels.swift in Sources */,
 				180000000000000000000030 /* NoteCalendar.swift in Sources */,
@@ -830,6 +834,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				FC100000000000000000A403 /* SyncReviewFixture.swift in Sources */,
+				FC410000000000000000A401 /* NearbyLibrary.swift in Sources */,
+				FC410000000000000000A402 /* NearbyReviewSession.swift in Sources */,
 				FC100000000000000000A402 /* SyncReview.swift in Sources */,
 				FC100000000000000000A401 /* SyncReviewView.swift in Sources */,
 				FB0000000000000000000004 /* FirstLetterView.swift in Sources */,
@@ -910,6 +916,8 @@
 			files = (
 				FC100000000000000000A404 /* SyncReviewTests.swift in Sources */,
 				FC200000000000000000A403 /* SyncReviewFixture.swift in Sources */,
+				FC420000000000000000A401 /* NearbyLibrary.swift in Sources */,
+				FC420000000000000000A402 /* NearbyReviewSession.swift in Sources */,
 				FC200000000000000000A402 /* SyncReview.swift in Sources */,
 				FC0000000000000000000005 /* FirstLetterTests.swift in Sources */,
 				FC0000000000000000000004 /* FirstLetterView.swift in Sources */,
@@ -1000,6 +1008,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swift Notes";
+				INFOPLIST_FILE = ../ios/NotesPhone/Info.plist;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Swift Notes uses the microphone to record audio into your notes.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Swift Notes transcribes recordings on this iPhone. Audio is not sent anywhere.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -1023,6 +1032,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swift Notes";
+				INFOPLIST_FILE = ../ios/NotesPhone/Info.plist;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Swift Notes uses the microphone to record audio into your notes.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Swift Notes transcribes recordings on this iPhone. Audio is not sent anywhere.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -1046,6 +1056,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swift Notes";
+				INFOPLIST_FILE = ../ios/NotesPhone/Info.plist;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Swift Notes uses the microphone to record audio into your notes.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Swift Notes transcribes recordings on this iPhone. Audio is not sent anywhere.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -1137,8 +1148,9 @@
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_TESTABILITY = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_FILE = NotesDev-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Notes Dev";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Notes Dev connects to Swift Notes on your Wi-Fi after you confirm the pairing code.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

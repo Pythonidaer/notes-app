@@ -804,6 +804,25 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    #if NOTES_DEV
+    func prepareForNearbyReview() async throws {
+        guard movingAudioIDs.isEmpty else { throw LibraryError.message("Finish moving audio before syncing.") }
+        var locked: [any AudioMoveEditor] = []
+        defer { for editor in locked { editor.unlockAudioMove() } }
+        for editor in moveEditors.allObjects.compactMap({ $0 as? any AudioMoveEditor }) where editor.isMounted && editor.moveBaseline != nil {
+            _ = try await editor.lockForAudioMove()
+            locked.append(editor)
+        }
+        for key in Array(editorDrafts.keys) { try saveEditorDraft(key) }
+    }
+
+    func reloadAfterNearbySync() throws {
+        guard let database else { return }
+        try reload(database)
+        if let selectedNoteID { note = try database.note(id: selectedNoteID) }
+    }
+    #endif
+
     private func saveEditorDraft(_ key: EditorDraftKey) throws {
         guard let draft = editorDrafts[key], let database else { return }
         let stored = try database.note(id: key.noteID)

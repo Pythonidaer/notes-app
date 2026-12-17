@@ -1,6 +1,6 @@
 # Swift Notes on iPhone and Mac
 
-This is the implementation plan for editing the same Swift Notes library on iPhone and Mac. Both devices can work offline. You review what changed before either device replaces a version, moves something to Recently Deleted, or removes an attachment. The Mac starts as the recovery copy. The first iPhone build uses sample notes.
+This is the implementation plan for editing the same Swift Notes library on iPhone and Mac. Both devices can work offline. You review what changed before either device replaces a version, moves something to Recently Deleted, or removes an attachment. The Mac starts as the recovery copy. The original iPhone build used sample notes. The December 17 real-library trial starts empty and pairs with Notes Dev Audio Actions; see the current session handoff.
 
 ## Plain-language checklist
 
@@ -40,6 +40,14 @@ The most useful screenshots are **Folders**, the **note list**, and an **open sa
 Apple says a Personal Team provisioning profile expires **seven days after issuance**. Plan to rebuild and install over the existing app from Xcode regularly. Apple documents this as a personal testing route and does not promise a permanent free install. TestFlight requires Apple Developer Program membership and gives a build up to 90 days of testing. [Apple developer accounts](https://developer.apple.com/help/account/basics/about-your-developer-account) · [TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/)
 
 Record the signing team and bundle ID. With a sample note and recording that exist only on the phone, let the profile expire, renew over the same app, and confirm both are still there. Separately export and restore the sample data. Use that recovery copy if an identity change or a fresh installation is required. Deleting the app removes its local data. [App-update testing](https://developer.apple.com/documentation/xcode/testing-a-release-build) · [iPhone storage and app deletion](https://support.apple.com/en-gb/108429)
+
+## December 17 real-library trial
+
+Open Notes Dev on **Notes Dev Audio Actions** and Swift Notes on the physical iPhone on the same Wi-Fi. Open Review Changes in both, choose Connect, allow iPhone Local Network access, compare the six-digit codes, and choose Codes Match on both screens. Confirm again after reconnecting. The review compares saved local records directly; there are no demo source pickers or manifest import/export steps.
+
+Check the required iPhone space, including audio. Select folders, notes and recordings separately, including required parent folders and the recording’s note change. Apply Selected saves those items to the receiving library. Unselected rows stay pending. This trial retains originals and leaves removals pending. Each recording is verified by byte count and SHA-256 before becoming playable; completed recording receipts show both values. Edit a folder, note or recording name, then Refresh on the review screen to compare again. Return to the normal libraries and reopen both apps to check persistence.
+
+The approved phone reset runs once, in place, over the existing signed app identity; it does not export, delete or reinstall the app. Production Notes stays closed. Independent recovery export/restore, signing renewal and the remaining Stage 3 failure matrix remain follow-ups before any production pilot.
 
 ## Connect the iPhone and Mac
 

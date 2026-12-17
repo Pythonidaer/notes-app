@@ -87,7 +87,11 @@ private struct PhoneLibraryView: View {
                         PhoneAudioScreen(library: library, openReferencedNote: openAudioNote,
                                          showOptions: showAudioOptions)
                     case .reviewChanges:
-                        PhoneReviewScreen(repository: library.reviewRepository, setupError: library.reviewSetupError)
+                        if let review = try? library.makeNearbyReview() {
+                            PhoneReviewScreen(review: review)
+                        } else {
+                            ContentUnavailableView("Library Unavailable", systemImage: "exclamationmark.triangle")
+                        }
                     case .recentlyDeleted:
                         PhoneRecentlyDeletedScreen(library: library, reportError: report)
                     }

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_swift-notes._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Notes Dev discovers Swift Notes on your Wi-Fi and syncs the items you select after you confirm the matching code.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Notes records audio into your notes when you choose Record Audio.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Notes transcribes recordings on this Mac when you ask for a transcript.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Note</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.pythonidaer.notes.note</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Folder</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.pythonidaer.notes.folder</string>
+		</dict>
+	</array>
+</dict>
+</plist>

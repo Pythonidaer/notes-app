@@ -7,10 +7,6 @@ enum NotesMain {
     @MainActor
     static func main() {
         #if NOTES_DEV
-        if CommandLine.arguments.contains("--review-changes") {
-            NotesReviewApplicationDelegate.run()
-            return
-        }
         #endif
         NotesApp.main()
     }
@@ -87,7 +83,7 @@ struct NotesApp: App {
         }
         #if NOTES_DEV
         Window("Review Changes", id: "sync-review") {
-            SyncReviewRoot(windowID: "sync-review", startupError: Self.developmentStartup.failure)
+            SyncReviewRoot(store: store, windowID: "sync-review", startupError: Self.developmentStartup.failure)
         }
         .defaultSize(width: 980, height: 810)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -152,72 +148,8 @@ struct NotesApp: App {
 }
 
 #if NOTES_DEV
-/// Hosts only the review window, with an exclusive lock on its disposable fixture.
-@MainActor
-private final class NotesReviewApplicationDelegate: NSObject, NSApplicationDelegate {
-    private let fixture: SyncReviewFixture
-    private var window: NSWindow?
-
-    private init(fixture: SyncReviewFixture) {
-        self.fixture = fixture
-    }
-
-    static func run() {
-        do {
-            guard CommandLine.arguments.contains("--dev-fixture") else {
-                throw DevelopmentLibrary.error("Choose a disposable Notes Dev review fixture.")
-            }
-            let library = try DevelopmentLibrary.runtime()
-            let lock = try library.lock(exclusive: true)
-            let storage = try library.validatedStorage()
-            let database = try LibraryDatabase.open(file: storage.database, readOnly: true)
-            let fixture = SyncReviewFixture(directory: library.root.appendingPathComponent("sync-review", isDirectory: true))
-            let delegate = NotesReviewApplicationDelegate(fixture: fixture)
-            let app = NSApplication.shared
-            app.setActivationPolicy(.regular)
-            app.delegate = delegate
-            withExtendedLifetime((lock, database, delegate)) { app.run() }
-        } catch {
-            fputs("\(error.localizedDescription)\n", stderr)
-            exit(EXIT_FAILURE)
-        }
-    }
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        let mainMenu = NSMenu()
-        let applicationItem = NSMenuItem()
-        let applicationMenu = NSMenu()
-        applicationMenu.addItem(withTitle: "Quit Notes Dev", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        applicationItem.submenu = applicationMenu
-        mainMenu.addItem(applicationItem)
-        NSApp.mainMenu = mainMenu
-
-        let reviewSize = NSSize(width: 980, height: 810)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: reviewSize),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
-        window.title = "Review Changes"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
-        window.isRestorable = false
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.contentMinSize = NSSize(width: 730, height: 540)
-        window.contentViewController = NSHostingController(rootView: SyncReviewView(
-            fixture: fixture, windowID: "sync-review-standalone",
-            closeWindow: { [weak window] in window?.performClose(nil) }
-        ))
-        self.window = window
-        window.setContentSize(reviewSize)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-}
-
 private struct SyncReviewRoot: View {
+    let store: LibraryStore
     let windowID: String
     let startupError: Error?
 
@@ -226,12 +158,13 @@ private struct SyncReviewRoot: View {
             if let startupError { throw startupError }
             let library = try DevelopmentLibrary.runtime()
             let storage = try library.validatedStorage()
-            return (SyncReviewFixture(directory: library.root.appendingPathComponent("sync-review", isDirectory: true)),
-                    MacReviewLibraries(storage: storage))
+            return try NearbyReviewSession(repository: NearbyLibrary(device: .mac, databaseURL: storage.database,
+                audioRoot: storage.managedAudio, audioRoots: storage.audioRoots, name: library.directory.lastPathComponent),
+                beforeAccess: { try await store.prepareForNearbyReview() }, didApply: { try store.reloadAfterNearbySync() })
         }
         switch library {
-        case .success(let (fixture, libraries)):
-            SyncReviewView(fixture: fixture, windowID: windowID, testLibraries: libraries)
+        case .success(let review):
+            SyncReviewView(review: review, windowID: windowID)
         case .failure(let error):
             ContentUnavailableView("Review Changes", systemImage: "lock.shield",
                                    description: Text(error.localizedDescription))

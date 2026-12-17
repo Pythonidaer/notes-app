@@ -5,41 +5,24 @@ import UniformTypeIdentifiers
 struct SyncReviewView: View {
     private typealias Row = SyncReview.Row
     private typealias Decision = SyncReview.Decision
-    private typealias Scenario = SyncReviewFixture.Scenario
     private typealias Device = SyncReview.Device
-    private enum Source: Hashable {
-        case testLibraries
-        case fixture(Scenario)
-    }
-
-    let fixture: SyncReviewFixture
     let windowID: String
-    let closeWindow: (() -> Void)?
-    let testLibraries: MacReviewLibraries?
-
+    let closeWindow: (() -> Void)? = nil
+    @State private var review: NearbyReviewSession
     @Environment(\.dismissWindow) private var dismissWindow
-    @State private var source: Source
-    @State private var peerCapturedAt: Date?
-    @State private var showsImporter = false
-    @State private var exportedSnapshot: URL?
-    @State private var state: SyncReview.State?
-    @State private var rows: [Row] = []
-    @State private var selected: [Row.ID: Decision] = [:]
     @State private var decisions: [Row.ID: Decision] = [:]
     @State private var expanded: Set<Row.ID> = []
-    @State private var pending: [Row.ID: String] = [:]
-    @State private var errorMessage: String?
+    private var state: SyncReview.State? { review.state }
+    private var rows: [Row] { review.rows }
+    private var selected: [Row.ID: Decision] { review.selected }
+    private var pending: [Row.ID: String] { review.pending }
+    private var errorMessage: String? { review.error }
+    private var isReadOnly: Bool { review.isReadOnly }
 
-    init(fixture: SyncReviewFixture, windowID: String, closeWindow: (() -> Void)? = nil,
-         testLibraries: MacReviewLibraries? = nil) {
-        self.fixture = fixture
+    init(review: NearbyReviewSession, windowID: String) {
+        _review = State(initialValue: review)
         self.windowID = windowID
-        self.closeWindow = closeWindow
-        self.testLibraries = testLibraries
-        _source = State(initialValue: testLibraries == nil ? .fixture(.bothDevices) : .testLibraries)
     }
-
-    private var isReadOnly: Bool { source == .testLibraries }
 
     private static let canvas = Color(hex: 0x19171A)
     private static let surface = Color(hex: 0x232124)
@@ -57,13 +40,13 @@ struct SyncReviewView: View {
                 HStack {
                     windowTitle
                     Spacer()
-                    scenarioPicker.fixedSize()
+                    Text("Notes Dev ↔ Swift Notes")
                 }
                 .padding(.leading, 93)
                 .padding(.trailing, 24)
                 .frame(height: 45)
             }
-            if isReadOnly { snapshotControls }
+            connectionControls
             if let state {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -84,7 +67,7 @@ struct SyncReviewView: View {
                 footer(for: state)
             } else {
                 ContentUnavailableView("Review Changes", systemImage: "arrow.left.arrow.right",
-                                       description: Text(errorMessage ?? "Loading review fixture…"))
+                                       description: Text(errorMessage ?? "Connect both apps to compare their saved libraries."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 footerButtons.padding(20)
             }
@@ -104,57 +87,32 @@ struct SyncReviewView: View {
                 } else {
                     ToolbarItem(placement: .navigation) { windowTitle }
                 }
-                ToolbarItem(placement: .primaryAction) { scenarioPicker }
+                ToolbarItem(placement: .primaryAction) { Text("Test Libraries") }
             }
         }
-        .onAppear(perform: load)
-        .onChange(of: source) { load() }
-        .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.json]) { result in
-            guard case .success(let url) = result, let testLibraries else { return }
-            do {
-                try testLibraries.exchange.importPeerSnapshot(from: url)
-                load()
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-        .sheet(isPresented: Binding(get: { exportedSnapshot != nil }, set: { if !$0 { exportedSnapshot = nil } })) {
-            if let exportedSnapshot {
+        .onDisappear { review.stop() }
+    }
+
+    private var connectionControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(review.libraryName) ↔ Swift Notes").font(.headline)
+            Text(review.status).font(.subheadline)
+            if let code = review.code {
+                Text(code).font(.system(size: 32, weight: .bold, design: .monospaced))
                 HStack {
-                    Button("Done") { self.exportedSnapshot = nil }
-                    ShareLink("Share Mac Review Snapshot", item: exportedSnapshot)
+                    Button(review.localConfirmed ? "Waiting for iPhone confirmation…" : "Codes Match", action: review.confirmCode)
+                        .disabled(review.localConfirmed)
+                    Button("Cancel Pairing", action: review.stop)
                 }
-                .padding(24)
-            }
-        }
-    }
-
-    private var scenarioPicker: some View {
-        Picker("Review source", selection: $source) {
-            if testLibraries != nil { Text("Test Libraries").tag(Source.testLibraries) }
-            ForEach(Scenario.allCases) { Text($0.rawValue).tag(Source.fixture($0)) }
-        }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .help("Notes Dev review scenarios")
-    }
-
-    private var snapshotControls: some View {
-        HStack(spacing: 10) {
-            Button("Import iPhone Snapshot") { showsImporter = true }
-            Button("Export Mac Snapshot") {
-                guard let testLibraries else { return }
-                do {
-                    exportedSnapshot = try testLibraries.exchange.export(testLibraries.snapshot())
-                } catch {
-                    errorMessage = error.localizedDescription
+            } else {
+                HStack {
+                    Button(review.isConnected ? "Reconnect" : "Connect", action: review.start).disabled(review.isBusy)
+                    Button("Refresh", action: review.refresh).disabled(!review.isConnected || review.isBusy)
                 }
             }
-            Button("Refresh", action: load)
-            Spacer()
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
     }
 
     private var windowTitle: some View {
@@ -169,34 +127,15 @@ struct SyncReviewView: View {
         }.map { ($0.id, Decision.apply) }), in: rows, state: state)
         return HStack(alignment: .bottom, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                if isReadOnly {
-                    Text("Saved items in your test libraries").font(.title3.bold()).foregroundStyle(Self.ink)
-                    if let peerCapturedAt {
-                        Text("iPhone snapshot from \(peerCapturedAt.formatted(date: .abbreviated, time: .shortened))")
-                        let proposed = Dictionary(uniqueKeysWithValues: rows.filter {
-                            if case .copy = $0.action { true } else { false }
-                        }.map { ($0.id, Decision.apply) })
-                        let audio = SyncReview.copyBytes(for: proposed, in: rows, state: state, includingMetadata: false)
-                        ForEach(Device.allCases) { target in
-                            if let count = audio[target], count > 0 {
-                                Label("\(target.other.direction) · \(bytes(count)) of audio", systemImage: "waveform")
-                            }
-                        }
-                    } else {
-                        Text("Import an iPhone snapshot to see both libraries.")
-                    }
-                    Text("Read-only preview").font(.caption)
-                } else if state.phone.isEmpty {
+                if state.phone.isEmpty {
                     Text("This iPhone is empty.").font(.title3.bold()).foregroundStyle(Self.ink)
-                    Text("Copy from Mac needs about \(bytes(firstCopy[.phone, default: 0])). \(libraryCounts)")
-                    Text("Your Mac library will stay intact.")
+                    Text("All Mac items need about \(bytes(firstCopy[.phone, default: 0])), including audio. \(libraryCounts)")
+                    Text("Select the folders, notes and recordings to copy. Unselected items stay on their source device.")
                 } else {
                     Text("Changes from Mac and iPhone").font(.title3.bold()).foregroundStyle(Self.ink)
                     Text("\(rows.count - decisionCount) ready · \(decisionCount) need a decision")
                 }
-                if !isReadOnly {
-                    Text("Notes Dev practice with disposable snapshots and simulated audio.").font(.caption)
-                }
+                Text("Real libraries · copies and edits · removals stay pending").font(.caption)
             }
             .foregroundStyle(Self.secondary)
             Spacer(minLength: 0)
@@ -421,6 +360,7 @@ struct SyncReviewView: View {
                 case .recording(let recording):
                     Text(recording.name)
                     Text(recordingSize(recording)).foregroundStyle(Self.secondary)
+                    Text("\(recording.asset.byteCount) bytes · SHA-256 \(recording.asset.digest)").font(.caption.monospaced()).textSelection(.enabled)
                 }
             } else {
                 Text("Absent").foregroundStyle(Self.secondary)
@@ -437,7 +377,7 @@ struct SyncReviewView: View {
         let active = selected[row.id] == decision
         return Button {
             decisions[row.id] = decision
-            selected[row.id] = decision
+            review.select(decision, for: row)
         } label: {
             Text(decision.rawValue)
                 .font(.subheadline.weight(.semibold))
@@ -510,10 +450,11 @@ struct SyncReviewView: View {
             }
                 .buttonStyle(ReviewButtonStyle())
                 .keyboardShortcut(.cancelAction)
+                .disabled(review.isBusy)
             if !isReadOnly {
                 Button("Apply Selected", action: applySelected)
                     .buttonStyle(ReviewButtonStyle(prominent: true))
-                    .disabled(selected.isEmpty)
+                    .disabled(selected.isEmpty || review.isBusy)
             }
         }
     }
@@ -602,63 +543,12 @@ struct SyncReviewView: View {
     }
 
     private func toggleSelection(for row: Row) {
-        if selected.removeValue(forKey: row.id) != nil { return }
-        if let decision = decisions[row.id] {
-            selected[row.id] = decision
-        } else if row.decisions.isEmpty {
-            selected[row.id] = .apply
-        } else {
-            expanded.insert(row.id)
-        }
+        review.toggleSelection(for: row)
+        if !row.decisions.isEmpty { expanded.insert(row.id) }
     }
 
-    private func load() {
-        selected = [:]
-        decisions = [:]
-        pending = [:]
-        do {
-            let snapshot: SyncReview.State
-            switch source {
-            case .testLibraries:
-                guard let testLibraries else { return }
-                let peer = try testLibraries.exchange.peerSnapshot()
-                peerCapturedAt = peer?.capturedAt
-                snapshot = try testLibraries.exchange.state(local: testLibraries.snapshot(), peer: peer)
-                rows = try SyncReview.testLibraryRows(in: snapshot, previous: testLibraries.exchange.previousLibraries())
-            case .fixture(let scenario):
-                snapshot = try fixture.load(scenario)
-                rows = SyncReview.rows(in: snapshot)
-            }
-            state = snapshot
-            expanded = Set(rows.filter { $0.key.kind == .note && $0.action == .resolve }.map(\.id))
-            errorMessage = nil
-        } catch {
-            state = nil
-            rows = []
-            expanded = []
-            errorMessage = "Could not read the review fixture. \(error.localizedDescription)"
-        }
-    }
+    private func applySelected() { review.applySelected() }
 
-    private func applySelected() {
-        guard case .fixture(let scenario) = source else { return }
-        do {
-            let current = try fixture.load(scenario)
-            let result = SyncReview.apply(selected, reviewed: rows, to: current)
-            if !result.applied.isEmpty { try fixture.save(result.state, for: scenario) }
-            state = result.state
-            let refreshed = SyncReview.rows(in: result.state)
-            let oldRows = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
-            let unchanged = Set(refreshed.filter { oldRows[$0.id] == $0 }.map(\.id))
-            selected = selected.filter { unchanged.contains($0.key) && !result.applied.contains($0.key) }
-            decisions = decisions.filter { unchanged.contains($0.key) }
-            pending = result.pending
-            rows = refreshed
-            errorMessage = nil
-        } catch {
-            errorMessage = "Could not save review decisions. \(error.localizedDescription)"
-        }
-    }
 }
 
 private extension Color {

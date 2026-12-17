@@ -7,14 +7,10 @@ struct PhoneReviewScreen: View {
     private typealias Decision = SyncReview.Decision
 
     @Environment(\.dismiss) private var dismiss
-    @State private var review: PhoneReviewSession
-    @State private var showsImporter = false
-    @State private var exportedSnapshot: URL?
-    let setupError: String?
+    @State private var review: NearbyReviewSession
 
-    init(repository: PhoneReviewRepository, setupError: String?) {
-        _review = State(initialValue: PhoneReviewSession(repository: repository))
-        self.setupError = setupError
+    init(review: NearbyReviewSession) {
+        _review = State(initialValue: review)
     }
 
     var body: some View {
@@ -43,104 +39,46 @@ struct PhoneReviewScreen: View {
         .preferredColorScheme(.dark)
         .navigationTitle("Review Changes")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if review.state == nil { review.open(review.scenario) }
-        }
-        .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.json]) { result in
-            if case .success(let url) = result { review.importSnapshot(from: url) }
-        }
-        .sheet(isPresented: Binding(get: { exportedSnapshot != nil }, set: { if !$0 { exportedSnapshot = nil } })) {
-            if let exportedSnapshot {
-                ShareLink("Share iPhone Review Snapshot", item: exportedSnapshot)
-                    .padding(24)
-                    .presentationDetents([.medium])
-            }
-        }
+        .onDisappear { review.stop() }
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Menu {
-                ForEach(review.scenarios) { scenario in
-                    Button {
-                        review.open(scenario)
-                    } label: {
-                        if scenario == review.scenario {
-                            Label(scenario.rawValue, systemImage: "checkmark")
-                        } else {
-                            Text(scenario.rawValue)
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Notes Dev Audio Actions ↔ Swift Notes").font(.headline)
+            Text(review.status)
+            if let code = review.code {
+                Text(code).font(.system(size: 34, weight: .bold, design: .monospaced)).foregroundStyle(PhonePalette.ink)
+                Button(review.localConfirmed ? "Waiting for Mac confirmation…" : "Codes Match", action: review.confirmCode)
+                    .disabled(review.localConfirmed)
+                Button("Cancel Pairing", action: review.stop)
+            } else {
+                HStack {
+                    Button(review.isConnected ? "Reconnect" : "Connect", action: review.start).disabled(review.isBusy)
+                    Button("Refresh", action: review.refresh).disabled(!review.isConnected || review.isBusy)
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(review.scenario.rawValue).font(.headline)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption.weight(.semibold))
-                }
-                .foregroundStyle(PhonePalette.accent)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
             }
-            .accessibilityLabel("Review Scenario")
-            .accessibilityValue(review.scenario.rawValue)
-            .accessibilityIdentifier("review-scenario")
-
             if let estimate = review.firstCopyBytes {
                 Text("This iPhone is empty.").fontWeight(.semibold)
-                Text("Copy from Mac needs about \(size(estimate)), including recordings.")
+                Text("All Mac items need about \(size(estimate)), including recordings.")
                     .accessibilityIdentifier("review-first-copy-estimate")
             }
-            if review.isReadOnly {
-                if let capturedAt = review.peerCapturedAt {
-                    Text("Mac snapshot from \(capturedAt.formatted(date: .abbreviated, time: .shortened))")
-                    let audio = review.proposedAudioBytes
-                    ForEach(Device.allCases) { target in
-                        if let bytes = audio[target], bytes > 0 {
-                            Label("\(target.other.direction) · \(size(bytes)) of audio", systemImage: "waveform")
-                        }
-                    }
-                } else {
-                    Text("Import a Notes Dev snapshot to see both libraries.")
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack { snapshotActions }
-                    VStack(alignment: .leading) { snapshotActions }
-                }
-                Text("Read-only preview of saved test library items.").font(.caption)
-            } else if review.state != nil {
+            if review.state != nil {
                 Text("\(review.rows.count - review.decisionCount) ready · \(review.decisionCount) need a decision")
-                    .accessibilityIdentifier("review-change-count")
                 ForEach(Device.allCases) { target in
                     if let bytes = review.proposedAudioBytes[target], bytes > 0 {
                         Label("\(target.other.direction) · \(size(bytes)) of audio", systemImage: "waveform")
                     }
                 }
             }
-            if let setupError { Text(setupError).foregroundStyle(PhonePalette.accent) }
-            if !review.isReadOnly {
-                Text(review.scenario == .offlineEdits
-                     ? "Saved practice edits and a simulated Mac library."
-                     : "Practice libraries with simulated audio delivery.")
-                    .font(.caption)
-            }
-        }
-        .font(.subheadline)
-        .foregroundStyle(PhonePalette.secondaryInk)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 13)
-        .background(PhonePalette.surface, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var snapshotActions: some View {
-        Group {
-            Button("Import Mac Snapshot") { showsImporter = true }
-            Button("Export iPhone Snapshot") { exportedSnapshot = review.exportSnapshot() }
-            Button("Refresh", systemImage: "arrow.clockwise") { review.open(.testLibraries) }
-                .labelStyle(.iconOnly)
+            Text("Select folders, notes and audio separately. Unselected items stay on their source device. Removals stay pending during this trial.")
+                .font(.caption)
         }
         .buttonStyle(.bordered)
+        .font(.subheadline)
+        .foregroundStyle(PhonePalette.secondaryInk)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PhonePalette.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder
@@ -293,6 +231,7 @@ struct PhoneReviewScreen: View {
             case .recording(let recording):
                 Text(recording.name).fontWeight(.semibold)
                 Text(audioDetails(recording))
+                Text("\(recording.asset.byteCount) bytes · SHA-256 \(recording.asset.digest)").font(.caption.monospaced()).textSelection(.enabled)
                 let verified = Device.allCases.filter {
                     review.state?[$0].verifiedAssets[recording.asset.id] == recording.asset
                 }
@@ -337,16 +276,20 @@ struct PhoneReviewScreen: View {
                  : "\(review.selected.count) selected · \(review.rows.count) pending")
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("review-selection-count")
+            if let state = review.state {
+                Text("\(size(state.phone.freeBytes)) free on iPhone").font(.footnote).foregroundStyle(PhonePalette.secondaryInk)
+            }
             let estimates = review.selectedBytes
             ForEach(Device.allCases) { target in
                 if let bytes = estimates[target], bytes > 0 {
-                    Text("\(target.other.direction) · About \(size(bytes))")
+                    Text("\(target.other.direction) · About \(size(bytes)) · \(size(review.state?[target].freeBytes ?? 0)) free")
                         .font(.footnote)
                         .foregroundStyle(PhonePalette.secondaryInk)
                 }
             }
             HStack(spacing: 10) {
                 Button(review.isReadOnly ? "Done" : "Later") { dismiss() }
+                    .disabled(review.isBusy)
                     .buttonStyle(.bordered)
                     .controlSize(.large)
                     .tint(PhonePalette.secondaryInk)
@@ -357,7 +300,7 @@ struct PhoneReviewScreen: View {
                         .controlSize(.large)
                         .tint(PhonePalette.confirmation)
                         .foregroundStyle(.white)
-                        .disabled(review.selected.isEmpty)
+                        .disabled(review.selected.isEmpty || review.isBusy)
                 }
             }
         }

@@ -199,6 +199,8 @@ struct MacReviewLibraries {
 }
 #endif
 
+#if NOTES_DEV_TESTS
+/// In-memory review-rule test cases. Never compiled into either app.
 /// Two offline scenarios stored beside the validated Notes Dev library as a separate review fixture.
 struct SyncReviewFixture {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -206,26 +208,6 @@ struct SyncReviewFixture {
         case bothDevices = "Changes on Both Devices"
 
         var id: Self { self }
-    }
-
-    let directory: URL
-
-    private func file(for scenario: Scenario) -> URL {
-        directory.appendingPathComponent(scenario == .firstCopy ? "first-copy-v1.json" : "two-devices-v1.json")
-    }
-
-    func load(_ scenario: Scenario) throws -> SyncReview.State {
-        do {
-            return try JSONDecoder().decode(SyncReview.State.self, from: Data(contentsOf: file(for: scenario)))
-        } catch let error as NSError where error.domain == NSCocoaErrorDomain &&
-                                          error.code == NSFileReadNoSuchFileError {
-            return Self.makeState(for: scenario)
-        }
-    }
-
-    func save(_ state: SyncReview.State, for scenario: Scenario) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(state).write(to: file(for: scenario), options: .atomic)
     }
 
     /// Builds independent Mac and iPhone snapshots using invented notes and recording metadata.
@@ -341,4 +323,5 @@ struct SyncReviewFixture {
         return SyncReview.State(mac: mac, phone: phone, shared: shared)
     }
 }
+#endif
 #endif

@@ -19,7 +19,13 @@ final class PhoneLibraryDatabase {
     static func openSampleLibrary() throws -> PhoneLibraryDatabase {
         let directory = PhoneLibraryLocation.directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return try PhoneLibraryDatabase(url: directory.appending(path: "Sample Notes.sqlite"))
+        let database = try PhoneLibraryDatabase(url: directory.appending(path: "Sample Notes.sqlite"))
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-ResetNearbyTrialLibrary") {
+            try database.clearApprovedTrialLibrary()
+        }
+        #endif
+        return database
     }
 
     private init(url: URL) throws {
@@ -144,6 +150,35 @@ final class PhoneLibraryDatabase {
         }
     }
 
+    #if DEBUG
+    /// One approved reset, in place; a normal reopen never clears the library.
+    private func clearApprovedTrialLibrary() throws {
+        try execute("CREATE TABLE IF NOT EXISTS nearby_reset (id TEXT PRIMARY KEY)")
+        guard try rows("SELECT id FROM nearby_reset WHERE id = 'johnny-20261217'", read: { text($0, 0) }).isEmpty else { return }
+        try transaction {
+            try execute("PRAGMA defer_foreign_keys = ON")
+            try execute("DELETE FROM notes")
+            try execute("DELETE FROM folders")
+            try execute("DELETE FROM audio_display_names")
+            try execute("DELETE FROM retired_audio")
+            try execute("DELETE FROM offline_revisions")
+            for table in ["nearby_state", "nearby_history"] {
+                if try !rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '\(table)'", read: { text($0, 0) }).isEmpty {
+                    try execute("DELETE FROM \(table)")
+                }
+            }
+            try execute("INSERT INTO nearby_reset VALUES('johnny-20261217')")
+        }
+        for directory in [PhoneAudioSamples.managedRoot, PhoneAudioSamples.legacyRoot,
+                          PhoneLibraryLocation.directory.appending(path: "Review Changes"),
+                          PhoneLibraryLocation.directory.appending(path: "Review Practice/Review Changes")] {
+            if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        }
+        let report = "Nearby trial reset complete: 0 folders, 0 notes, 0 recordings; SQLite retained at \(PhoneLibraryLocation.directory.appending(path: "Sample Notes.sqlite").path)\n"
+        FileHandle.standardOutput.write(Data(report.utf8))
+    }
+    #endif
+
     private func prepareSchema() throws {
         try transaction {
             let version = try rows("PRAGMA user_version") { Int(sqlite3_column_int($0, 0)) }.first
@@ -151,8 +186,10 @@ final class PhoneLibraryDatabase {
             case 0:
                 try createSchema()
                 try addRecoveryStorage()
-                try insertSamples()
-                try installAudioSamples()
+                if PhoneLibraryLocation.isReviewPractice || ProcessInfo.processInfo.arguments.contains("-PhoneScrollTranscriptFixture") {
+                    try insertSamples()
+                    try installAudioSamples()
+                }
                 try execute("PRAGMA user_version = \(Self.schemaVersion)")
             case 1:
                 try createAudioDisplayNames()

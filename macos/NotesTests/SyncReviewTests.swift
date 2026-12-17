@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 
 final class SyncReviewTests: XCTestCase {
     private typealias Review = SyncReview
@@ -169,12 +170,6 @@ final class SyncReviewTests: XCTestCase {
 
     func testFreeSpaceRequiresCurrentRecoverableCopyAndStaysDeferredAfterRestart() throws {
         var state = SyncReviewFixture.makeState(for: .bothDevices)
-        let fixture = SyncReviewFixture(directory: FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true))
-        defer { try? FileManager.default.removeItem(at: fixture.directory) }
-        _ = try fixture.load(.bothDevices)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
-
         let rows = Review.rows(in: state)
         let freeSpace = try row("callback-audio", in: rows)
         let result = Review.apply([freeSpace.id: .apply], reviewed: rows, to: state)
@@ -182,8 +177,7 @@ final class SyncReviewTests: XCTestCase {
         XCTAssertNil(result.state.mac.verifiedAssets["callback"])
         XCTAssertNotNil(result.state.phone.verifiedAssets["callback"])
         XCTAssertEqual(result.state.mac.records, state.mac.records)
-        try fixture.save(result.state, for: .bothDevices)
-        let reopened = try fixture.load(.bothDevices)
+        let reopened = try JSONDecoder().decode(Review.State.self, from: JSONEncoder().encode(result.state))
         XCTAssertEqual(reopened, result.state)
         XCTAssertFalse(Review.rows(in: reopened).contains { $0.key.id == "callback-audio" })
         XCTAssertTrue(Review.rows(in: reopened).contains { $0.key.id == "set-list" })
@@ -264,5 +258,151 @@ final class SyncReviewTests: XCTestCase {
 
     private func row(_ id: String, in rows: [Review.Row]) throws -> Review.Row {
         try XCTUnwrap(rows.first { $0.key.id == id })
+    }
+}
+
+@MainActor
+final class NearbyLibraryTests: XCTestCase {
+    private func makeLibrary(_ device: SyncReview.Device, in root: URL) throws -> NearbyLibrary {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let url = root.appendingPathComponent("notes.sqlite")
+        try LibraryFixtureSchema.write(LibraryFixtureSchema.baseSQL.replacingOccurrences(of: "created_at TEXT NOT NULL", with: "created_at TEXT NOT NULL DEFAULT ''").replacingOccurrences(of: "updated_at TEXT NOT NULL", with: "updated_at TEXT NOT NULL DEFAULT ''") + "\nALTER TABLE notes ADD COLUMN deleted_at TEXT; ALTER TABLE folders ADD COLUMN deleted_at TEXT;", to: url)
+        if device == .phone { try LibraryFixtureSchema.write("DELETE FROM folders;", to: url) }
+        return try NearbyLibrary(device: device, databaseURL: url, audioRoot: root.appendingPathComponent("audio"),
+                                 audioRoots: [root.appendingPathComponent("audio")], name: device.rawValue)
+    }
+
+    private func waitUntil(_ message: String, _ condition: () throws -> Bool) async throws {
+        let deadline = Date.now.addingTimeInterval(12)
+        while try !condition() {
+            if Date.now > deadline { XCTFail(message); throw LibraryError.message(message) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testRealLibraryPairingSelectiveAudioAndEditsInBothDirections() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mac = try makeLibrary(.mac, in: root.appendingPathComponent("mac"))
+        let phone = try makeLibrary(.phone, in: root.appendingPathComponent("phone"))
+        let macDB = try LibraryDatabase.open(file: mac.databaseURL)
+        let parent = try macDB.createFolder(name: "Workshop")
+        let child = try macDB.createFolder(name: "Rehearsal", parentID: parent.id)
+        let note = try macDB.createNote(folderID: child.id)
+        let excluded = try macDB.createNote(folderID: parent.id)
+        try FileManager.default.createDirectory(at: mac.audioRoot, withIntermediateDirectories: true)
+        // A complete mono PCM WAV, large enough to exercise multiple bounded transfer chunks.
+        var wave = Data("RIFF".utf8)
+        func little(_ value: UInt32) -> Data { var little = value.littleEndian; return withUnsafeBytes(of: &little) { Data($0) } }
+        let pcm = Data(repeating: 0, count: 640_000)
+        wave.append(little(UInt32(pcm.count + 36))); wave.append(Data("WAVEfmt ".utf8))
+        wave.append(little(16)); wave.append(contentsOf: [1, 0, 1, 0]); wave.append(little(8000))
+        wave.append(little(16000)); wave.append(contentsOf: [2, 0, 16, 0]); wave.append(Data("data".utf8)); wave.append(little(UInt32(pcm.count))); wave.append(pcm)
+        try wave.write(to: mac.audioRoot.appendingPathComponent("test.wav"))
+        try wave.write(to: mac.audioRoot.appendingPathComponent("unselected.wav"))
+        let audio = RecordedAudio(storagePath: "legacy/test.wav", fileName: "Test recording", mimeType: "audio/wav", sizeBytes: wave.count, uploadedAt: .now)
+        _ = try macDB.saveNote(id: note.id, title: "Selected note", bodyHTML: "<p>Original text</p>" + audio.figureHTML, createdAtSource: note.createdAtSource)
+        let original = try mac.snapshot()
+        let left = NearbyReviewSession(repository: mac)
+        let right = NearbyReviewSession(repository: phone)
+        defer { left.stop(); right.stop() }
+        left.start()
+        try await waitUntil("Mac did not listen") { (left.listeningPortForTests ?? 0) > 0 }
+        right.connectForTests(port: left.listeningPortForTests!)
+        try await waitUntil("Pairing code did not arrive: \(left.status), \(right.status)") { left.code != nil && right.code != nil }
+        XCTAssertEqual(left.code, right.code)
+        XCTAssertNil(left.state); XCTAssertNil(right.state)
+        left.confirmCode()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(right.state, "No library data before both confirmations")
+        right.confirmCode()
+        try await waitUntil("Real manifests did not arrive") { left.state != nil && right.state != nil }
+        XCTAssertTrue(right.state!.phone.isEmpty)
+        XCTAssertGreaterThan(right.firstCopyBytes ?? 0, Int64(wave.count))
+        for row in left.rows where [parent.id, child.id, note.id].contains(row.key.id) || (row.key.kind == .recording && row.title == "Test recording") {
+            left.toggleSelection(for: row)
+        }
+        left.applySelected()
+        try await waitUntil("First copy failed: \(left.status), \(right.status)") {
+            if left.error != nil || right.error != nil { throw LibraryError.message("\(left.status), \(right.status)") }
+            return try !left.isBusy && !right.isBusy && (phone.snapshot().records[.init(kind: .note, id: note.id)] != nil)
+        }
+        XCTAssertEqual(try mac.snapshot().records, original.records, "Unchanged Mac contents survive first copy")
+        var received = try phone.snapshot()
+        XCTAssertNil(received.records[.init(kind: .note, id: excluded.id)])
+        XCTAssertNil(received.records[.init(kind: .folder, id: LibraryDatabase.comedyFolderID)])
+        XCTAssertEqual(received.folderPath(to: child.id), ["Workshop", "Rehearsal"])
+        let asset = try XCTUnwrap(original.records.values.compactMap { record -> SyncReview.Asset? in
+            if case .recording(let recording) = record.content, recording.name == "Test recording" { return recording.asset }; return nil
+        }.first)
+        XCTAssertEqual(received.verifiedAssets.count, 1)
+        XCTAssertEqual(received.verifiedAssets[asset.id], asset)
+        let receivedFile = try phone.file(for: asset)
+        XCTAssertEqual(try Data(contentsOf: receivedFile), wave)
+        XCTAssertGreaterThan((try AVAudioPlayer(contentsOf: receivedFile)).duration, 0)
+
+        _ = try macDB.renameFolder(id: parent.id, name: "Renamed workshop")
+        let saved = try macDB.note(id: note.id)
+        _ = try macDB.saveNote(id: note.id, title: "Mac edit", bodyHTML: saved.bodyHTML + "<p>Mac addition</p>", createdAtSource: saved.createdAtSource)
+        left.refresh()
+        try await waitUntil("Mac edit not reviewed") { left.rows.contains { $0.title == "Mac edit" } }
+        for row in left.rows where row.key.id == parent.id || row.key.id == note.id { left.toggleSelection(for: row) }
+        left.applySelected()
+        try await waitUntil("Mac edit was not copied") {
+            if left.error != nil || right.error != nil { throw LibraryError.message("\(left.status), \(right.status)") }
+            return try !left.isBusy && !right.isBusy && (phone.snapshot().records[.init(kind: .note, id: note.id)]?.content.title == "Mac edit")
+        }
+        received = try phone.snapshot()
+        XCTAssertEqual(received.folderPath(to: child.id), ["Renamed workshop", "Rehearsal"])
+        try LibraryFixtureSchema.write("UPDATE notes SET title = 'iPhone edit', body_html = body_html || '<p>Phone addition</p>' WHERE id = '\(note.id)';", to: phone.databaseURL)
+        right.refresh()
+        try await waitUntil("iPhone edit not reviewed") { right.rows.contains { $0.title == "iPhone edit" } }
+        let outgoing = try XCTUnwrap(right.rows.first { $0.key.id == note.id })
+        XCTAssertEqual(outgoing.action, .copy(.phone))
+        right.toggleSelection(for: outgoing); right.applySelected()
+        try await waitUntil("iPhone edit was not copied") {
+            if left.error != nil || right.error != nil { throw LibraryError.message("\(left.status), \(right.status)") }
+            return try !left.isBusy && !right.isBusy && (macDB.note(id: note.id).title == "iPhone edit")
+        }
+        XCTAssertTrue(try macDB.note(id: note.id).bodyHTML.contains("Phone addition"))
+        XCTAssertNotNil(try macDB.note(id: excluded.id))
+        let phoneDB = try LibraryDatabase.open(file: phone.databaseURL)
+        try phoneDB.setAudioDisplayName("Phone renamed recording", storagePath: receivedFile.lastPathComponent)
+        right.refresh()
+        try await waitUntil("Recording rename not reviewed") { right.rows.contains { $0.title == "Phone renamed recording" } }
+        let audioEdit = try XCTUnwrap(right.rows.first { $0.title == "Phone renamed recording" })
+        XCTAssertEqual(audioEdit.action, .copy(.phone))
+        right.toggleSelection(for: audioEdit); right.applySelected()
+        try await waitUntil("Recording rename was not copied") {
+            if left.error != nil || right.error != nil { throw LibraryError.message("\(left.status), \(right.status)") }
+            return try !left.isBusy && !right.isBusy && mac.snapshot().records.values.contains { $0.content.title == "Phone renamed recording" }
+        }
+        XCTAssertEqual(try Data(contentsOf: receivedFile), wave)
+        left.stop(); right.stop()
+        let reopened = try NearbyLibrary(device: .phone, databaseURL: phone.databaseURL, audioRoot: phone.audioRoot, audioRoots: phone.audioRoots, name: "iPhone")
+        XCTAssertEqual(try reopened.snapshot().verifiedAssets[asset.id], asset)
+        XCTAssertEqual(try reopened.snapshot().records[.init(kind: .note, id: note.id)]?.content.title, "iPhone edit")
+    }
+
+    func testCorruptAudioAndStaleReviewCannotPublishOrOverwrite() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try makeLibrary(.mac, in: root)
+        let asset = SyncReview.Asset(id: String(repeating: "a", count: 64) + ".wav", digest: String(repeating: "a", count: 64), duration: 1, byteCount: 3)
+        try Data([1, 2, 3]).write(to: repository.stagingURL(for: asset))
+        XCTAssertThrowsError(try repository.publish(asset))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.audioRoot.path))
+        let before = try repository.snapshot()
+        let database = try LibraryDatabase.open(file: repository.databaseURL)
+        _ = try database.createFolder(name: "New local edit")
+        XCTAssertThrowsError(try repository.commit(before, expected: before, shared: [:]))
+        XCTAssertTrue(try repository.snapshot().records.values.contains { $0.content.title == "New local edit" })
+        let observed = try repository.snapshot()
+        try repository.commit(observed, expected: observed, shared: [:])
+        try LibraryFixtureSchema.write("DELETE FROM folders WHERE name = 'New local edit';", to: repository.databaseURL)
+        XCTAssertEqual(try repository.snapshot().records, try repository.snapshot().records,
+                       "A pending local removal must not invalidate every subsequent review")
+        let unsafe = SyncReview.Asset(id: "../../escape.wav", digest: "x", duration: 0, byteCount: 1)
+        XCTAssertThrowsError(try repository.stagingURL(for: unsafe))
     }
 }

@@ -30,7 +30,7 @@ app|seed|prepare)
         case "$1" in
             --fixture) fixture=${2:?Specify a Notes Dev fixture directory name.}; shift ;;
             --bundle) existing_bundle=${2:?Specify a signed Notes Dev bundle.}; shift ;;
-            --review-changes) [ "$command" = app ] || exit 2; review_only=yes ;;
+            --review-changes) echo "Open File > Review Changes in the regular Notes Dev app." >&2; exit 2 ;;
             --modern-file-transcription) [ "$command" = app ] || exit 2 ;;
             *) echo "Unknown Notes Dev option: $1" >&2; exit 2 ;;
         esac
@@ -92,7 +92,7 @@ case "$command" in
             /usr/bin/plutil -convert json -o - - |
             node -e 'const actual = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
                 const allowed = ["com.apple.security.app-sandbox", "com.apple.security.device.microphone",
-                    "com.apple.security.network.client", "com.apple.security.files.user-selected.read-only"];
+                    "com.apple.security.network.client", "com.apple.security.network.server", "com.apple.security.files.user-selected.read-only"];
                 if (Object.keys(actual).length !== allowed.length || !allowed.every(key => actual[key] === true)) {
                     throw new Error("Notes Dev refused to start with unexpected code-signing entitlements.");
                 }'

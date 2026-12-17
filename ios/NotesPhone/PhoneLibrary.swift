@@ -32,10 +32,26 @@ final class PhoneLibrary {
     private static let inboxID = "inbox"
 
     var isReady: Bool { database != nil }
-    var reviewRepository: PhoneReviewRepository {
-        PhoneReviewRepository(database: database) { [weak self] in self?.saveError != nil }
+    func makeNearbyReview() throws -> NearbyReviewSession {
+        guard database != nil else { throw LibraryError.message("Open the library before connecting.") }
+        let repository = try NearbyLibrary(device: .phone,
+            databaseURL: PhoneLibraryLocation.directory.appending(path: "Sample Notes.sqlite"),
+            audioRoot: PhoneAudioSamples.managedRoot, audioRoots: PhoneAudioSamples.roots, name: "Swift Notes")
+        return NearbyReviewSession(repository: repository, beforeAccess: { [weak self] in
+            self?.retrySaves()
+            guard self?.saveError == nil else { throw LibraryError.message("Save your edits before syncing.") }
+        }, didApply: { [weak self] in try self?.reloadAfterNearbySync() })
     }
-    private(set) var reviewSetupError: String?
+
+    private func reloadAfterNearbySync() throws {
+        guard let database else { return }
+        folders = try database.folders()
+        let saved = try database.notes()
+        details = Dictionary(uniqueKeysWithValues: saved.map { ($0.id, $0) })
+        notes = saved.map(Self.makeSummary)
+        refreshAudio()
+        try loadRecentlyDeleted()
+    }
 
     /// Practice scores beside the sample database, outside note HTML and the SQLite file.
     /// Keeps the container URL the database already uses. Resolving it exposes linked ancestors.
@@ -58,17 +74,6 @@ final class PhoneLibrary {
             refreshAudio()
             try loadRecentlyDeleted()
             loadError = nil
-            do {
-                try reviewRepository.prepareOfflineBaseline()
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-PhoneExportReviewSnapshot") {
-                    try reviewRepository.exchange.export(reviewRepository.testLibrarySnapshot())
-                }
-                #endif
-                reviewSetupError = nil
-            } catch {
-                reviewSetupError = error.localizedDescription
-            }
         } catch {
             database = nil
             loadError = error.localizedDescription
